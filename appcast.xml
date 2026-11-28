@@ -6,6 +6,32 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11</title>
+      <pubDate>Sat, 28 Nov 2026 18:47:22 GMT</pubDate>
+      <sparkle:version>72</sparkle:version>
+      <sparkle:shortVersionString>0.11</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11 connects to Linear, so you can hand your tickets straight to agents. It also makes Markdown files nice to read, and fixes a handful of bugs you reported.</p>
+<p><strong>Start agents from your Linear tickets.</strong> Connect Linear in Settings &gt; Accounts, and Workbench can see the tickets assigned to you. Choose File &gt; Pick Up Linear Tickets…, tick the ones you want worked on, and each one gets its own worktree and its own agent. Your tickets are already written down, so you shouldn&#x27;t have to retype them into a prompt.</p>
+<p><img src="https://workbenchapp.dev/images/0.11/pick-up-tickets.png" alt="The Pick Up Tickets sheet. It lists four Linear tickets with their status, project and labels. Two are ticked, one already has an agent running, and a button reads Continue with 2 Tickets." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>It works out which project each ticket belongs to.</strong> Before anything starts, you get a card for each ticket with the project and branch it&#x27;s going to use. Workbench remembers where you sent a team&#x27;s tickets last time, and when it has nothing to go on, Claude makes a guess from the ticket and your list of projects. If it isn&#x27;t sure, it asks you instead of guessing wrong. You can change the project or the branch on any card, and add a note for the agent.</p>
+<p><img src="https://workbenchapp.dev/images/0.11/review-tickets.png" alt="The review step of Pick Up Tickets. Three ticket cards each show a project, a branch name and a link to open the ticket in Linear. One card warns that its branch name won&#x27;t link to the ticket, and one asks which project to use." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>The agent reads the whole ticket.</strong> The description, the comments and the pictures are saved to a file in the worktree for the agent to read, and that folder is never committed. Agents work on the branch name Linear suggests, so if your workspace uses Linear&#x27;s GitHub integration, the ticket moves to In Progress and Done by itself as the pull request opens and merges.</p>
+<p><strong>Workbench only reads from Linear.</strong> It never changes a ticket, and the key it asks for only needs Read access. The key is kept in your Keychain.</p>
+<p><img src="https://workbenchapp.dev/images/0.11/linear-settings.png" alt="The Linear group in Settings, showing Connected as Alex Chen with a Disconnect button. Under it: Workbench only reads your tickets. It never changes anything in Linear." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>More ways to start from a ticket</strong></p>
+<ul><li><strong>One ticket at a time.</strong> The New Agent sheet has a From Linear button that lists your tickets and fills in the branch for you.</li><li><strong>Just say it.</strong> In a Brain Dump, a request like &quot;do ENG-412&quot; starts from that ticket.</li><li><strong>From the command line.</strong> <code>bench agent --linear ENG-412</code> does the same thing, so your agents can start other agents on tickets too.</li><li><strong>Back to the ticket.</strong> An agent that started from a ticket shows it on its row in the sidebar. Click it to open the ticket in Linear.</li></ul>
+<p><strong>Markdown files open as a readable page.</strong> Open a <code>.md</code> file from the Files list and you get it rendered, the same way Claude&#x27;s replies look in chat, in a comfortable column. A Preview / Source switch in the header gets you back to the text when you want to edit, and Workbench remembers which one you like.</p>
+<p><img src="https://workbenchapp.dev/images/0.11/markdown-preview.png" alt="A README open in a Workbench tab with Preview selected. Headings, a code block, a bulleted list and a table are drawn as a formatted page." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Mark as Unread.</strong> Right-click a project or agent in the sidebar and choose Mark as Unread to put its done mark back. It&#x27;s for the reply you peeked at but haven&#x27;t actually dealt with yet, and it stays until you open that tab again.</p>
+<p><strong>Fixes</strong></p>
+<ul><li>Colors no longer come out wrong at launch when Workbench is set to Dark and your Mac is in Light, or the other way around. This was the one where Settings showed dark text on a dark background.</li><li>After splitting a tab with ⌘D, ⌘V pastes into the side you&#x27;re typing in.</li><li>Hook errors that showed up when Claude ran several tools at once are gone.</li><li>Closing a picture you opened from the chat puts the cursor back in the message box.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11-72/Workbench-0.11-72.zip" type="application/octet-stream" sparkle:edSignature="JYciWFw/yBwVY7coJORNFRndsL5x4PP4W0qdlG/77nuJYW+02XmU55mi9dm13ZlbmeXvcuE3S2Qa4trv2jGZCw==" length="38318097"/>
+    </item>
+    <item>
       <title>Workbench 0.10.3</title>
       <pubDate>Fri, 27 Nov 2026 15:21:32 GMT</pubDate>
       <sparkle:version>71</sparkle:version>
