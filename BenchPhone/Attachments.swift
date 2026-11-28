@@ -123,7 +123,7 @@ struct AttachmentStrip: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
         }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(ChatMotion.card)
     }
 }
 
