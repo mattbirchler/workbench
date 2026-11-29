@@ -128,7 +128,11 @@ struct ClaudeProvider: AgentProvider {
                 "hooks": [Hook.writeState(.waiting)],
             ]],
             // Runs after each tool, including right after you approve one.
-            "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.writeState(.working))]]],
+            "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.writeState(.working)),
+                                       Hook.diskAccessHint(after: "PostToolUse")]]],
+            // A tool that failed, which is how a command macOS blocked
+            // usually ends.
+            "PostToolUseFailure": [["hooks": [Hook.diskAccessHint(after: "PostToolUseFailure")]]],
             "Notification": [[
                 "matcher": "permission_prompt|elicitation_dialog",
                 "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],

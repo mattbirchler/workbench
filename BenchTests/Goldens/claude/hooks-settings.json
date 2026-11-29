@@ -41,6 +41,20 @@
           {
             "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi; }",
             "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then input=$(cat); hit=; case \"$input\" in *'peration not permitted'*) case \"$input\" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case \"$input\" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m=\"$BENCH_STATE_FILE.diskaccess\"; if [ -n \"$hit\" ] && [ -z \"$(find \"$m\" -mmin -60 2>/dev/null)\" ] && ! head -c 1 \"${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}\" >/dev/null 2>&1; then : > \"$m\"; printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"Note from Workbench: macOS most likely blocked this because Workbench does not have Full Disk Access, so the tools in its tabs cannot read data that belongs to other apps. The 1Password CLI, for one, cannot find the 1Password app without it and acts as if no accounts are set up. Retrying will not help. If that fits what just happened, tell the user they can fix it in Workbench: open Settings, then Setup, then Full Disk Access, turn it on in System Settings, and quit and reopen Workbench.\"}}'; fi; fi",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then input=$(cat); hit=; case \"$input\" in *'peration not permitted'*) case \"$input\" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case \"$input\" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m=\"$BENCH_STATE_FILE.diskaccess\"; if [ -n \"$hit\" ] && [ -z \"$(find \"$m\" -mmin -60 2>/dev/null)\" ] && ! head -c 1 \"${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}\" >/dev/null 2>&1; then : > \"$m\"; printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUseFailure\",\"additionalContext\":\"Note from Workbench: macOS most likely blocked this because Workbench does not have Full Disk Access, so the tools in its tabs cannot read data that belongs to other apps. The 1Password CLI, for one, cannot find the 1Password app without it and acts as if no accounts are set up. Retrying will not help. If that fits what just happened, tell the user they can fix it in Workbench: open Settings, then Setup, then Full Disk Access, turn it on in System Settings, and quit and reopen Workbench.\"}}'; fi; fi",
+            "type" : "command"
           }
         ]
       }

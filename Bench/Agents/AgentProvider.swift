@@ -193,6 +193,26 @@ enum AgentHookCommands {
     /// Clears the tab's state when the agent exits.
     static let clearState = command(#"if [ -n "$BENCH_STATE_FILE" ]; then rm -f "$BENCH_STATE_FILE"; fi"#)
 
+    /// What the agent is told when macOS has stopped a tool from reading
+    /// another app's data. It's inside single quotes in a shell command
+    /// and inside a JSON string, so it has no quotes or backslashes.
+    static let diskAccessAdvice = "Note from Workbench: macOS most likely blocked this because Workbench does not have Full Disk Access, so the tools in its tabs cannot read data that belongs to other apps. The 1Password CLI, for one, cannot find the 1Password app without it and acts as if no accounts are set up. Retrying will not help. If that fits what just happened, tell the user they can fix it in Workbench: open Settings, then Setup, then Full Disk Access, turn it on in System Settings, and quit and reopen Workbench."
+
+    /// After a tool, for `event`: if its result looks like macOS refusing
+    /// it another app's data (see `FullDiskAccess`), tells the agent why
+    /// and how the user can fix it. What it prints reaches the agent as
+    /// context beside the tool's result.
+    ///
+    /// Two things give it away: "Operation not permitted" on a path in
+    /// another app's container, or 1Password's `op` saying there are no
+    /// accounts, which is all it says when it can't read the app's
+    /// settings. It speaks up only if the tab really can't open a file
+    /// that Full Disk Access guards (the hook runs with the tab's own
+    /// access), and at most once an hour per tab.
+    static func diskAccessHint(after event: String) -> [String: Any] {
+        command(#"if [ -n "$BENCH_STATE_FILE" ]; then input=$(cat); hit=; case "$input" in *'peration not permitted'*) case "$input" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case "$input" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m="$BENCH_STATE_FILE.diskaccess"; if [ -n "$hit" ] && [ -z "$(find "$m" -mmin -60 2>/dev/null)" ] && ! head -c 1 "${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}" >/dev/null 2>&1; then : > "$m"; printf '%s' '{"hookSpecificOutput":{"hookEventName":"\#(event)","additionalContext":"\#(diskAccessAdvice)"}}'; fi; fi"#)
+    }
+
     /// Tells the agent, once, that `bench` has changed since its session
     /// started. What it prints is added to the prompt being sent. The
     /// file is found from the state file's folder so it also works in a
