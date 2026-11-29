@@ -165,7 +165,11 @@ struct SessionView: View {
             // lands above the bar, not under it, and the bar's height can
             // change (a growing draft, a permission card) without guessing.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    // The cards change the bar's height a frame at a time, so the
+                    // conversation glides with them instead of jumping.
+                    DockSlot {
+                    Group {
                     // One thing above the message box: a question or a
                     // permission first, else the checklist (with the agents
                     // counted on it), else the agents, else a note.
@@ -183,7 +187,7 @@ struct SessionView: View {
                         }
                         .transition(ChatMotion.card)
                     } else if let session, let items = session.checklist, !items.isEmpty {
-                        ChecklistBar(items: items, session: session, agents: session.pinnedAgents)
+                        ChecklistBar(items: items, session: session, agents: session.pinnedAgents, staysFolded: composing)
                             .transition(ChatMotion.card)
                     } else if let session, let agents = session.pinnedAgents {
                         AgentsBar(agents: agents)
@@ -198,6 +202,9 @@ struct SessionView: View {
                             .id(question.id)
                             .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
                             .transition(ChatMotion.card)
+                    }
+                    }
+                    .padding(.bottom, 10)
                     }
                     if let session { composeBar(session) }
                 }
@@ -218,6 +225,7 @@ struct SessionView: View {
                 .animation(ChatMotion.dock, value: session?.checklist?.isEmpty ?? true)
                 .animation(ChatMotion.dock, value: session?.pinnedAgents == nil)
                 .animation(ChatMotion.dock, value: client.sideQuestions[sessionID]?.id)
+                .animation(ChatMotion.dock, value: composing)
             }
             .background(PhoneTheme.canvas)
             .imageDrop(enabled: session?.canReply ?? false) { attachments += $0 }
@@ -425,6 +433,51 @@ struct SessionView: View {
     }
 }
 
+/// What sits above the message box. Its height follows its content over a
+/// few frames rather than all at once: a card put in or taken out with
+/// `if` changes the bar's height in one step, and the conversation above,
+/// which isn't part of that animation, jumped under the card as it faded.
+private struct DockSlot<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var height: CGFloat?
+
+    var body: some View {
+        SlotHeight(height: height ?? 0, isMeasured: height != nil) {
+            VStack(spacing: 0) { content }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                    // The first height is simply taken; later ones are grown to.
+                    if height == nil { height = new } else { withAnimation(ChatMotion.dock) { height = new } }
+                }
+        }
+        // What's past the top while it opens or closes is cut off, with
+        // room left for a card's shadow.
+        .clipShape(Rectangle().inset(by: -24))
+    }
+}
+
+/// As tall as it's told, with its content resting on the bottom edge.
+/// The height is animatable, so a change is laid out on every frame.
+private struct SlotHeight: Layout {
+    var height: CGFloat
+    var isMeasured: Bool
+
+    var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: isMeasured ? max(0, height) : size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 /// The messages, newest at the bottom. Takes only what it shows, and
 /// compares equal when none of it changed, so the screen around it can
 /// redraw as often as it likes.
@@ -491,7 +544,9 @@ private struct ConversationList: View, Equatable {
                 .equatable()
             if let changes {
                 TurnChangesCard(changes: changes)
-                    .transition(.opacity)
+                    // Gone at once when it moves to a newer row, so two
+                    // of them never show through each other.
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }
         .id(turn.id)
@@ -1048,6 +1103,9 @@ struct ChecklistBar: View {
     /// Subagents at work, counted on the folded line since the bar takes
     /// the agents bar's place.
     var agents: [AgentStatus]? = nil
+    /// True while you're typing: the list folds to its one line, so the
+    /// keyboard, the list and the message box all fit on the screen.
+    var staysFolded = false
     @AppStorage("checklistExpanded") private var expanded = false
 
     private var tint: Color { PhoneTheme.color(for: session.activity) ?? PhoneTheme.hairline }
@@ -1059,7 +1117,7 @@ struct ChecklistBar: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            if expanded {
+            if expanded, !staysFolded {
                 ChecklistRows(items: items, textSize: 15, spacing: 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -1091,7 +1149,7 @@ struct ChecklistBar: View {
                         Image(systemName: "chevron.up")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(PhoneTheme.inkMuted)
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .rotationEffect(.degrees(expanded && !staysFolded ? 180 : 0))
                     }
                     .font(.subheadline)
                     // The same segments as the project list and the Mac, with
@@ -1489,7 +1547,7 @@ private struct ComposeBar: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(ChatMotion.card)
             } else if isSideQuestion {
                 Label("\(session.agentTitle) answers on the side. It isn't added to the conversation.", systemImage: "arrow.turn.down.right")
                     .font(.caption)
@@ -1497,7 +1555,7 @@ private struct ComposeBar: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(ChatMotion.card)
             }
             if showsModels {
                 ModelPicker(catalog: session.agentCatalog, agentName: session.agentTitle, current: session.model, canSwitch: session.canRunCommand, effort: pickerEffort) { choice in
@@ -1630,13 +1688,16 @@ private struct ComposeBar: View {
         .animation(ChatMotion.dock, value: note)
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
-        .animation(.snappy, value: attachments.map(\.id))
-        .animation(.snappy, value: session.suggestion)
-        .animation(.snappy, value: draft.isEmpty)
-        .animation(.snappy, value: ComposerDraft.mode(of: draft))
-        .animation(.snappy, value: SlashCommand.matches(for: draft, in: commands, limit: 5)?.isEmpty ?? true)
-        .animation(.snappy, value: showsModels)
-        .animation(.snappy, value: mentionToken?.query)
+        // One curve for everything that comes and goes around the box, the
+        // same one the Mac uses. Only for things appearing and leaving:
+        // nothing here animates on each letter typed.
+        .animation(ChatMotion.dock, value: attachments.map(\.id))
+        .animation(ChatMotion.dock, value: session.suggestion)
+        .animation(ChatMotion.dock, value: draft.isEmpty)
+        .animation(ChatMotion.dock, value: ComposerDraft.mode(of: draft))
+        .animation(ChatMotion.dock, value: SlashCommand.matches(for: draft, in: commands, limit: 5)?.isEmpty ?? true)
+        .animation(ChatMotion.dock, value: showsModels)
+        .animation(ChatMotion.dock, value: mentionToken == nil)
         .onChange(of: files, initial: true) { _, paths in mentionList = FileMention.all(from: paths) }
         .onChange(of: showsModels) { _, shows in
             guard shows else { return }

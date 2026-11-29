@@ -32,6 +32,10 @@ struct ProjectsView: View {
     /// The list as it was when your finger came down. Shown until you let
     /// go, so rows don't re-sort under a scroll.
     @State private var heldSnapshot: ProjectsSnapshot?
+    /// The Mac's list as it's drawn. It's taken from the client in an
+    /// animation when a row changes section, so the row moves there
+    /// instead of the list being redrawn around it in one frame.
+    @State private var shownSnapshot: ProjectsSnapshot?
     /// True once the Mac has been out of reach long enough to say so.
     @State private var connectionBannerDue = false
     @AppStorage("inactiveCollapsed") private var inactiveCollapsed = false
@@ -54,6 +58,9 @@ struct ProjectsView: View {
     /// The inspector on a narrower iPad window, where it takes the
     /// sidebar's place. Starts hidden (BENCH_SHOW_INSPECTOR=1 opens it, for screenshots).
     @State private var narrowInspector = ProjectsView.debugShowsInspector
+    /// True while the inspector is closing: it stays in place, narrowing,
+    /// until it's shut. A view taken out with `if` leaves the layout at once.
+    @State private var inspectorClosing = false
 
     #if DEBUG
     /// Scrolls the first list on screen to its end, for screenshots: the
@@ -95,11 +102,18 @@ struct ProjectsView: View {
         inspectorProject != nil && (fitsThreePanes ? wideInspector : narrowInspector)
     }
 
+    /// Which section every row is in: where each project is placed and
+    /// what each of its sessions is doing.
+    private static func arrangement(of snapshot: ProjectsSnapshot?) -> [String] {
+        snapshot?.projects.map { "\($0.id)\(String(describing: $0.placement))\($0.sessions.map { "\($0.id)\($0.activity)" })" } ?? []
+    }
+
     /// The sidebar and the inspector open and close on one curve, so the
     /// chat between them is pushed the same way from either side.
     private static let paneMotion = Animation.snappy(duration: 0.3)
 
     private func setInspector(_ shown: Bool) {
+        if !shown { inspectorClosing = true }
         withAnimation(Self.paneMotion) {
             if fitsThreePanes {
                 wideInspector = shown
@@ -107,6 +121,8 @@ struct ProjectsView: View {
                 narrowInspector = shown
                 if shown { columns = .detailOnly }
             }
+        } completion: {
+            inspectorClosing = false
         }
     }
 
@@ -136,7 +152,7 @@ struct ProjectsView: View {
                     // Bringing the sidebar back where all three don't fit puts
                     // the inspector away, so the chat keeps its room.
                     .onChange(of: columns) { _, new in
-                        if !fitsThreePanes, new != .detailOnly, narrowInspector { withAnimation(Self.paneMotion) { narrowInspector = false } }
+                        if !fitsThreePanes, new != .detailOnly, narrowInspector { setInspector(false) }
                     }
                     // Too narrow for both side by side (an iPad mini upright),
                     // the sidebar covers the chat. Picking a project puts it
@@ -149,13 +165,21 @@ struct ProjectsView: View {
                     }
                     // A column of its own, as on the Mac. Where all three don't
                     // fit, it takes the sidebar's place.
-                    if showsInspector, let id = inspectorProject {
-                        Divider().ignoresSafeArea()
-                        InspectorPane(projectID: id)
-                            .id(id)
-                            .frame(width: 300)
-                            .background(PhoneTheme.canvas)
-                            .transition(.move(edge: .trailing))
+                    if showsInspector || inspectorClosing, let id = inspectorProject {
+                        HStack(spacing: 0) {
+                            Divider().ignoresSafeArea()
+                            InspectorPane(projectID: id)
+                                .id(id)
+                                .frame(width: 300)
+                                .background(PhoneTheme.canvas)
+                        }
+                        // It widens from nothing and narrows back, a frame at
+                        // a time, so the chat beside it is resized along with
+                        // it. Sliding in at full width, it sat over the chat
+                        // until the chat caught up in one jump.
+                        .modifier(PaneReveal(progress: showsInspector ? 1 : 0))
+                        .transition(.asymmetric(insertion: .modifier(active: PaneReveal(progress: 0), identity: PaneReveal(progress: 1)),
+                                                removal: .identity))
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -198,7 +222,7 @@ struct ProjectsView: View {
         // An old list's tabs are stale, so every project sorts into the
         // quiet sections.
         let saved = client.isShowingSaved
-        let board = (heldSnapshot ?? client.snapshot).map {
+        let board = (heldSnapshot ?? shownSnapshot ?? client.snapshot).map {
             Board(snapshot: saved ? $0.withoutSessions : $0.placing(pendingPlacement), order: pendingOrder, query: query)
         }
         return List {
@@ -297,7 +321,15 @@ struct ProjectsView: View {
         .animation(.snappy(duration: 0.25), value: heldSnapshot == nil)
         .animation(.snappy(duration: 0.25), value: pendingPlacement)
         .sensoryFeedback(.impact(weight: .light), trigger: placementTaps)
-        .animation(.snappy(duration: 0.25), value: client.snapshot?.projects.map { "\($0.id)\(String(describing: $0.placement))\($0.sessions.map { "\($0.id)\($0.activity)" })" })
+        .onChange(of: client.snapshot, initial: true) { old, new in
+            // Only a row changing section is animated. The rest of what a
+            // snapshot brings (times, what each agent is doing) just updates.
+            if hasSettled, Self.arrangement(of: old) != Self.arrangement(of: new) {
+                withAnimation(.snappy(duration: 0.25)) { shownSnapshot = new }
+            } else {
+                shownSnapshot = new
+            }
+        }
         .animation(.snappy(duration: 0.25), value: inactiveCollapsed)
         .animation(.snappy(duration: 0.25), value: collapsedGroups)
         .animation(.snappy(duration: 0.25), value: connectionBannerDue)
@@ -1533,12 +1565,43 @@ struct CardPressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.06) : .easeOut(duration: 0.18), value: configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == CardPressStyle {
     static var cardPress: CardPressStyle { CardPressStyle() }
+}
+
+/// Shows the leading part of a pane, taking up only that much width.
+private struct PaneReveal: ViewModifier {
+    let progress: CGFloat
+
+    func body(content: Content) -> some View {
+        PaneWidth(progress: progress) { content }.clipped()
+    }
+}
+
+/// As wide as `progress` of its content, which keeps its own width and
+/// rests on the leading edge. Animatable, so it's laid out on every frame.
+private struct PaneWidth: Layout {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+        return CGSize(width: size.width * min(1, max(0, progress)), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: nil, height: bounds.height))
+    }
 }
 
 // MARK: - Above the rows

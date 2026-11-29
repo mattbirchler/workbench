@@ -46,7 +46,7 @@ struct ChangesActionBar: View {
                 ChangesRunCard(run: run, session: session, macName: client.macName,
                                openSession: session.map { session in { navigator.open(projectID: projectID, sessionID: session.id) } },
                                dismiss: { ChangesActionRuns.shared.byProject[projectID] = nil })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(ChatMotion.card)
             }
             if let pullRequest {
                 PullRequestCard(number: pullRequest.number, title: pullRequest.title, detail: Self.checks(pullRequest), url: pullRequest.url)
