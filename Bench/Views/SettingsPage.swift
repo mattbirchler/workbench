@@ -1168,6 +1168,31 @@ private struct SetupSettings: View {
             }
         }
         .task { await check.run() }
+        FullDiskAccessSettings()
+    }
+}
+
+/// Whether tools in tabs can read other apps' data, and the way to
+/// System Settings to allow it (see `FullDiskAccess`).
+private struct FullDiskAccessSettings: View {
+    @State private var isGranted = FullDiskAccess.isGranted
+
+    var body: some View {
+        SettingsGroup(title: "Access for Your Tools",
+                      footer: isGranted ? nil : "After you turn it on in System Settings, quit and reopen Workbench. With Keep Working on, use Quit Workbench Completely so your agent tabs pick it up too.") {
+            SettingsRow(title: "Full Disk Access",
+                        detail: "Lets tools in your tabs read other apps' data. The 1Password command-line tool needs it to work with the 1Password app.",
+                        more: "macOS treats everything you run in a tab as Workbench. Without Full Disk Access, macOS stops those tools from reading files that belong to other apps, and it doesn't ask first. The 1Password command-line tool (op) is one that's affected: it can't find the 1Password app, so it acts as if you have no accounts. Most terminal apps need the same permission for the same reason.") {
+                if isGranted {
+                    Label("On", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.Status.done)
+                        .font(.ui(size: 12, weight: .medium))
+                } else {
+                    Button("Open System Settings") { FullDiskAccess.openSystemSettings() }
+                }
+            }
+        }
+        .onAppear { isGranted = FullDiskAccess.isGranted }
     }
 }
 
