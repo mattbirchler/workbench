@@ -139,7 +139,7 @@ struct AnswerButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.06) : .easeOut(duration: 0.18), value: configuration.isPressed)
     }
 }
 

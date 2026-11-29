@@ -279,7 +279,7 @@ struct PhonePrimaryButtonStyle: ButtonStyle {
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : (isQuiet ? 1 : 0.4))
             // Gives a little under the finger, as Start Claude always did.
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.06) : .easeOut(duration: 0.18), value: configuration.isPressed)
     }
 }
 
