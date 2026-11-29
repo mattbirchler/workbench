@@ -16,6 +16,7 @@ final class AppStore {
             if let oldValue, oldValue != selectedProjectID { closeInactiveTabs() }
             // Picking a project (click, ⌘1–9, a notification) leaves the Overview.
             showsOverview = false
+            showsTickets = false
             settingsSection = nil
             selectedRemote = nil
             sidebarHost = nil
@@ -39,6 +40,7 @@ final class AppStore {
         didSet {
             if selectedRemote != nil {
                 showsOverview = false
+                showsTickets = false
                 settingsSection = nil
             }
         }
@@ -108,7 +110,29 @@ final class AppStore {
     }
     /// True while the Overview of every Claude session fills the main area.
     var showsOverview = false {
-        didSet { if showsOverview { settingsSection = nil } }
+        didSet {
+            if showsOverview {
+                settingsSection = nil
+                showsTickets = false
+            }
+        }
+    }
+    /// True while your Linear tickets fill the main area.
+    var showsTickets = AppStore.opensOnTickets {
+        didSet {
+            if showsTickets {
+                showsOverview = false
+                settingsSection = nil
+            }
+        }
+    }
+    /// BENCH_OPEN_TICKETS=1 opens on the Tickets page, for checking layouts.
+    private static var opensOnTickets: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["BENCH_OPEN_TICKETS"] != nil
+        #else
+        false
+        #endif
     }
     /// Where the Overview was opened from, for analytics.
     enum OverviewSource: String {
@@ -122,7 +146,12 @@ final class AppStore {
     /// The Settings page's section while Settings fills the main area and
     /// its sections take over the sidebar. nil when it's closed.
     var settingsSection: SettingsSection? = AppStore.openingSection {
-        didSet { if settingsSection != nil { showsOverview = false } }
+        didSet {
+            if settingsSection != nil {
+                showsOverview = false
+                showsTickets = false
+            }
+        }
     }
     /// BENCH_OPEN_SETTINGS=<section> opens on a page of Settings, for
     /// checking layouts.
@@ -139,8 +168,9 @@ final class AppStore {
         get { settingsSection == .usage }
         set { settingsSection = newValue ? .usage : (settingsSection == .usage ? nil : settingsSection) }
     }
-    /// True while a page that isn't a project (Overview or Settings) is showing.
-    var showsPage: Bool { showsOverview || settingsSection != nil }
+    /// True while a page that isn't a project (Overview, Tickets or
+    /// Settings) is showing.
+    var showsPage: Bool { showsOverview || showsTickets || settingsSection != nil }
     /// True while the selected project's Past Sessions popover is open.
     var showsHistory = false
     /// The file a review tab was last asked to scroll to. Not saved.
@@ -155,8 +185,6 @@ final class AppStore {
     var newAgentParentID: UUID?
     /// True while the Send Tasks sheet is open.
     var showsSendTasks = false
-    /// True while the Pick Up Tickets sheet is open.
-    var showsPickUpTickets = false
     /// Asks Settings > Claude Accounts to open its Add Account sheet.
     var addsClaudeAccount = false
     /// The other Mac the open Send Tasks sheet sends to, if any.

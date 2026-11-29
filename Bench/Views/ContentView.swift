@@ -232,7 +232,7 @@ struct ContentView: View {
     /// A project's card fills the main area and the sidebar is collapsed
     /// to its icons, so the traffic lights sit on the card's tab row.
     private var trafficLightsOnCard: Bool {
-        guard store.sidebarVisibility == .detailOnly, !store.showsOverview, store.settingsSection == nil else { return false }
+        guard store.sidebarVisibility == .detailOnly, !store.showsPage else { return false }
         if let remote = store.selectedRemote { return macs.client(for: remote.host) != nil }
         return store.selectedProject != nil
     }
@@ -283,12 +283,6 @@ struct ContentView: View {
             QueuedPromptsSheet()
         }
         .sheet(isPresented: Binding(
-            get: { store.showsPickUpTickets },
-            set: { store.showsPickUpTickets = $0 }
-        )) {
-            PickUpTicketsSheet()
-        }
-        .sheet(isPresented: Binding(
             get: { store.showsSendTasks },
             set: { store.showsSendTasks = $0 }
         )) {
@@ -310,6 +304,13 @@ struct ContentView: View {
                 }
                 // Behind the band too, so the top of the page takes the
                 // theme instead of the plain window color.
+                .background(TerminalTheme.shared.canvas)
+                .ignoresSafeArea(.container, edges: .top)
+            } else if store.showsTickets {
+                VStack(spacing: 0) {
+                    PlainMainBand()
+                    TicketsPage()
+                }
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
             } else if let section = store.settingsSection {

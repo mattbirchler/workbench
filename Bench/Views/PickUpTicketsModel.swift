@@ -2,8 +2,8 @@ import BenchKit
 import Foundation
 import Observation
 
-/// The Pick Up Tickets sheet's state: your Linear tickets, the ones you
-/// ticked, and the cards you check before any agent starts.
+/// The Tickets page's state: your Linear tickets, the ones you ticked,
+/// and the cards you check before any agent starts.
 @MainActor
 @Observable
 final class PickUpTicketsModel {
@@ -37,6 +37,12 @@ final class PickUpTicketsModel {
 
     var shown: [LinearIssue] { issues.filter { $0.matches(search) } }
 
+    /// What's shown, under its statuses in Linear's order.
+    var groups: [LinearIssueGroup] { LinearIssue.grouped(shown) }
+
+    /// True while the cards are up, to check or while agents start.
+    var isReviewing: Bool { step == .review || step == .starting }
+
     /// The ticked tickets, in the list's order.
     var chosenIssues: [LinearIssue] { issues.filter { chosen.contains($0.identifier) && running[$0.identifier] == nil } }
 
@@ -58,13 +64,22 @@ final class PickUpTicketsModel {
             isLoading = false
             return
         }
-        show(LinearIssues.cached, store: store)
+        isLoading = true
+        if issues.isEmpty { show(LinearIssues.cached, store: store) }
         switch await LinearIssues.load() {
-        case .success(let loaded): show(loaded, store: store)
+        case .success(let loaded):
+            show(loaded, store: store)
+            loadProblem = nil
         case .failure(let failure): loadProblem = failure.message
         }
         isLoading = false
     }
+
+    /// Looks again at which tickets have an agent, after one starts or
+    /// its worktree goes away.
+    func refreshRunning(store: AppStore) { show(issues, store: store) }
+
+    func clearChosen() { chosen = [] }
 
     private func show(_ loaded: [LinearIssue], store: AppStore) {
         issues = loaded
@@ -116,7 +131,7 @@ final class PickUpTicketsModel {
         if let projectID, existing[projectID] == nil { loadBranches(projectID) }
     }
 
-    /// Drops a match still in flight. The sheet calls this when it closes.
+    /// Drops a match still in flight. The page calls this when it closes.
     func cancel() { generation += 1 }
 
     /// Starts every ticket. Ones that fail stay, with their errors. True
@@ -130,7 +145,12 @@ final class PickUpTicketsModel {
         Analytics.capture(.agentStarted, ["kind": "linear_pickup", "count": tickets.count - failures.count, "from_phone": false, "from_linear": true])
         tickets.removeAll { failures[$0.id] == nil }
         startErrors = failures
-        guard !failures.isEmpty else { return true }
+        // The ones that started now show their agents in the list.
+        refreshRunning(store: store)
+        guard !failures.isEmpty else {
+            step = .choose
+            return true
+        }
         // A failed start can leave a branch behind; read them again.
         for id in Set(tickets.compactMap(\.projectID)) { loadBranches(id) }
         step = .review

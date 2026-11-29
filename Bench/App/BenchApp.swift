@@ -81,7 +81,7 @@ struct BenchApp: App {
             exit(0)
         }
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_PICKUP_SHEET"] {
-            PickUpTicketsSheetPreview.render(to: URL(fileURLWithPath: folder))
+            TicketsPagePreview.render(to: URL(fileURLWithPath: folder))
             exit(0)
         }
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_SENDTASKS_SHEET"] {
@@ -595,7 +595,7 @@ struct BenchCommands: Commands {
                 .disabled(!store.hasProjectOnScreen)
             Button("Brain Dump…") { actions.startSendTasks() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
-            Button("Pick Up Linear Tickets…") { store.showsPickUpTickets = true }
+            Button("Linear Tickets") { store.showsTickets = true }
             Divider()
             Button("Add Project…") { ProjectPicker.present(store: store) }
                 .keyboardShortcut("o")

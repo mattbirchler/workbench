@@ -69,11 +69,12 @@ struct SidebarBandButtons: View {
         // Only once Linear is connected: the other way to start work in
         // several projects, so it sits beside Brain Dump.
         if linear.isConnected {
-            BarButton(symbol: "ticket") {
-                store.showsPickUpTickets = true
+            BarButton(symbol: "ticket", tint: store.showsTickets ? .primary : .secondary) {
+                store.showsTickets.toggle()
             }
-            .help("Pick Up Tickets: start agents on the Linear tickets assigned to you")
-            .accessibilityLabel("Pick Up Linear Tickets")
+            .help("Tickets: see the Linear tickets assigned to you and start agents on them")
+            .accessibilityLabel("Linear Tickets")
+            .accessibilityAddTraits(store.showsTickets ? .isSelected : [])
         }
     }
 }

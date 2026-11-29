@@ -40,7 +40,7 @@ struct AppActions {
     func closeTab() {
         // Holding ⌘W a moment too long closes one tab, not a row of them.
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
-        // What's in front closes first: Settings or the Overview, then the
+        // What's in front closes first: Settings, the Overview or Tickets, then the
         // New Tab page. The tab underneath isn't the one you're looking at.
         if store.settingsSection != nil {
             store.settingsSection = nil
@@ -48,6 +48,10 @@ struct AppActions {
         }
         if store.showsOverview {
             store.showsOverview = false
+            return
+        }
+        if store.showsTickets {
+            store.showsTickets = false
             return
         }
         guard store.selectedRemote == nil, let project = store.selectedProject else { return }
@@ -63,7 +67,7 @@ struct AppActions {
 
     /// The file in the current tab, if it's a file tab in front.
     private var currentFile: URL? {
-        guard store.settingsSection == nil, !store.showsOverview, store.selectedRemote == nil,
+        guard !store.showsPage, store.selectedRemote == nil,
               let project = store.selectedProject, !store.showsStartPage(project),
               let tab = project.selectedTab else { return nil }
         return project.fileURL(of: tab)
@@ -257,6 +261,7 @@ struct AppActions {
 
     func showPastSessions() {
         store.showsOverview = false
+        store.showsTickets = false
         store.showsUsage = false
         store.showsHistory = true
     }
@@ -316,9 +321,9 @@ struct AppActions {
         actions.append(CommandBarAction(id: "send-tasks", title: "Brain Dump…",
                                         symbol: "brain", shortcut: "⌥⌘N",
                                         keywords: ["send tasks", "agents", "worktree", "split", "several projects"]) { startSendTasks() })
-        actions.append(CommandBarAction(id: "pick-up-tickets", title: "Pick Up Linear Tickets…",
+        actions.append(CommandBarAction(id: "pick-up-tickets", title: "Linear Tickets",
                                         symbol: "ticket",
-                                        keywords: ["linear", "tickets", "issues", "agents", "assigned", "backlog"]) { store.showsPickUpTickets = true })
+                                        keywords: ["linear", "tickets", "issues", "agents", "assigned", "backlog"]) { store.showsTickets = true })
         actions.append(CommandBarAction(id: "add-project", title: "Add Project…", symbol: "folder.badge.plus",
                                         shortcut: "⌘O", keywords: ["open", "folder"]) { ProjectPicker.present(store: store) })
         actions.append(CommandBarAction(id: "overview", title: "Overview", symbol: "square.grid.2x2",
