@@ -29,6 +29,10 @@ PIXEL = bytes.fromhex(
 )
 
 
+STATE_COLORS = {"backlog": "#bec2c8", "unstarted": "#e2e2e2", "started": "#f2c94c", "completed": "#5e6ad2"}
+LABEL_COLORS = {"Bug": "#eb5757", "Feature": "#bb87fc", "Sidebar": "#4ea7fc", "Improvement": "#4ea7fc"}
+
+
 def issue(identifier, title, state, state_type, team_key, team, project=None, labels=(), priority=0, mine=True):
     slug = "-".join(title.lower().replace("'", "").split())[:40]
     return {
@@ -38,10 +42,10 @@ def issue(identifier, title, state, state_type, team_key, team, project=None, la
         "branchName": f"matt/{identifier.lower()}-{slug}",
         "priority": priority,
         "updatedAt": "2026-11-27T09:14:03.512Z",
-        "state": {"name": state, "type": state_type},
+        "state": {"name": state, "type": state_type, "color": STATE_COLORS.get(state_type, "#95a2b3")},
         "team": {"key": team_key, "name": team},
         "project": {"name": project} if project else None,
-        "labels": {"nodes": [{"name": name} for name in labels]},
+        "labels": {"nodes": [{"name": name, "color": LABEL_COLORS.get(name, "#95a2b3")} for name in labels]},
         "assignee": {"isMe": True, "name": "Matt"} if mine else {"isMe": False, "name": "Sarah"},
     }
 
@@ -51,6 +55,9 @@ ISSUES = [
     issue("ENG-418", "Remember the window size per project", "Todo", "unstarted", "ENG", "Engineering", "Mac app", ["Feature"], 3),
     issue("MOB-7", "Add a dark mode toggle", "Todo", "unstarted", "MOB", "Mobile", None, [], 0),
     issue("WEB-31", "Pricing page shows the wrong currency", "Backlog", "backlog", "WEB", "Website", "Marketing site", ["Bug"], 1),
+    issue("ENG-421", "Show how long each agent has been working in the sidebar", "In Review", "started", "ENG", "Engineering", "Mac app", ["Improvement"], 3),
+    issue("ENG-425", "Command bar should remember the last few things you ran", "Todo", "unstarted", "ENG", "Engineering", "Mac app", ["Feature"], 4),
+    issue("MOB-12", "Pull to refresh on the projects list", "Backlog", "backlog", "MOB", "Mobile", None, ["Improvement"], 0),
 ]
 OTHERS = [
     issue("ENG-500", "Someone else's ticket", "Todo", "unstarted", "ENG", "Engineering", mine=False),

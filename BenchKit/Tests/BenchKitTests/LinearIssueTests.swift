@@ -6,8 +6,8 @@ private let assignedJSON = Data(#"""
 {"data": {"viewer": {"assignedIssues": {"nodes": [
   {"identifier": "ENG-412", "title": "Sidebar flickers on wake", "url": "https://linear.app/acme/issue/ENG-412/sidebar-flickers-on-wake",
    "branchName": "matt/eng-412-sidebar-flickers-on-wake", "priority": 2, "updatedAt": "2026-11-27T09:14:03.512Z",
-   "state": {"name": "In Progress", "type": "started"}, "team": {"key": "ENG", "name": "Engineering"},
-   "project": {"name": "Mac app"}, "labels": {"nodes": [{"name": "Bug"}, {"name": "Sidebar"}]}},
+   "state": {"name": "In Progress", "type": "started", "color": "#f2c94c"}, "team": {"key": "ENG", "name": "Engineering"},
+   "project": {"name": "Mac app"}, "labels": {"nodes": [{"name": "Bug", "color": "#eb5757"}, {"name": "Sidebar"}]}},
   {"identifier": "MOB-7", "title": "Add a dark mode toggle", "url": "https://linear.app/acme/issue/MOB-7/add-a-dark-mode-toggle",
    "branchName": "matt/mob-7-add-a-dark-mode-toggle", "priority": 0, "updatedAt": "2026-11-20T10:00:00Z",
    "state": {"name": "Todo", "type": "unstarted"}, "team": {"key": "MOB", "name": "Mobile"},
@@ -123,6 +123,41 @@ struct LinearIssueTests {
         let issues = try LinearAPI.parseAssigned(assignedJSON).get()
         #expect(issues[0].summaryLine == "In Progress · Mac app · Bug, Sidebar")
         #expect(issues[1].summaryLine == "Todo · Mobile")
+    }
+
+    @Test func colorsComeAlongWhenLinearGivesThem() throws {
+        let issues = try LinearAPI.parseAssigned(assignedJSON).get()
+        #expect(issues[0].stateColor == "#f2c94c")
+        #expect(issues[0].labelColors == ["Bug": "#eb5757"])
+        #expect(issues[1].stateColor == nil)
+        #expect(issues[1].labelColors == nil)
+        #expect(issues[0].priorityName == "High")
+        #expect(issues[1].priorityName == nil)
+    }
+
+    @Test func aTicketSavedBeforeColorsStillReads() throws {
+        let old = Data(#"""
+        {"identifier":"ENG-1","title":"T","url":"https://linear.app/acme/issue/ENG-1","branchName":"b","priority":0,
+         "state":"Todo","stateType":"unstarted","teamKey":"ENG","teamName":"Engineering","labels":["Bug"]}
+        """#.utf8)
+        let issue = try JSONDecoder().decode(LinearIssue.self, from: old)
+        #expect(issue.labels == ["Bug"])
+        #expect(issue.stateColor == nil)
+    }
+
+    @Test func groupsFollowLinearsOrder() {
+        func issue(_ id: String, _ state: String, _ type: String) -> LinearIssue {
+            LinearIssue(identifier: id, title: id, url: URL(string: "https://linear.app/acme/issue/\(id)")!, branchName: "b",
+                        state: state, stateType: type)
+        }
+        let groups = LinearIssue.grouped([
+            issue("A-1", "Backlog", "backlog"), issue("A-2", "In Review", "started"), issue("A-3", "Todo", "unstarted"),
+            issue("A-4", "In Progress", "started"), issue("A-5", "In Review", "started"), issue("A-6", "Backlog", "backlog"),
+        ])
+        #expect(groups.map(\.state) == ["In Review", "In Progress", "Todo", "Backlog"])
+        #expect(groups[0].issues.map(\.identifier) == ["A-2", "A-5"])
+        #expect(groups[3].issues.map(\.identifier) == ["A-1", "A-6"])
+        #expect(LinearIssue.grouped([]).isEmpty)
     }
 
     @Test func queriesAskOnlyForOpenTicketsAndNeverChangeAnything() throws {

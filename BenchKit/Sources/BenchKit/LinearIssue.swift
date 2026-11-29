@@ -24,6 +24,11 @@ public struct LinearIssue: Codable, Equatable, Hashable, Identifiable, Sendable 
     /// The Linear project the ticket is in, if any.
     public var project: String?
     public var labels: [String]
+    /// The status's color in Linear, as hex ("#f2c94c"). Nil from a Mac
+    /// that doesn't ask for it.
+    public var stateColor: String?
+    /// Each label's color in Linear, as hex, by the label's name.
+    public var labelColors: [String: String]?
     public var updated: Date?
     /// Whether it's assigned to whoever the key belongs to. Nil when the
     /// answer didn't say, as in the list of your own tickets.
@@ -33,7 +38,8 @@ public struct LinearIssue: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public init(identifier: String, title: String, url: URL, branchName: String, priority: Int = 0, state: String = "",
                 stateType: String = "", teamKey: String = "", teamName: String = "", project: String? = nil,
-                labels: [String] = [], updated: Date? = nil, isMine: Bool? = nil) {
+                labels: [String] = [], stateColor: String? = nil, labelColors: [String: String]? = nil,
+                updated: Date? = nil, isMine: Bool? = nil) {
         self.identifier = identifier
         self.title = title
         self.url = url
@@ -45,6 +51,8 @@ public struct LinearIssue: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.teamName = teamName
         self.project = project
         self.labels = labels
+        self.stateColor = stateColor
+        self.labelColors = labelColors
         self.updated = updated
         self.isMine = isMine
     }
@@ -55,6 +63,47 @@ public struct LinearIssue: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     /// Already being worked on, by Linear's reckoning.
     public var isStarted: Bool { stateType == "started" }
+
+    /// What Linear calls each priority, or nil for none.
+    public var priorityName: String? {
+        switch priority {
+        case 1: "Urgent"
+        case 2: "High"
+        case 3: "Medium"
+        case 4: "Low"
+        default: nil
+        }
+    }
+
+    /// Where a status kind sits in a list grouped the way Linear groups
+    /// one: work under way first, then what's next, then the backlog.
+    public static func stateRank(_ type: String) -> Int {
+        switch type {
+        case "started": 0
+        case "unstarted": 1
+        case "backlog": 2
+        case "triage": 3
+        case "completed": 4
+        default: 5
+        }
+    }
+
+    /// Tickets under their statuses, in Linear's order. Within a status
+    /// they keep the order they came in, and statuses of one kind (say
+    /// "In Progress" and "In Review") keep the order they first appear.
+    public static func grouped(_ issues: [LinearIssue]) -> [LinearIssueGroup] {
+        var groups: [LinearIssueGroup] = []
+        for issue in issues {
+            if let index = groups.firstIndex(where: { $0.state == issue.state && $0.stateType == issue.stateType }) {
+                groups[index].issues.append(issue)
+            } else {
+                groups.append(LinearIssueGroup(state: issue.state, stateType: issue.stateType, stateColor: issue.stateColor, issues: [issue]))
+            }
+        }
+        return groups.enumerated()
+            .sorted { (stateRank($0.element.stateType), $0.offset) < (stateRank($1.element.stateType), $1.offset) }
+            .map(\.element)
+    }
 
     /// "In Progress · Mac app · Bug, Sidebar", for a line under the title:
     /// the status, then the Linear project or else the team, then labels.
@@ -95,6 +144,16 @@ public struct LinearIssue: Codable, Equatable, Hashable, Identifiable, Sendable 
             || teamName.localizedCaseInsensitiveContains(query)
             || (project?.localizedCaseInsensitiveContains(query) ?? false)
     }
+}
+
+/// The tickets in one status, for a list grouped the way Linear's is.
+public struct LinearIssueGroup: Equatable, Identifiable, Sendable {
+    public var state: String
+    public var stateType: String
+    public var stateColor: String?
+    public var issues: [LinearIssue]
+
+    public var id: String { stateType + "/" + state }
 }
 
 /// Why Linear couldn't be asked, or didn't answer.
@@ -144,7 +203,7 @@ public enum LinearAPI {
     /// tickets stays well inside Linear's limit on how much one query asks.
     static let issueFields = """
     identifier title url branchName priority updatedAt \
-    state { name type } team { key name } project { name } labels(first: 10) { nodes { name } }
+    state { name type color } team { key name } project { name } labels(first: 10) { nodes { name color } }
     """
 
     /// Whose key this is.
@@ -228,7 +287,12 @@ public enum LinearAPI {
               let branch = json["branchName"] as? String, !branch.isEmpty else { return nil }
         let state = json["state"] as? [String: Any]
         let team = json["team"] as? [String: Any]
-        let labels = ((json["labels"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        let labelNodes = (json["labels"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []
+        let labels = labelNodes.compactMap { $0["name"] as? String }
+        var labelColors: [String: String] = [:]
+        for node in labelNodes {
+            if let name = node["name"] as? String, let color = node["color"] as? String { labelColors[name] = color }
+        }
         let assignee = json["assignee"] as? [String: Any]
         return LinearIssue(
             identifier: identifier, title: title, url: url, branchName: branch,
@@ -236,7 +300,8 @@ public enum LinearAPI {
             state: state?["name"] as? String ?? "", stateType: state?["type"] as? String ?? "",
             teamKey: team?["key"] as? String ?? "", teamName: team?["name"] as? String ?? "",
             project: (json["project"] as? [String: Any])?["name"] as? String,
-            labels: labels, updated: (json["updatedAt"] as? String).flatMap(date),
+            labels: labels, stateColor: state?["color"] as? String, labelColors: labelColors.isEmpty ? nil : labelColors,
+            updated: (json["updatedAt"] as? String).flatMap(date),
             // The key's own tickets don't say whose they are. A ticket
             // asked for by name does, and one with nobody on it isn't yours.
             isMine: json.keys.contains("assignee") ? (assignee?["isMe"] as? Bool ?? false) : nil
