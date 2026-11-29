@@ -1,3 +1,21 @@
+New in this build of 1.2.6: nothing you can tap. This one is all about how the app feels. A bunch of things that used to jump, overlap or pop now move the way they do on the Mac.
+
+• Chat. Cards above the message box (a permission, a question, the checklist, the agents bar) grow and shrink smoothly now, and the conversation moves with them. Before, the conversation jumped into the card's spot and drew over it while it faded.
+
+• Message box. Suggestions, the stop button and attachments come and go on the same quick timing as the Mac. Typing after an @ no longer makes everything spring on every letter.
+
+• Checklist while you type. With the checklist open, the suggestions could push the header and the message box off the screen. The checklist now folds to its one line while the keyboard is up and opens again when you're done.
+
+• Fixed: the files-changed card flickered through itself when a turn ended.
+
+• Project list. A session going from Needs You to Working to Done slides to its new spot instead of the whole list redrawing.
+
+• iPad. The inspector opens and closes with the chat resizing next to it, instead of covering the chat and letting it catch up a beat later.
+
+• Buttons press in a little faster.
+
+Things to look for here: anything in the chat that still jumps or overlaps, a checklist that doesn't open again after you type, rows in the project list that land in the wrong place or stutter on the way, and the iPad inspector on a narrow window.
+
 New in 1.2.6: pick up your Linear tickets from the phone. It needs Workbench 0.11 or later on your Mac, with Linear connected there.
 
 • Pick Up Tickets. When your Mac has Linear connected (Settings > Accounts > Linear), a ticket button appears beside "Tell your agents what to do". Tap it to see the Linear tickets assigned to you, tick the ones to work on, check each one's project and branch, then start an agent for each on your Mac. Tickets that already have an agent say "Agent running". Nothing is ever changed in Linear.
