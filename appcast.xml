@@ -6,6 +6,35 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11.1</title>
+      <pubDate>Mon, 30 Nov 2026 23:24:08 GMT</pubDate>
+      <sparkle:version>73</sparkle:version>
+      <sparkle:shortVersionString>0.11.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11.1 is mostly me tidying up after 0.11. Linear tickets get a real page, Settings is a lot easier to find your way around, and a popover that kept getting in my way is gone.</p>
+<p><strong>Linear tickets get their own page.</strong> Your tickets used to show up in a sheet, and now they get the whole window. It&#x27;s laid out like Linear&#x27;s own list: tickets grouped by status, each on one line with its priority, labels, project and date. Tick the ones you want and a bar shows up to start agents on them. Once Linear is connected, there&#x27;s a Pick Up Tickets button at the top of the sidebar next to Brain Dump, so you don&#x27;t have to remember it&#x27;s in the File menu.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.1/tickets-page.png" alt="The Tickets page. Seven Linear tickets are grouped under In Progress, In Review, Todo and Backlog, each with colored label pills, a project and a date. A menu at the top reads Assigned to You." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Pick up tickets that aren&#x27;t yours.</strong> A menu at the top of the page switches between Assigned to You, Unassigned in Your Teams, and each of your teams. In the wider lists every row says who has the ticket, and the check before agents start tells you when a ticket is a teammate&#x27;s or nobody&#x27;s. Workbench still only reads from Linear, so it won&#x27;t assign anything to you.</p>
+<p><strong>Labels can pick the project.</strong> If a ticket has a label with the same name as one of your projects, that&#x27;s where it goes. Workbench also remembers which project you sent a label&#x27;s tickets to last time.</p>
+<p><strong>Start an agent with pictures.</strong> The New Agent sheet takes screenshots along with your prompt, which is great for &quot;this looks wrong, here&#x27;s what I mean&quot; kinds of tasks. The pictures are saved in the agent&#x27;s worktree (and never committed), so they&#x27;re still there if you pick the agent back up days later. The sheet itself got a tidier layout too.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.1/new-agent-pictures.png" alt="The New Agent sheet with a prompt about a flickering sidebar and two pictures attached under it. Below are the branch name, the branch it starts from, and setup." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Settings you can actually find things in.</strong> Settings had gotten pretty crowded, so I reorganized it. Pages are sorted under 3 headings, and Sidebar &amp; Menu Bar, Notifications and Integrations are now pages of their own. The stuff you rarely change is tucked into an Advanced section at the bottom of each page.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.1/settings.png" alt="Settings, with pages listed under Workbench, Agents and This Mac, and a Search settings field above them. The General page is open." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>And you can search them.</strong> Start typing in the search field and Workbench finds the setting by name, tells you which page it&#x27;s on, and takes you right to its row.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.1/settings-search.png" alt="The Settings sidebar with &quot;notif&quot; typed in the search field. Three results are listed, each with the page it lives on." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Usage is its own page.</strong> It moved out of Settings and now opens like the Overview does. Click the usage meters in the sidebar or press ⇧⌘U.</p>
+<p><strong>Local servers moved to the Artifacts panel.</strong> The little antenna badge on tabs is gone, and so is the popover that opened every time your pointer passed over it. Servers running in a project&#x27;s tabs are now listed at the top of the Artifacts panel, with which tab each one is running in. Click one to preview it in a Workbench tab, or point at it to open it in your browser or stop it.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.1/local-servers.png" alt="The Artifacts panel. Under Local Servers are localhost:5173, running in the Dev Server tab, and localhost:8080, running in the Claude tab, with a Stop All button. Two published pages are listed under Today." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>A pull request row in Changes.</strong> When your branch has a pull request, the Changes panel shows it with where its checks stand, and clicking it opens the pull request on GitHub.</p>
+<p><strong>Full Disk Access, explained.</strong> macOS treats everything you run in a tab as Workbench, so some tools (the 1Password command-line tool is one) quietly fail without Full Disk Access. There&#x27;s now a row for it in Settings &gt; Setup &amp; Updates, and agents are told when macOS blocks a tool this way, so they can tell you how to fix it instead of flailing.</p>
+<p><strong>Fixes</strong></p>
+<ul><li>The light and dark mix-up I said was fixed in 0.11 could still happen if the theme changed while the window was first being drawn. That one&#x27;s fixed for real now.</li><li>Skills and commands show up in the chat when their folder is a symlink.</li><li>With Keep Working on, your agent tabs keep their permissions (Full Disk Access, the microphone) after Workbench has been moved or replaced.</li><li>The version line at the bottom of the sidebar no longer has project rows showing through it.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11.1-73/Workbench-0.11.1-73.zip" type="application/octet-stream" sparkle:edSignature="P7Xcg3FJEI8yWMQcdkRa7oyqIa2oAJO/XvB69j2wptWVAsKbhRwyZkm289XFGCcU+n2zAu3l0pF2Wv29AnJxCw==" length="38568197"/>
+    </item>
+    <item>
       <title>Workbench 0.11</title>
       <pubDate>Sat, 28 Nov 2026 18:47:22 GMT</pubDate>
       <sparkle:version>72</sparkle:version>
