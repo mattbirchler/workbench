@@ -53,6 +53,42 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(4))
                 ArtifactLinks.open(link)
             }
+            // For checking the whole window goes light or dark together
+            // (BIR-629), with BENCH_OPEN_SETTINGS=general for Settings.
+            // BENCH_FLIP_APPEARANCE=<seconds> switches the app between light
+            // and dark that long after launch, the way the Mac does at
+            // sunset. BENCH_FLIP_THEME=<seconds> swaps in a theme of the
+            // other kind without touching the app's appearance.
+            // BENCH_CHECK_APPEARANCE=<seconds> then logs "appearance check"
+            // with every view left in the wrong look, or OK.
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_APPEARANCE"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                NSApp.appearance = NSAppearance(named: NSApp.effectiveAppearance.isDark ? .aqua : .darkAqua)
+            }
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_THEME"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                let dark = TerminalTheme.shared.colorScheme != .dark
+                TerminalTheme.shared.setForTesting(background: dark ? NSColor(srgbRed: 0.09, green: 0.07, blue: 0.12, alpha: 1) : .white,
+                                                   foreground: dark ? .white : .black, ansi: [])
+            }
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_CHECK_APPEARANCE"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                let wanted = TerminalTheme.shared.colorScheme.map { $0 == .dark } ?? NSApp.effectiveAppearance.isDark
+                var wrong: [String] = []
+                @MainActor func walk(_ view: NSView) {
+                    if view.effectiveAppearance.isDark != wanted { wrong.append(view.className) }
+                    view.subviews.forEach(walk)
+                }
+                for window in NSApp.windows where window.isVisible && !(window is NSPanel) {
+                    if let root = window.contentView?.superview { walk(root) }
+                }
+                NSLog("Bench: appearance check, theme %@, app %@: %@", wanted ? "dark" : "light",
+                      NSApp.effectiveAppearance.isDark ? "dark" : "light",
+                      wrong.isEmpty ? "OK" : "\(wrong.count) views in the wrong look, first \(wrong.prefix(3))")
+            }
             .task {
                 guard let folder = ProcessInfo.processInfo.environment["BENCH_SETTINGS_TOUR"] else { return }
                 try? await Task.sleep(for: .seconds(2))
