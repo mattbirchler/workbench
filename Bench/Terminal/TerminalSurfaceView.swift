@@ -184,15 +184,26 @@ final class TerminalSurfaceView: NSView {
 
     private var lastColorScheme: ghostty_color_scheme_e?
 
-    /// Tells Ghostty whether macOS is in light or dark mode, so a config like
-    /// `theme = light:Rose Pine Dawn,dark:Rose Pine` follows the system.
-    /// Background tabs catch up when they're shown again.
+    /// Tells Ghostty whether Workbench is in light or dark mode (the Mac's,
+    /// or the choice in Settings), so a config like
+    /// `theme = light:Rose Pine Dawn,dark:Rose Pine` follows it. Background
+    /// tabs catch up when they're shown again.
+    ///
+    /// The app's appearance, not this view's: the window takes its look
+    /// from the theme, so going by the view would have the theme decide
+    /// which theme Ghostty picks.
     func updateColorScheme() {
         guard let surface else { return }
-        let scheme = effectiveAppearance.isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT
+        let scheme = NSApp.effectiveAppearance.isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT
         guard scheme != lastColorScheme else { return }
         lastColorScheme = scheme
         ghostty_surface_set_color_scheme(surface, scheme)
+    }
+
+    /// Every open terminal, told the app went light or dark.
+    static func updateColorSchemes() {
+        let views = live.withLock { $0.values.compactMap(\.view) }
+        views.forEach { $0.updateColorScheme() }
     }
 
     override func viewDidChangeBackingProperties() {

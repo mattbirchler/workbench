@@ -40,6 +40,7 @@ final class GhosttyRuntime {
             MainActor.assumeIsolated {
                 guard let app = GhosttyRuntime.shared.app else { return }
                 Self.applyColorScheme(to: app)
+                TerminalSurfaceView.updateColorSchemes()
                 // A built-in theme has a light and a dark version; reload to
                 // swap them when the Mac's appearance changes.
                 if TerminalTheme.shared.source == .builtIn { GhosttyRuntime.shared.reloadConfig() }
