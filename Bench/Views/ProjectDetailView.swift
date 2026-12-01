@@ -722,7 +722,7 @@ private struct NewTabMenu: View {
             ForEach(agents, id: \.id) { agent in
                 Button("New \(agent.name) Tab") { store.addTab(.agent, to: project.id, agent: agent.id) }
             }
-            if accounts.hasSeveral {
+            if accounts.hasSeveral, ProjectAccountMenuItems.showsClaude {
                 // A one-off tab on another account, without changing the project's.
                 Menu("New Claude Tab As") {
                     ForEach(accounts.profiles) { profile in

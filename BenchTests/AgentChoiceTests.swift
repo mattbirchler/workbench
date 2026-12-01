@@ -34,6 +34,34 @@ struct AgentChoiceTests {
         #expect(Agents.standardID(defaults: defaults, installed: { $0 == "claude" }) == .claude)
     }
 
+    /// Issue #44: with Codex and no Claude Code, nothing offers Claude.
+    @Test func claudeIsLeftOutWhereOnlyCodexIsInstalled() {
+        let defaults = defaults()
+        let onlyCodex: (String) -> Bool = { $0 == "codex" }
+        #expect(Agents.hidesClaude(defaults: defaults, installed: onlyCodex))
+        #expect(!Agents.hidesClaude(defaults: defaults, installed: { _ in true }))
+        #expect(!Agents.hidesClaude(defaults: defaults, installed: { $0 == "claude" }))
+        // Neither one: Claude stays, as the agent Workbench helps install.
+        #expect(!Agents.hidesClaude(defaults: defaults, installed: { _ in false }))
+        // Codex installed but switched off leaves Claude as the only agent.
+        defaults.set(false, forKey: Agents.codexEnabledKey)
+        #expect(!Agents.hidesClaude(defaults: defaults, installed: onlyCodex))
+        defaults.removeObject(forKey: Agents.codexEnabledKey)
+        // A command of your own may run a Claude that isn't on the PATH.
+        defaults.set("  ~/bin/my-claude ", forKey: Agents.claudeCommandKey)
+        #expect(!Agents.hidesClaude(defaults: defaults, installed: onlyCodex))
+        defaults.set("  ", forKey: Agents.claudeCommandKey)
+        #expect(Agents.hidesClaude(defaults: defaults, installed: onlyCodex))
+    }
+
+    @Test func choosingClaudeDoesntStartAClaudeThatIsntThere() {
+        let defaults = defaults()
+        defaults.set("claude", forKey: Agents.defaultAgentKey)
+        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .codex)
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in false }) == .claude)
+    }
+
     @Test func newTabsRunAnAgentThatsReady() {
         var agents = AgentSetup.all
         agents[0].state = .notInstalled

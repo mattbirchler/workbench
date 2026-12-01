@@ -318,22 +318,30 @@ struct ProjectAccountMenuItems: View {
     /// "Accounts" once Codex has accounts to pick from too.
     static var title: String { CodexAccountsGroup.hasChoice ? "Accounts" : "Claude Account" }
     /// True when a project has an account to pick for any agent.
-    static var hasChoice: Bool { ClaudeAccounts.shared.hasSeveral || CodexAccountsGroup.hasChoice }
+    static var hasChoice: Bool { (showsClaude && ClaudeAccounts.shared.hasSeveral) || CodexAccountsGroup.hasChoice }
+    /// False on a Mac that runs Codex and has no Claude Code, where
+    /// Claude accounts have nothing to sign in to.
+    static var showsClaude: Bool { !Agents.hidesClaude() }
+    /// True when the menu would hold anything at all.
+    static var hasItems: Bool { showsClaude || CodexAccountsGroup.hasChoice }
 
     var body: some View {
+        let showsClaude = Self.showsClaude
         if CodexAccountsGroup.hasChoice {
-            Section("Claude Code") { claudeChoices }
+            if showsClaude { Section("Claude Code") { claudeChoices } }
             Section("Codex") { codexChoices }
-        } else {
+        } else if showsClaude {
             claudeChoices
         }
         Divider()
         let accounts = ClaudeAccounts.shared
-        Button(accounts.hasSeveral ? "Add Another Claude Account…" : "Use Another Claude Account…") {
-            store.addsClaudeAccount = true
-            store.settingsSection = .accounts
+        if showsClaude {
+            Button(accounts.hasSeveral ? "Add Another Claude Account…" : "Use Another Claude Account…") {
+                store.addsClaudeAccount = true
+                store.settingsSection = .accounts
+            }
         }
-        if accounts.hasSeveral || CodexAccountsGroup.hasChoice {
+        if (showsClaude && accounts.hasSeveral) || CodexAccountsGroup.hasChoice {
             Button("Manage Accounts…") { store.settingsSection = .accounts }
         }
     }

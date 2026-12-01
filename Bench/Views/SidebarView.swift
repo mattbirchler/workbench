@@ -1043,7 +1043,9 @@ private struct ProjectRow: View {
         phoneToggle
         Divider()
         Button("New Agent on a Branch…") { store.startNewAgent(from: project.id) }
-        Menu(ProjectAccountMenuItems.title) { ProjectAccountMenuItems(projectID: project.id) }
+        if ProjectAccountMenuItems.hasItems {
+            Menu(ProjectAccountMenuItems.title) { ProjectAccountMenuItems(projectID: project.id) }
+        }
         Divider()
         Button("Rename…") { store.renamingProjectID = project.id }
         if project.customName != nil {

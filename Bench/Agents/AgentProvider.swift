@@ -106,8 +106,26 @@ enum Agents {
     /// working whether or not its agent is still offered.
     static let all: [any AgentProvider] = [claude, codex]
 
-    /// The agents you can start a new tab with.
-    static var offered: [any AgentProvider] { all.filter { isOffered($0.id) } }
+    /// The agents you can start a new tab with: the ones that are on,
+    /// less Claude on a Mac that runs Codex and has no Claude Code.
+    static var offered: [any AgentProvider] {
+        let noClaude = hidesClaude()
+        return all.filter { isOffered($0.id) && !($0.id == .claude && noClaude) }
+    }
+
+    /// True on a Mac that has Codex to run and no Claude Code, where a
+    /// button for a Claude tab would only open one that says it can't
+    /// find Claude. With neither agent, or with a command of your own for
+    /// Claude, Claude stays: it's what Workbench helps you install.
+    nonisolated static func hidesClaude(defaults: UserDefaults = .standard,
+                                           installed: (String) -> Bool = AgentPrograms.isInstalled) -> Bool {
+        guard !installed("claude"), installed("codex"), isOffered(.codex, defaults: defaults, installed: installed) else { return false }
+        let own = defaults.string(forKey: claudeCommandKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return own.isEmpty
+    }
+
+    /// Where a command of your own for Claude is kept.
+    nonisolated static let claudeCommandKey = "claudeCommand"
 
     /// Where your choice of agent for new tabs is kept.
     nonisolated static let defaultAgentKey = "defaultAgent"
@@ -116,12 +134,11 @@ enum Agents {
     nonisolated static func standardID(defaults: UserDefaults = .standard,
                                        installed: (String) -> Bool = AgentPrograms.isInstalled) -> AgentID {
         let codexOffered = isOffered(.codex, defaults: defaults, installed: installed)
-        guard let saved = defaults.string(forKey: defaultAgentKey) else {
-            // Nothing chosen: Claude, unless Codex is the only one here.
-            return codexOffered && installed("codex") && !installed("claude") ? .codex : .claude
-        }
+        // Claude, unless Codex is the only one here.
+        let fallback: AgentID = hidesClaude(defaults: defaults, installed: installed) ? .codex : .claude
+        guard let saved = defaults.string(forKey: defaultAgentKey) else { return fallback }
         let id = AgentID(rawValue: saved)
-        return id == .codex && codexOffered ? id : .claude
+        return id == .codex && codexOffered ? id : fallback
     }
 
     /// The agent a new tab runs when nothing says otherwise.
