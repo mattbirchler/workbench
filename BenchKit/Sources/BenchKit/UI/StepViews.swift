@@ -206,12 +206,15 @@ enum StepRunLayout {
         /// Edits to one file, back to back: one line with a count.
         case edit([TranscriptMessage])
         case command(TranscriptMessage)
+        /// Loading a skill. A line of its own that never folds, so you
+        /// can see the skill you installed being used.
+        case skill(TranscriptMessage)
 
         var id: String {
             switch self {
             case .quiet(let steps): "q-" + (steps.first?.id ?? "")
             case .edit(let steps): "e-" + (steps.first?.id ?? "")
-            case .command(let step): step.id
+            case .command(let step), .skill(let step): step.id
             }
         }
     }
@@ -260,6 +263,8 @@ enum StepRunLayout {
                 }
             } else if step.tool == .shell, !step.isShellRead {
                 thread.append(.command(step))
+            } else if step.tool == .skill {
+                thread.append(.skill(step))
             } else if case .quiet(let quiet) = thread.last {
                 thread[thread.count - 1] = .quiet(quiet + [step])
             } else {
@@ -322,6 +327,12 @@ private struct StepThread: View {
                         .fadesIn(ifNew: item.id == newestID)
                 case .command(let step):
                     CommandRow(step: step, result: step.toolUseID.flatMap { results[$0] }, isRunning: step.id == liveID)
+                        .fadesIn(ifNew: step.id == liveID)
+                case .skill(let step):
+                    let result = step.toolUseID.flatMap { results[$0] }
+                    TimelineRow(step: step, result: result,
+                                failed: result.map { $0.isError == true && !$0.wasDeclined } ?? false,
+                                isLive: step.id == liveID)
                         .fadesIn(ifNew: step.id == liveID)
                 }
             }
@@ -538,9 +549,19 @@ struct StepWording {
             self.init(symbol: "questionmark.bubble", verb: "Asked you a question")
         case .planApproval:
             self.init(symbol: "list.bullet.clipboard", verb: "Asked you to approve a plan")
+        case .skill:
+            self.init(symbol: "puzzlepiece.extension", verb: isLive ? "Loading skill" : "Loaded skill", target: Self.skillName(detail))
         default:
             self.init(symbol: "wrench.adjustable", verb: step.text)
         }
+    }
+
+    /// The skill's name from a Skill step's detail. A Mac from before
+    /// skills had a line of their own sends the call's input as JSON.
+    static func skillName(_ detail: String?) -> String? {
+        guard let detail, detail.hasPrefix("{") else { return detail }
+        let input = try? JSONSerialization.jsonObject(with: Data(detail.utf8)) as? [String: Any]
+        return input?["skill"] as? String
     }
 
     init(symbol: String, verb: String, target: String? = nil, path: String? = nil) {

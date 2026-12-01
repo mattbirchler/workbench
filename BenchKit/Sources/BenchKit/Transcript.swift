@@ -640,6 +640,11 @@ public enum ToolWording {
         (input[key] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }
     }
 
+    /// The skill a Skill call loads: "matt", "superpowers:brainstorming".
+    private static func skill(_ input: [String: Any]) -> String? {
+        (input["skill"] as? String).map(oneLine).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// "Editing Theme.swift", "Showing recent commits". Shell commands use
     /// the description Claude gives them, or a plain reading of the command,
     /// so this is for showing progress. Use `literal` when you're being
@@ -676,6 +681,7 @@ public enum ToolWording {
         case "TodoWrite", "TaskCreate", "TaskUpdate": return "Updating its to-do list"
         case "AskUserQuestion": return "Asking you a question"
         case "ExitPlanMode": return "Asking you to approve a plan"
+        case "Skill": return "Loading \(skill(input).map { "the \(clipped($0, 40)) skill" } ?? "a skill")"
         default:
             if tool.hasPrefix("mcp__") { return "Using \(tool.split(separator: "_").last ?? "a tool")" }
             return tool.isEmpty ? "Working" : "Using \(tool)"
@@ -695,6 +701,7 @@ public enum ToolWording {
         "format": ("Formatting", "Formatted"), "generate": ("Generating", "Generated"), "get": ("Getting", "Got"),
         "grep": ("Searching", "Searched"), "inspect": ("Inspecting", "Inspected"), "install": ("Installing", "Installed"),
         "kill": ("Stopping", "Stopped"), "launch": ("Launching", "Launched"), "lint": ("Linting", "Linted"),
+        "load": ("Loading", "Loaded"),
         "list": ("Listing", "Listed"), "locate": ("Locating", "Located"), "look": ("Looking", "Looked"),
         "make": ("Making", "Made"), "merge": ("Merging", "Merged"), "move": ("Moving", "Moved"),
         "open": ("Opening", "Opened"), "print": ("Printing", "Printed"), "pull": ("Pulling", "Pulled"),
@@ -765,6 +772,7 @@ public enum ToolWording {
         case "AskUserQuestion":
             let questions = (input["questions"] as? [[String: Any]])?.compactMap { $0["question"] as? String }
             return clip(questions?.joined(separator: "\n"))
+        case "Skill": return clip(skill(input))
         default:
             guard !input.isEmpty, let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]) else { return nil }
             return clip(String(decoding: data, as: UTF8.self), 300)

@@ -40,6 +40,25 @@ struct StepRunLayoutTests {
         #expect(pieces == [.thread([.edit([edit("1", "/p/a.swift")]), .quiet([read("2")]), .edit([edit("3", "/p/a.swift")])])])
     }
 
+    /// A skill being loaded keeps a line to itself, so it can't fold away
+    /// with a long stretch of reading.
+    @Test func aSkillGetsItsOwnLine() {
+        let skill = TranscriptMessage(id: "2", role: .tool, text: "Loading the matt skill", detail: "matt", toolName: "Skill", toolUseID: "2")
+        let pieces = StepRunLayout.pieces(for: [read("1"), skill, read("3")])
+        #expect(pieces == [.thread([.quiet([read("1")]), .skill(skill), .quiet([read("3")])])])
+        #expect(StepWording(step: skill, isLive: false).verb == "Loaded skill")
+        #expect(StepWording(step: skill, isLive: false).target == "matt")
+    }
+
+    @Test func aSkillIsNamedInItsWording() {
+        #expect(ToolWording.describe(tool: "Skill", input: ["skill": "matt"]) == "Loading the matt skill")
+        #expect(ToolWording.describe(tool: "Skill", input: [:]) == "Loading a skill")
+        #expect(ToolWording.past("Loading the matt skill") == "Loaded the matt skill")
+        #expect(ToolWording.detail(tool: "Skill", input: ["skill": "matt", "args": "x"]) == "matt")
+        // What an older Mac sends a newer phone.
+        #expect(StepWording.skillName(#"{"skill":"matt"}"#) == "matt")
+    }
+
     @Test func aPlanBreaksTheThread() {
         let plan = TranscriptMessage(id: "2", role: .tool, text: "Plan", toolName: "ExitPlanMode", toolUseID: "2", plan: "# Plan")
         let pieces = StepRunLayout.pieces(for: [read("1"), plan, read("3")])

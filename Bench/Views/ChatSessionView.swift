@@ -2854,7 +2854,7 @@ extension View {
 
 #if DEBUG
 /// A stretch of Claude's work as the chat draws it, to PNGs in light and
-/// dark: reads, edits (one open, as the newest is while Claude works),
+/// dark: a skill, reads, edits (one open, as the newest is while Claude works),
 /// commands that passed, failed and are still running, and a reply either
 /// side. BENCH_RENDER_WORKLOG=<folder>.
 enum WorkLogPreview {
@@ -2869,6 +2869,7 @@ enum WorkLogPreview {
             TranscriptMessage(id: "r" + id, role: .tool, text: text, at: now.addingTimeInterval(-30), resultOf: id, isError: error)
         }
         let finished: [TranscriptMessage] = [
+            tool("0", "Skill", "Loading the swiftui-shaders skill", "swiftui-shaders"),
             tool("1", "Read", "Reading RecipeStore.swift", "/p/Recipes/RecipeStore.swift"),
             tool("2", "Grep", "Searching", "shoppingList in Recipes"),
             tool("3", "Write", "Writing ShoppingList.swift", "/p/Recipes/ShoppingList.swift",
