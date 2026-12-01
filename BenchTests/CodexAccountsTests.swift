@@ -96,4 +96,52 @@ struct CodexAccountsTests {
         #expect(CodexProfile.main().shellPrefix == "")
         #expect(profile.sessionsFolder.path == "/Users/me/.codex work/sessions")
     }
+
+    // MARK: Noticing a sign-in
+
+    private let plus = ClaudeAccount.Status(loggedIn: true, authMethod: "oauth_token", subscriptionType: "plus", email: "me@example.com")
+    private let signedOut = ClaudeAccount.Status(loggedIn: false, authMethod: "none")
+    private let earlier = Date(timeIntervalSince1970: 1_795_000_000)
+
+    @Test func aFirstSignInLands() {
+        let before = CodexAccounts.SignIn(status: signedOut, written: nil)
+        #expect(CodexAccounts.signInLanded(from: before, to: .init(status: plus, written: earlier)))
+        #expect(CodexAccounts.signInLanded(from: .init(status: nil, written: nil), to: .init(status: plus, written: nil)))
+    }
+
+    /// Issue #43: signing in again as the same person changed nothing
+    /// Workbench looked at, so the sheet waited for good.
+    @Test func signingInAgainAsTheSamePersonLands() {
+        let before = CodexAccounts.SignIn(status: plus, written: earlier)
+        #expect(CodexAccounts.signInLanded(from: before, to: .init(status: plus, written: earlier.addingTimeInterval(20))))
+    }
+
+    @Test func signingInAsSomeoneElseLands() {
+        var other = plus
+        other.email = "work@example.com"
+        let before = CodexAccounts.SignIn(status: plus, written: earlier)
+        #expect(CodexAccounts.signInLanded(from: before, to: .init(status: other, written: earlier)))
+    }
+
+    @Test func nothingLandsUntilCodexWritesTheSignIn() {
+        let before = CodexAccounts.SignIn(status: plus, written: earlier)
+        #expect(!CodexAccounts.signInLanded(from: before, to: before))
+        #expect(!CodexAccounts.signInLanded(from: before, to: .init(status: signedOut, written: earlier.addingTimeInterval(20))))
+        #expect(!CodexAccounts.signInLanded(from: before, to: .init(status: nil, written: nil)))
+    }
+
+    @Test func aSignInReadsWhenItsFileWasWritten() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("codex-signin-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let auth = home.appendingPathComponent("auth.json")
+        try Data(#"{"OPENAI_API_KEY":"sk-test"}"#.utf8).write(to: auth)
+        try FileManager.default.setAttributes([.modificationDate: earlier], ofItemAtPath: auth.path)
+        let profile = CodexProfile(id: UUID(), name: "Test", folder: home.path)
+        let before = CodexAccounts.signIn(of: profile)
+        #expect(before.status?.loggedIn == true)
+        #expect(before.written == earlier)
+        try FileManager.default.setAttributes([.modificationDate: earlier.addingTimeInterval(20)], ofItemAtPath: auth.path)
+        #expect(CodexAccounts.signInLanded(from: before, to: CodexAccounts.signIn(of: profile)))
+    }
 }

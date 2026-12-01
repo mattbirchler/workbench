@@ -229,6 +229,28 @@ final class CodexAccounts {
         return CodexBackground.status(from: output, plan: nil)
     }
 
+    /// An account's sign-in at one moment: who it is, and when Codex last
+    /// wrote its `auth.json` (nil when it keeps none).
+    nonisolated struct SignIn: Equatable, Sendable {
+        var status: ClaudeAccount.Status?
+        var written: Date?
+    }
+
+    nonisolated static func signIn(of profile: CodexProfile) -> SignIn {
+        let auth = profile.home.appendingPathComponent("auth.json")
+        let written = try? auth.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        return SignIn(status: readStatus(profile), written: written)
+    }
+
+    /// True once a sign-in started after `before` has landed. Signing in
+    /// again as the same person on the same plan reads exactly as it did
+    /// before, so Codex writing `auth.json` again counts too.
+    nonisolated static func signInLanded(from before: SignIn, to now: SignIn) -> Bool {
+        guard let status = now.status, status.loggedIn else { return false }
+        if before.status?.loggedIn != true || status != before.status { return true }
+        return now.written != nil && now.written != before.written
+    }
+
     /// What an `auth.json` says: signed in with ChatGPT (with the email and
     /// plan from its id token), with an API key, or not at all.
     nonisolated static func status(fromAuth data: Data) -> ClaudeAccount.Status? {

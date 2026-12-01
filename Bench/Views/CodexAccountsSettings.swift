@@ -195,13 +195,13 @@ struct CodexSignInSheet: View {
         .frame(width: 640)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: CodexAccounts.loginCommand(account)) }
-            let before = CodexAccounts.shared.status(of: account.id)
+            let profile = account
+            let before = await Task.detached { CodexAccounts.signIn(of: profile) }.value
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                let profile = account
-                let status = await Task.detached { CodexAccounts.readStatus(profile) }.value
+                let now = await Task.detached { CodexAccounts.signIn(of: profile) }.value
                 // A fresh sign-in, not the one that was there before.
-                if let status, status.loggedIn, status != before || before?.loggedIn != true {
+                if CodexAccounts.signInLanded(from: before, to: now) {
                     CodexAccounts.shared.refresh(account.id)
                     withAnimation { signedIn = true }
                     try? await Task.sleep(for: .seconds(1))
