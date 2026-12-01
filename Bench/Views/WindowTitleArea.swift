@@ -32,6 +32,48 @@ struct WindowTitleArea: NSViewRepresentable {
     }
 }
 
+/// Keeps the window still while the pointer is over the tabs, so pressing a
+/// tab and dragging moves the tab along the row and not the window. The tab
+/// row is in the title bar's part of the window, where the Mac starts a
+/// window drag from a press on anything, a tab included.
+struct WindowHold: NSViewRepresentable {
+    func makeNSView(context: Context) -> HoldView { HoldView() }
+    func updateNSView(_ view: HoldView, context: Context) {}
+
+    final class HoldView: NSView {
+        private var isHolding = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self))
+            // Tabs can slide under a pointer that hasn't moved, or out
+            // from under it.
+            guard let window else { return }
+            hold(visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
+        }
+
+        override func mouseEntered(with event: NSEvent) { hold(true) }
+        override func mouseExited(with event: NSEvent) { hold(false) }
+
+        // The row going away (another project, a closed window) never
+        // sends an exit.
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            hold(false)
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        private func hold(_ holding: Bool) {
+            guard holding != isHolding, let window else { return }
+            isHolding = holding
+            window.isMovable = !holding
+        }
+    }
+}
+
 /// A sideways scroll view for a row at the top of the window. Its empty
 /// space acts like the title bar too, which takes content at least as wide
 /// as the row, since the scroll view would otherwise keep those clicks.

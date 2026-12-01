@@ -229,6 +229,8 @@ struct TabRow<Leading: View, Tabs: View, Trailing: View, End: View>: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     tabs
                 }
+                // A press on a tab drags the tab, never the window.
+                .background(WindowHold())
                 .padding(.horizontal, 6)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
