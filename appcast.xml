@@ -6,6 +6,27 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11.2</title>
+      <pubDate>Wed, 02 Dec 2026 00:28:06 GMT</pubDate>
+      <sparkle:version>74</sparkle:version>
+      <sparkle:shortVersionString>0.11.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11.2 is a small one. The Overview stops forgetting about agents you&#x27;ve closed, the chat tells you when a skill gets used, and you can finally drag tabs around.</p>
+<p><strong>The Overview counts agents you&#x27;ve closed.</strong> Closing an agent used to take its work out of the day&#x27;s totals, so if you close agents as you finish with them (I do), the Overview made it look like you&#x27;d barely done anything. Rude. Now an agent&#x27;s work stays in the day after you close it. Closed agents show up in the timeline too, and if you closed 2 or more they share a row you can click to see each one.</p>
+<p><img src="https://workbenchapp.dev/images/0.11.2/overview-closed-agents.png" alt="The Overview for today. Four totals read 8h 26m of agent work across 4 projects, 11 prompts, 1,429 lines written and 225 removed, and 28m agents spent waiting on you. Under them a timeline has a row for each project and agent, and a last row labeled 3 closed agents with three stretches of work on it." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>The project count is right.</strong> &quot;Across 5 projects&quot; used to count every agent as its own project (oops). Agents now count toward the project they belong to.</p>
+<p><strong>It explains its numbers.</strong> There&#x27;s a new info button at the top of the Overview that says what goes into each total, for when you wonder why &quot;waiting on you&quot; is as high as it is.</p>
+<p><strong>Skills get a line of their own.</strong> When Claude loads one of your skills, the chat now says &quot;Loaded skill&quot; with the skill&#x27;s name. It used to be folded in with the other steps, so you couldn&#x27;t really tell that a skill you installed was doing anything.</p>
+<p><strong>Reminders and AppleScript work from tabs.</strong> macOS treats everything you run in a tab as Workbench, and it was refusing these without even asking, because Workbench never said why it wanted them. Now a tool that wants your reminders, or wants to control another app with AppleScript, gets the normal macOS prompt. You still have to say yes.</p>
+<p><strong>Fixes</strong></p>
+<ul><li>Dragging a tab moves the tab. It used to drag the whole window along with it, so you couldn&#x27;t reorder tabs at all.</li></ul>
+<p><strong>For the iPhone app:</strong> the closed agents and the fixed project count show up in the phone&#x27;s Overview too, once your Mac is on 0.11.2.</p>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11.2-74/Workbench-0.11.2-74.zip" type="application/octet-stream" sparkle:edSignature="GvSx7WUcOJP35heASyxslGjX4Ado9zO5ReBcwro9qWxZS5SEVZaXvAhumYywsJxezD1Eh8lHvhv//ixF/vkXBg==" length="38597417"/>
+    </item>
+    <item>
       <title>Workbench 0.11.1</title>
       <pubDate>Mon, 30 Nov 2026 23:24:08 GMT</pubDate>
       <sparkle:version>73</sparkle:version>
