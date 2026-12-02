@@ -637,6 +637,37 @@ public struct ProjectsSnapshot: Codable, Sendable, Hashable {
     /// Projects that aren't worktrees, in order.
     public var topLevel: [CompanionProject] { projects.filter { !$0.isWorktree } }
     public func worktrees(of id: UUID) -> [CompanionProject] { projects.filter { $0.parentID == id } }
+
+    /// The top-level projects laid out in the Mac's own groups: each
+    /// group's projects in its order, then the rest by name. Nil when the
+    /// Mac sorts by activity. A project listed in two groups counts in
+    /// the first.
+    public var grouped: GroupedProjects? {
+        guard let groups else { return nil }
+        let top = topLevel
+        let byID = Dictionary(top.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var placed: Set<UUID> = []
+        let sections = groups.map { group in
+            GroupedProjects.Section(group: group, projects: group.projectIDs.compactMap { id in
+                placed.insert(id).inserted ? byID[id] : nil
+            })
+        }
+        let ungrouped = top.filter { !placed.contains($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return GroupedProjects(sections: sections, ungrouped: ungrouped)
+    }
+}
+
+/// A Mac's top-level projects in its custom groups, then the ones in none.
+public struct GroupedProjects: Sendable, Hashable {
+    public struct Section: Sendable, Hashable, Identifiable {
+        public var group: CompanionGroup
+        public var projects: [CompanionProject]
+        public var id: UUID { group.id }
+    }
+
+    public var sections: [Section]
+    public var ungrouped: [CompanionProject]
 }
 
 /// A Claude account on the Mac: its name, and the email it's signed in
