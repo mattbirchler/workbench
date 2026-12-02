@@ -668,6 +668,9 @@ public struct GroupedProjects: Sendable, Hashable {
 
     public var sections: [Section]
     public var ungrouped: [CompanionProject]
+
+    /// Every project, top to bottom: each group's, then the ungrouped.
+    public var listed: [CompanionProject] { sections.flatMap(\.projects) + ungrouped }
 }
 
 /// A Claude account on the Mac: its name, and the email it's signed in

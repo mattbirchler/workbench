@@ -4,8 +4,8 @@ import Foundation
 /// What ⌘1 to ⌘9 open: the sidebar's rows, top to bottom, the way they're
 /// shown right now. That's this Mac's Pinned, Active, and Recent projects
 /// (or, with another Mac's pill picked, that Mac's list), each followed by
-/// its agents' worktrees. Inactive projects, and merged worktrees folded
-/// into one line, don't get a number.
+/// its agents' worktrees. Inactive projects, folded groups, and merged
+/// worktrees folded into one line, don't get a number.
 enum SidebarShortcuts {
     enum Target: Hashable {
         case local(UUID)
@@ -32,11 +32,13 @@ enum SidebarShortcuts {
         return targets
     }
 
-    /// Another Mac's list, leaving out its Inactive section like this Mac's.
+    /// Another Mac's list, leaving out its Inactive section like this Mac's,
+    /// or, with its custom groups, the ones folded away here.
     private static func remoteTargets(host: String, macs: RemoteMacs) -> [Target] {
         guard let snapshot = macs.client(for: host)?.snapshot else { return [] }
-        return snapshot.topLevel
-            .filter { $0.placement != .inactive }
+        let rows = snapshot.grouped.map { RemoteGroupFolds.shown($0, host: host) }
+            ?? snapshot.topLevel.filter { $0.placement != .inactive }
+        return rows
             .flatMap { [$0] + snapshot.worktrees(of: $0.id) }
             .map { .remote(host: host, projectID: $0.id) }
     }

@@ -152,7 +152,8 @@ struct DevicePills: View {
 /// The sidebar's list when another Mac is picked: its projects in the
 /// same sections as this Mac's. Pinned and Active on the raised tray,
 /// Recent in compact rows, and Inactive, dimmed, folding away. Pinned
-/// rows drag to change their order on that Mac.
+/// rows drag to change their order on that Mac. When that Mac sorts its
+/// sidebar into custom groups, its groups instead, then Ungrouped.
 struct RemoteProjectList: View {
     @Environment(RemoteMacs.self) private var macs
     @Environment(AppStore.self) private var store
@@ -160,6 +161,8 @@ struct RemoteProjectList: View {
     /// The ⌘1 to ⌘9 hints, while Command is held.
     var shortcuts: [SidebarShortcuts.Target: Int] = [:]
     @AppStorage("inactiveCollapsed") private var inactiveCollapsed = false
+    /// Which of other Macs' groups are folded away here (see RemoteGroupFolds).
+    @AppStorage(RemoteGroupFolds.key) private var folds = ""
     @State private var dragging: UUID?
     /// The order just dragged into, shown until that Mac's next snapshot
     /// agrees, so rows don't snap back for a second.
@@ -181,60 +184,66 @@ struct RemoteProjectList: View {
                 // Not lazy, like this Mac's list (see SidebarView): a lazy
                 // stack lays the window out again on every scroll step.
                 VStack(spacing: 0) {
-                    if !current.isEmpty {
-                        VStack(spacing: 2) {
-                            ForEach(Array(current.enumerated()), id: \.element.title) { index, section in
-                                SectionTitle(title: section.title, symbol: section.title == "Pinned" ? "pin.fill" : nil,
-                                             addsProject: index == 0 && canAdd, isLoading: index == 0 && isConnecting,
-                                             add: { showsAddProject = true }, addHelp: addHelp)
-                                rows(section.projects, compact: false, client: client, snapshot: snapshot)
-                            }
-                        }
-                        .sidebarTray()
-                    }
-                    if !recent.isEmpty {
-                        // Inset to line up with the tray's titles and icons above.
-                        SectionTitle(title: "Recent", hint: snapshot.recentHint, addsProject: current.isEmpty && canAdd,
-                                     isLoading: current.isEmpty && isConnecting,
-                                     add: { showsAddProject = true }, addHelp: addHelp)
-                            .padding(.horizontal, 10)
-                        VStack(spacing: 1) {
-                            rows(recent, compact: true, client: client, snapshot: snapshot)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 4)
-                    }
-                    if current.isEmpty && recent.isEmpty {
-                        SectionTitle(title: "Projects", addsProject: canAdd, isLoading: isConnecting,
-                                     add: { showsAddProject = true }, addHelp: addHelp)
-                            .padding(.horizontal, 6)
-                        Text(snapshot.projects.isEmpty
-                             ? "No projects in Workbench on \(macs.name(for: host))"
-                             : "Projects used on \(macs.name(for: host)) in the last day show up here.")
-                            .font(.ui(size: 11))
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
-                    }
-                    if !inactive.isEmpty {
-                        InactiveHeader(count: inactive.count, busiest: busiest(inactive, snapshot: snapshot),
-                                       collapsed: $inactiveCollapsed)
-                        Fold(isOpen: !inactiveCollapsed) {
-                            VStack(spacing: 1) {
-                                ForEach(inactive) { project in
-                                    block(project, compact: true, client: client, snapshot: snapshot)
-                                        // The back catalog: quieter until you pick one.
-                                        .opacity(isPicked(project, snapshot: snapshot) ? 1 : 0.6)
+                    if let grouped = snapshot.grouped {
+                        customGroups(grouped, client: client, snapshot: snapshot)
+                    } else {
+                        if !current.isEmpty {
+                            VStack(spacing: 2) {
+                                ForEach(Array(current.enumerated()), id: \.element.title) { index, section in
+                                    SectionTitle(title: section.title, symbol: section.title == "Pinned" ? "pin.fill" : nil,
+                                                 addsProject: index == 0 && canAdd, isLoading: index == 0 && isConnecting,
+                                                 add: { showsAddProject = true }, addHelp: addHelp)
+                                    rows(section.projects, compact: false, client: client, snapshot: snapshot)
                                 }
                             }
+                            .sidebarTray()
+                        }
+                        if !recent.isEmpty {
+                            // Inset to line up with the tray's titles and icons above.
+                            SectionTitle(title: "Recent", hint: snapshot.recentHint, addsProject: current.isEmpty && canAdd,
+                                         isLoading: current.isEmpty && isConnecting,
+                                         add: { showsAddProject = true }, addHelp: addHelp)
+                                .padding(.horizontal, 10)
+                            VStack(spacing: 1) {
+                                rows(recent, compact: true, client: client, snapshot: snapshot)
+                            }
                             .padding(.horizontal, 10)
-                            .padding(.bottom, 12)
+                            .padding(.bottom, 4)
+                        }
+                        if current.isEmpty && recent.isEmpty {
+                            SectionTitle(title: "Projects", addsProject: canAdd, isLoading: isConnecting,
+                                         add: { showsAddProject = true }, addHelp: addHelp)
+                                .padding(.horizontal, 6)
+                            Text(snapshot.projects.isEmpty
+                                 ? "No projects in Workbench on \(macs.name(for: host))"
+                                 : "Projects used on \(macs.name(for: host)) in the last day show up here.")
+                                .font(.ui(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 8)
+                        }
+                        if !inactive.isEmpty {
+                            InactiveHeader(count: inactive.count, busiest: busiest(inactive, snapshot: snapshot),
+                                           collapsed: $inactiveCollapsed)
+                            Fold(isOpen: !inactiveCollapsed) {
+                                VStack(spacing: 1) {
+                                    ForEach(inactive) { project in
+                                        block(project, compact: true, client: client, snapshot: snapshot)
+                                            // The back catalog: quieter until you pick one.
+                                            .opacity(isPicked(project, snapshot: snapshot) ? 1 : 0.6)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 12)
+                            }
                         }
                     }
                 }
                 // As on this Mac's list: a row changing state takes its neighbours along.
                 .animation(SidebarMotion.rowChange, value: snapshot.projects.map(\.activity))
+                .animation(.snappy(duration: 0.2), value: snapshot.groups)
+                .animation(.snappy(duration: 0.2), value: folds)
                 .animation(.snappy(duration: 0.2), value: list.map(\.id))
                 .animation(.snappy(duration: 0.2), value: list.map(\.placement))
                 .animation(.snappy(duration: 0.2), value: inactiveCollapsed)
@@ -256,6 +265,66 @@ struct RemoteProjectList: View {
 
     private var isConnecting: Bool { client?.status == .connecting }
 
+    /// That Mac's own groups on the raised tray, each folding away, then
+    /// everything else in compact rows under Ungrouped: its sidebar as it
+    /// looks there. Folding is this Mac's own. Empty groups are left out,
+    /// since nothing can be dragged into them from here.
+    @ViewBuilder
+    private func customGroups(_ grouped: GroupedProjects, client: CompanionClient,
+                              snapshot: ProjectsSnapshot) -> some View {
+        let sections = grouped.sections.filter { !$0.projects.isEmpty }
+        if !sections.isEmpty {
+            VStack(spacing: 2) {
+                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                    let key = section.group.id.uuidString
+                    let folded = RemoteGroupFolds.isFolded(key, in: folds)
+                    RemoteGroupHeader(title: section.group.name, count: section.projects.count, collapsed: folded,
+                                      busiest: busiest(section.projects, snapshot: snapshot),
+                                      addsProject: index == 0 && canAdd, isLoading: index == 0 && isConnecting,
+                                      add: { showsAddProject = true }, addHelp: addHelp) {
+                        folds = RemoteGroupFolds.toggling(key, in: folds)
+                    }
+                    Fold(isOpen: !folded) {
+                        VStack(spacing: 2) {
+                            rows(section.projects, compact: false, client: client, snapshot: snapshot, reorders: false)
+                        }
+                    }
+                }
+            }
+            .sidebarTray()
+        }
+        if !grouped.ungrouped.isEmpty {
+            let key = RemoteGroupFolds.ungroupedKey(host: host)
+            let folded = RemoteGroupFolds.isFolded(key, in: folds)
+            RemoteGroupHeader(title: "Ungrouped", count: grouped.ungrouped.count, collapsed: folded,
+                              busiest: busiest(grouped.ungrouped, snapshot: snapshot),
+                              addsProject: sections.isEmpty && canAdd, isLoading: sections.isEmpty && isConnecting,
+                              add: { showsAddProject = true }, addHelp: addHelp) {
+                folds = RemoteGroupFolds.toggling(key, in: folds)
+            }
+            // Lined up with the group headers on the tray above, as on this Mac's list.
+            .padding(.horizontal, 10)
+            Fold(isOpen: !folded) {
+                VStack(spacing: 1) {
+                    rows(grouped.ungrouped, compact: true, client: client, snapshot: snapshot, reorders: false)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+            }
+        }
+        if sections.isEmpty && grouped.ungrouped.isEmpty {
+            SectionTitle(title: "Projects", addsProject: canAdd, isLoading: isConnecting,
+                         add: { showsAddProject = true }, addHelp: addHelp)
+                .padding(.horizontal, 6)
+            Text("No projects in Workbench on \(macs.name(for: host))")
+                .font(.ui(size: 11))
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+        }
+    }
+
     /// Pinned and Active, for the tray, leaving out empty ones. A Mac too
     /// old to sort its projects sends them all as one list.
     private func currentSections(_ list: [CompanionProject]) -> [(title: String, projects: [CompanionProject])] {
@@ -268,20 +337,21 @@ struct RemoteProjectList: View {
     }
 
     /// One section's rows. Only pinned ones (or all of them, on a Mac that
-    /// doesn't sort its projects) drag to reorder.
+    /// doesn't sort its projects) drag to reorder, and none in that Mac's
+    /// custom groups.
     @ViewBuilder
     private func rows(_ projects: [CompanionProject], compact: Bool, client: CompanionClient,
-                      snapshot: ProjectsSnapshot) -> some View {
+                      snapshot: ProjectsSnapshot, reorders: Bool = true) -> some View {
         ForEach(projects) { project in
-            block(project, compact: compact, client: client, snapshot: snapshot)
+            block(project, compact: compact, client: client, snapshot: snapshot, reorders: reorders)
         }
     }
 
     /// A project with its agents' worktrees indented under it.
     @ViewBuilder
     private func block(_ project: CompanionProject, compact: Bool, client: CompanionClient,
-                       snapshot: ProjectsSnapshot) -> some View {
-        let reorders = project.placement == nil || project.placement == .pinned
+                       snapshot: ProjectsSnapshot, reorders: Bool = true) -> some View {
+        let reorders = reorders && (project.placement == nil || project.placement == .pinned)
         RemoteProjectRow(host: host, project: project, icon: client.icons[project.id], indented: false,
                          shortcut: shortcuts[.remote(host: host, projectID: project.id)], compact: compact)
             .onDrag {
@@ -329,8 +399,8 @@ struct RemoteProjectList: View {
     /// Switching to a Mac before its projects arrived leaves the main area
     /// on a local project. Open one of this Mac's once they're here.
     private func selectFirstIfNeeded() {
-        guard store.sidebarHost == host, store.selectedRemote?.host != host,
-              let first = client?.snapshot?.topLevel.first else { return }
+        guard store.sidebarHost == host, store.selectedRemote?.host != host, let snapshot = client?.snapshot,
+              let first = snapshot.grouped?.listed.first ?? snapshot.topLevel.first else { return }
         store.selectedRemote = RemoteSelection(host: host, projectID: first.id)
     }
 
@@ -357,6 +427,95 @@ struct RemoteProjectList: View {
         .multilineTextAlignment(.center)
         .padding(.top, 24)
         .padding(.horizontal, 16)
+    }
+}
+
+/// Which of other Macs' custom groups are folded away in this Mac's
+/// sidebar: group ids, and one Ungrouped key per Mac, a line each.
+enum RemoteGroupFolds {
+    static let key = "remoteCollapsedGroups"
+
+    static func ungroupedKey(host: String) -> String { "ungrouped@\(host)" }
+
+    static func isFolded(_ key: String, in stored: String) -> Bool {
+        stored.split(separator: "\n").contains { $0 == key }
+    }
+
+    static func toggling(_ key: String, in stored: String) -> String {
+        var keys = stored.split(separator: "\n").map(String.init)
+        if keys.contains(key) { keys.removeAll { $0 == key } } else { keys.append(key) }
+        return keys.joined(separator: "\n")
+    }
+
+    /// The rows on show for a Mac, top to bottom, leaving out folded groups.
+    static func shown(_ grouped: GroupedProjects, host: String,
+                      stored: String = UserDefaults.standard.string(forKey: key) ?? "") -> [CompanionProject] {
+        grouped.sections.filter { !isFolded($0.group.id.uuidString, in: stored) }.flatMap(\.projects)
+            + (isFolded(ungroupedKey(host: host), in: stored) ? [] : grouped.ungrouped)
+    }
+}
+
+/// One of another Mac's custom groups, or its Ungrouped, with a count,
+/// folding the rows under it away. A dot shows when a folded project is
+/// busy or waiting. Like this Mac's group headers, without the editing.
+private struct RemoteGroupHeader: View {
+    let title: String
+    let count: Int
+    let collapsed: Bool
+    /// The busiest of the group's projects, for the dot while folded.
+    let busiest: TabActivity?
+    var addsProject = false
+    var isLoading = false
+    let add: () -> Void
+    let addHelp: String
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.down")
+                        .font(.ui(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(collapsed ? -90 : 0))
+                        .frame(width: 10)
+                    Text(title)
+                        .font(.ui(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                    Text("\(count)")
+                        .font(.ui(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 4)
+                    if collapsed, let busiest {
+                        ActivityIndicator(activity: busiest, size: 9)
+                            .help("A project in \(title) is busy or waiting on you")
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .help(collapsed ? "Show \(title)" : "Hide \(title)")
+            if isLoading {
+                ProgressView().controlSize(.mini)
+                    .frame(width: 20, height: 20)
+            }
+            if addsProject {
+                Button(action: add) {
+                    Image(systemName: "plus")
+                        .font(.ui(size: 11, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(addHelp)
+                .accessibilityLabel("Add Project")
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(minHeight: 20)
+        .padding(.leading, 6)
+        .padding(.trailing, 6)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
     }
 }
 
