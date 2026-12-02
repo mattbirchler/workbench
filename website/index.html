@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workbench for Claude Code</title>
-<meta name="description" content="A free Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex works too, in beta.">
+<meta name="description" content="A free, open source Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex works too, in beta.">
 <meta name="theme-color" content="#111522">
 <meta property="og:title" content="Workbench for Claude Code">
 <meta property="og:description" content="Run Claude across all your projects, control Claude Code running on a headless Mac, and keep an eye on everything from your iPhone.">
@@ -48,6 +48,7 @@
       <a class="nav-hide" href="#features">Features</a>
       <a href="releases.html">Version history</a>
       <a class="nav-hide" href="support.html">Support</a>
+      <a class="nav-gh" href="https://github.com/mattbirchler/workbench" aria-label="Workbench on GitHub"><svg class="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>GitHub</span></a>
       <a class="btn btn-primary btn-small" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">Download</a>
     </nav>
   </div>
@@ -68,7 +69,7 @@
         <a class="btn btn-ghost" href="https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868">
           <svg aria-hidden="true"><use href="#phone"/></svg>Get the iPhone app
         </a>
-        <p class="hero-meta">Free. <span class="ver">Version <span data-latest-version>0.9.1</span>,</span> for Apple silicon Macs on macOS&nbsp;26 or later.</p>
+        <p class="hero-meta">Free and <a class="inline-link" href="https://github.com/mattbirchler/workbench">open source</a>. <span class="ver">Version <span data-latest-version>0.9.1</span>,</span> for Apple silicon Macs on macOS&nbsp;26 or later.</p>
       </div>
     </div>
 
@@ -229,7 +230,7 @@
   <div class="wrap feature-grid">
     <div class="feature-text">
       <h2 class="display">Codex too, in beta.</h2>
-      <p>Workbench is built for Claude Code first, but it also runs OpenAI's Codex in the same kind of tab. Codex tabs get the same chat, permission cards, past sessions, recaps, and iPhone app, with Codex's own models and effort levels right there in the message box.</p>
+      <p>I built Workbench for Claude Code first, but it also runs OpenAI's Codex in the same kind of tab. Codex tabs get the same chat, permission cards, past sessions, recaps, and iPhone app, with Codex's own models and effort levels right there in the message box.</p>
       <ul class="ticks">
         <li>Choose which agent new tabs run, or open one of each from the ＋ menu.</li>
         <li>Start an agent on its own branch with Codex, from the New Agent sheet or with <code>bench agent --with codex</code>.</li>
@@ -398,7 +399,7 @@
     </div>
     <div>
       <h2 class="display">And from the shell.</h2>
-      <p class="muted-p">Every tab Workbench opens has <code>bench</code> on its PATH, so you or Claude can talk to the app. Ask Claude to “tell me on my phone when the build finishes” and it just does it.</p>
+      <p class="muted-p">Every tab Workbench opens has <code>bench</code> on its PATH, so you or Claude can talk to the app. Ask Claude to “tell me on my phone when the build finishes” and it just…does it.</p>
       <div class="term" role="img" aria-label="Terminal examples of the bench command: bench projects, bench add, bench notify, and bench notify --phone">
         <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
         <pre aria-hidden="true"><span class="p">❯</span> bench projects
@@ -439,6 +440,22 @@ Field Notes  ~/Code/field-notes  agent/export</span>
   </div>
 </section>
 
+<section class="feature open-source" id="open-source">
+  <div class="wrap">
+    <div class="oss-card">
+      <div>
+        <h2 class="display">Free, and open source.</h2>
+        <p>Workbench doesn't cost anything, and all of its code is on GitHub under the MIT license. That's the Mac app, the iPhone app, the relay, and yes, even this website.</p>
+        <p>It sits between you and your code all day, so go ahead and read exactly what it does. Build it yourself, fork it, or tell me what I got wrong.</p>
+      </div>
+      <div class="oss-actions">
+        <a class="btn btn-primary" href="https://github.com/mattbirchler/workbench"><svg class="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>See the code on GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/mattbirchler/workbench/issues">Report a bug or share an idea</a>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="feature install" id="install">
   <div class="wrap two-up">
     <div>
@@ -451,7 +468,7 @@ Field Notes  ~/Code/field-notes  agent/export</span>
       <a class="btn btn-primary" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">
         <svg aria-hidden="true"><use href="#download"/></svg>Download for Mac
       </a>
-      <p class="fine">Signed and notarized by Apple. It's free and <a class="inline-link" href="https://github.com/mattbirchler/workbench">open source</a>, so if something's broken or you have an idea, <a class="inline-link" href="https://github.com/mattbirchler/workbench/issues">open an issue</a> or <a class="inline-link" href="mailto:matt@birchtree.me">email me</a>.</p>
+      <p class="fine">Signed and notarized by Apple. If something's broken or you have an idea, <a class="inline-link" href="https://github.com/mattbirchler/workbench/issues">open an issue</a> or <a class="inline-link" href="mailto:matt@birchtree.me">email me</a>.</p>
     </div>
     <div class="reqs">
       <h3>You'll need</h3>
@@ -482,6 +499,7 @@ Field Notes  ~/Code/field-notes  agent/export</span>
       <a href="releases.html">Version history</a>
       <a href="support.html">Support</a>
       <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/mattbirchler/workbench">GitHub</a>
       <a href="mailto:matt@birchtree.me">Contact</a>
     </nav>
     <p class="legal">Made by <a href="https://birchtree.productions">Birchtree Productions</a>. Workbench is an independent app, not made by or affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic. Codex is a trademark of OpenAI. Built with Ghostty, Sparkle, and other open source projects.</p>

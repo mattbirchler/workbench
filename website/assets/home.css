@@ -546,6 +546,24 @@
 .release-heads li::before { content: "+"; color: var(--green); font-family: var(--font-code); font-weight: 500; }
 @media (max-width: 900px) { .release-card { grid-template-columns: minmax(0, 1fr); } .release-card .btn { justify-self: start; } }
 
+/* Open source */
+.oss-card {
+  display: grid; grid-template-columns: minmax(0, 1.5fr) auto;
+  gap: 28px 56px; align-items: center;
+  padding: clamp(24px, 4vw, 44px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 60% 120% at 100% 0%, color-mix(in oklab, var(--accent) 10%, transparent), transparent 70%),
+    var(--surface);
+}
+.oss-card h2 { font-size: clamp(26px, 3.2vw, 38px); margin-bottom: 16px; }
+.oss-card p { color: var(--text-2); margin: 0 0 12px; max-width: 38em; }
+.oss-card p:last-child { margin-bottom: 0; }
+.oss-actions { display: grid; gap: 12px; justify-items: stretch; }
+.oss-actions .btn { justify-content: center; }
+@media (max-width: 900px) { .oss-card { grid-template-columns: minmax(0, 1fr); } .oss-actions { justify-items: start; } }
+
 /* Install */
 .steps { list-style: none; counter-reset: step; margin: 0 0 32px; padding: 0; display: grid; gap: 18px; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: baseline; color: var(--text-2); }

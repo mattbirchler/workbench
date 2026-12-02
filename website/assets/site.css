@@ -116,10 +116,13 @@ a { color: inherit; }
 }
 .nav a:hover { color: var(--fg); background: var(--surface-2); }
 .nav a[aria-current="page"] { color: var(--fg); }
+.nav .nav-gh { display: inline-flex; align-items: center; gap: 7px; }
+.gh-mark { width: 18px; height: 18px; flex: none; }
 .nav a.btn-primary, .nav a.btn-primary:hover { color: var(--on-accent); background: var(--accent); margin-left: 6px; }
 
 @media (max-width: 640px) {
   .nav .nav-hide { display: none; }
+  .nav .nav-gh span { display: none; }
   .site-header .wrap { gap: 12px; }
   .brand span { display: none; }
 }
