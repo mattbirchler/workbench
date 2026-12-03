@@ -72,8 +72,14 @@ struct HomeHeader: View {
             .accessibilityLabel("Menu")
             // Beside a sidebar there's no room to slide the list away.
             .popover(isPresented: isSplit ? $home.menuShown : .constant(false), arrowEdge: .top) {
+                // Sized by what it holds, up to a height the system can
+                // shrink: a fixed one ran past a short screen's popover and
+                // was cut off at both ends. The padding clears the arrow
+                // and the popover's round corners.
                 MenuContent()
-                    .frame(width: 330, height: 620)
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
+                    .frame(idealWidth: 340, minHeight: 320, idealHeight: 580)
                     .presentationBackground(PhoneTheme.canvas)
             }
             VStack(alignment: .leading, spacing: 1) {
