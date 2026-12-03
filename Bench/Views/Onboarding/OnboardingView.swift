@@ -1252,7 +1252,9 @@ private struct DoneStep: View {
                 tip("⌘T", "New tab. Press it again to start \(agentName)")
                 tip("⌥⌘T", "Switch a tab between terminal and chat")
                 tip("⇧⌘N", "Start an agent on its own branch")
-                tip("⌘1 – ⌘9", "Jump to an Active project")
+                tip("⌘1 – ⌘9", "Jump to a project in the sidebar")
+                tip("⌘K", "Go to any project or action by name")
+                tip("⌘/", "See every keyboard shortcut")
             }
             .padding(20)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface.opacity(0.7)))
