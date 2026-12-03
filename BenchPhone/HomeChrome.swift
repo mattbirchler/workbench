@@ -208,6 +208,12 @@ struct SessionBadge: View {
     var backdrop: Color = PhoneTheme.canvas
 
     var body: some View {
+        // The row says what it's doing in words.
+        mark.accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var mark: some View {
         switch activity {
         case .waiting, .attention:
             Circle()
