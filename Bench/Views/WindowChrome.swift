@@ -124,7 +124,7 @@ struct WindowTrailingButtons: View {
             .accessibilityLabel("Send Feedback")
         }
         BarButton(symbol: "sidebar.right") {
-            store.showsChanges.toggle()
+            store.toggleChanges()
         }
         .help(store.showsChanges ? "Hide the right panel (⌥⌘0)" : "Show the right panel (⌥⌘0)")
         .accessibilityLabel(store.showsChanges ? "Hide Right Panel" : "Show Right Panel")

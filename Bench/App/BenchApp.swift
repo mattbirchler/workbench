@@ -648,7 +648,7 @@ struct BenchCommands: Commands {
                     .keyboardShortcut("l", modifiers: [.command, .option])
             }
             Divider()
-            Button(store.showsChanges ? "Hide Changes" : "Show Changes") { store.showsChanges.toggle() }
+            Button(store.showsChanges ? "Hide Changes" : "Show Changes") { store.toggleChanges() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
             Button(actions.pullRequestTitle(in: pullRequests, macs: macs)) { actions.openPullRequest(in: pullRequests, macs: macs) }
                 .keyboardShortcut("g", modifiers: [.command, .shift])

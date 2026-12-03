@@ -345,7 +345,7 @@ struct AppActions {
                                             shortcut: "⌘Y", keywords: ["history", "resume"]) { showPastSessions() })
         }
         actions.append(CommandBarAction(id: "changes", title: store.showsChanges ? "Hide Changes" : "Show Changes",
-                                        symbol: "sidebar.right", shortcut: "⌥⌘0", keywords: ["diff", "panel"]) { store.showsChanges.toggle() })
+                                        symbol: "sidebar.right", shortcut: "⌥⌘0", keywords: ["diff", "panel"]) { store.toggleChanges() })
         actions.append(CommandBarAction(id: "usage", title: "Usage and Costs", symbol: "chart.bar",
                                         shortcut: "⇧⌘U", keywords: ["tokens", "spend"]) { showUsage() })
         actions.append(CommandBarAction(id: "settings", title: "Settings…", symbol: "gearshape",

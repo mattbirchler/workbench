@@ -62,6 +62,11 @@ final class AppStore {
         // real change counts as you choosing.
         didSet { if !isFittingWindow, showsChanges != oldValue { fitHidChanges = false } }
     }
+    /// Shows or hides the right panel, sliding it like the sidebar.
+    func toggleChanges() {
+        withAnimation(Theme.Motion.layout) { showsChanges.toggle() }
+    }
+
     /// Whether the sidebar is showing. The window draws its own sidebar
     /// button, so it keeps this rather than the split view alone. When
     /// it's hidden, a rail of project icons stands in for it.
