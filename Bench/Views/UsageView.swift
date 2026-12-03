@@ -19,7 +19,7 @@ struct UsageView: View {
                 header
                 accountCards
                 if range.total.requests == 0 {
-                    emptyState
+                    emptyState(range)
                 } else {
                     summary(range)
                     chart(range)
@@ -97,9 +97,14 @@ struct UsageView: View {
         }
     }
 
-    @ViewBuilder private var emptyState: some View {
+    @ViewBuilder private func emptyState(_ range: UsageRange) -> some View {
         if ledger.lastScan == nil {
             ProgressView("Reading your Claude Code sessions…")
+                .frame(maxWidth: .infinity, minHeight: 240)
+        } else if !ledger.buckets.isEmpty {
+            // There's usage, only none this recent: say that, not "yet".
+            ContentUnavailableView("Nothing in \(range.label)", systemImage: "chart.bar",
+                                   description: Text("Pick a longer range to see earlier usage."))
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
             ContentUnavailableView("No Claude Code usage yet", systemImage: "chart.bar",
