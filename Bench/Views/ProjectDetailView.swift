@@ -418,13 +418,15 @@ private struct LocalChatView: View {
     let tab: TabRecord
     let projectID: UUID
     @State private var source: LocalChatSource?
+    /// The conversation, when the source had its messages from the start.
+    @State private var conversation: Conversation?
 
     var body: some View {
         // Something always on screen, or onAppear never fires to make the source.
         ZStack {
             TerminalTheme.shared.chatPalette.canvas
             if let source {
-                ChatSessionView(source: source)
+                ChatSessionView(source: source, conversation: conversation)
                     .environment(\.stepFileProject, otherProject)
                     .environment(\.turnReview, turnReview)
             }
@@ -455,6 +457,13 @@ private struct LocalChatView: View {
                 guard let path = LocalFilePath.resolve(text, root: store.project(projectID)?.path) else { return false }
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                 return true
+            }
+            // A chat you were just in still has its messages (see
+            // LocalChatSource), so it can be drawn right away.
+            if let messages = source?.messages {
+                let ready = Conversation(tracksChanges: true)
+                ready.update(messages)
+                conversation = ready
             }
         }
     }

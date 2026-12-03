@@ -32,6 +32,19 @@ final class LocalChatSource: ChatSource {
     @ObservationIgnored private var lastRefresh: SuspendingClock.Instant?
     @ObservationIgnored private var saidNoTranscript = false
 
+    /// What the chats you were last in showed when you left them, by tab.
+    /// Coming back to one, it's drawn from this at once. Without it the
+    /// chat opened on its loading screen and waited for the transcript,
+    /// which the main thread, busy drawing the rest of the project, got
+    /// to a twentieth of a second later, and then drew everything again.
+    @ObservationIgnored private static var kept: [UUID: [TranscriptMessage]] = [:]
+    /// The tabs in `kept`, the one left longest ago first.
+    @ObservationIgnored private static var keptOrder: [UUID] = []
+    private static let keptLimit = 12
+    /// True while `messages` is what was kept, before the transcript has
+    /// been read to check it.
+    @ObservationIgnored private var showsKept = false
+
     init(tab: TabRecord, terminals: TerminalManager, files: FileListMonitor? = nil, showTerminal: @escaping () -> Void, openFile: @escaping (String) -> Void, revealFile: @escaping (String) -> Bool) {
         self.tab = tab
         self.terminals = terminals
@@ -40,6 +53,10 @@ final class LocalChatSource: ChatSource {
         self.onRevealFile = revealFile
         self.files = files
         refreshSession()
+        if let kept = Self.kept[tab.id] {
+            messages = kept
+            showsKept = true
+        }
     }
 
     var openKey: String { tab.id.uuidString }
@@ -100,6 +117,13 @@ final class LocalChatSource: ChatSource {
     func close() {
         timer?.invalidate()
         timer = nil
+        // Only what the transcript gave: what was kept from last time may
+        // be out of date, if this chat closed before it was checked.
+        guard let messages, !showsKept else { return }
+        Self.kept[tab.id] = messages
+        Self.keptOrder.removeAll { $0 == tab.id }
+        Self.keptOrder.append(tab.id)
+        while Self.keptOrder.count > Self.keptLimit { Self.kept[Self.keptOrder.removeFirst()] = nil }
     }
 
     func reply(_ text: String, attachments: [CompanionAttachment]) {
@@ -162,7 +186,11 @@ final class LocalChatSource: ChatSource {
     }
 
     /// Lets go of what was read for tabs that are gone.
-    static func forget(except tabIDs: Set<UUID>) { streamer.forget(except: tabIDs) }
+    static func forget(except tabIDs: Set<UUID>) {
+        streamer.forget(except: tabIDs)
+        keptOrder.removeAll { !tabIDs.contains($0) }
+        kept = kept.filter { tabIDs.contains($0.key) }
+    }
 
     private func refresh() {
         // The timer is every half second, so a long gap means the main
@@ -193,7 +221,8 @@ final class LocalChatSource: ChatSource {
                 saidNoTranscript = true
                 ChatTiming.note("no transcript yet", tab: tab.id)
             }
-            if messages == nil { messages = [] }
+            if messages == nil || showsKept { messages = [] }
+            showsKept = false
             return
         }
         saidNoTranscript = false
@@ -215,7 +244,10 @@ final class LocalChatSource: ChatSource {
                 if hasMore {
                     messages.insert(TranscriptMessage(id: "opening-note", role: .system, text: "Showing the most recent messages."), at: 0)
                 }
-                self.messages = messages
+                // Nearly always what was kept, already on screen: setting
+                // it again would draw the conversation a second time.
+                if !self.showsKept || self.messages != messages { self.messages = messages }
+                self.showsKept = false
             }
             return
         }

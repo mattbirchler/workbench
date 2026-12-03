@@ -156,8 +156,12 @@ struct ChatSessionView: View {
     /// every pass through the body, with what you just sent merged in.
     @State private var conversation = Conversation(tracksChanges: true)
 
-    init(source: any ChatSource) {
+    /// `conversation` is one made ahead with the source's messages already
+    /// in it, for a chat that has them when it opens: it's drawn in the
+    /// first pass, with no loading screen to lay out and replace.
+    init(source: any ChatSource, conversation: Conversation? = nil) {
         self.source = source
+        if let conversation { _conversation = State(initialValue: conversation) }
         _draft = State(initialValue: Drafts.load(source.draftKey + ".text") ?? "")
         #if DEBUG
         // For screenshots of the command suggestions.

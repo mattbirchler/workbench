@@ -28,7 +28,8 @@ import QuartzCore
 ///   row of the biggest group moves up a row per step, the way a drag
 ///   moves it, and starts over from the bottom when it reaches the top.
 ///   Frame times go to `scroll-results.txt` under the label `reorder`,
-///   with how long the store took over each step.
+///   with how long the store took over each step, and each long frame
+///   with how soon after its step it came.
 /// - `switch-request`: a number of steps. Each one selects the next
 ///   project with a tab open, as a click on its row does. Frame times go
 ///   to `scroll-results.txt` under the label `switch`, and the chat timing
@@ -57,6 +58,9 @@ final class LoadTestHooks: NSObject {
     private var nextStep: CFTimeInterval = 0
     private var stepEvery: CFTimeInterval = 0
     private var stepCosts: [Double] = []
+    /// Frames that ran long, as "ms after the step: ms the frame took".
+    private var stalls: [String] = []
+    private var lastStepAt: CFTimeInterval = 0
 
     static func start(store: AppStore) async {
         guard ProcessInfo.processInfo.environment["BENCH_LOAD_TEST"] != nil else { return }
@@ -141,6 +145,7 @@ final class LoadTestHooks: NSObject {
         stepsLeft = count
         stepEvery = every
         stepCosts = []
+        stalls = []
         scroll = nil
         scrolls = false
         gaps = []
@@ -263,12 +268,18 @@ final class LoadTestHooks: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         if let step {
             frame = link.duration > 0 ? link.duration : frame
-            if last > 0 { gaps.append((link.timestamp - last) * 1000) }
-            last = link.timestamp
             let now = CACurrentMediaTime()
+            if last > 0 {
+                let gap = (link.timestamp - last) * 1000
+                gaps.append(gap)
+                if gap > 12, lastStepAt > 0 { stalls.append(String(format: "%.0f:%.0f", (now - lastStepAt) * 1000, gap)) }
+            }
+            last = link.timestamp
             if stepsLeft > 0, now >= nextStep {
+                if !stalls.isEmpty, stalls.last != "|" { stalls.append("|") }
                 stepsLeft -= 1
                 nextStep = now + stepEvery
+                lastStepAt = now
                 step()
                 stepCosts.append((CACurrentMediaTime() - now) * 1000)
             } else if stepsLeft == 0, now >= nextStep + 1 {
@@ -312,6 +323,7 @@ final class LoadTestHooks: NSObject {
             let costs = stepCosts.sorted()
             write(String(format: "%@ steps\tcount=%d\tavg=%.2f\tp50=%.2f\tmax=%.2f", label, costs.count,
                          costs.reduce(0, +) / Double(max(1, costs.count)), costs.isEmpty ? 0 : costs[costs.count / 2], costs.last ?? 0))
+            write("\(label) long frames (ms after the step:ms long)\t" + stalls.joined(separator: " "))
         }
         let sorted = gaps.sorted()
         guard let worst = sorted.last else { return write("\(label)\tno frames") }
