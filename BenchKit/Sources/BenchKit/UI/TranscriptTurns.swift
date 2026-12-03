@@ -214,7 +214,7 @@ public struct TranscriptTurnView: View {
 
     private var bubble: UnevenRoundedRectangle {
         switch style.userBubble {
-        case .tail(let radius, let tailRadius):
+        case .tail(let radius, let tailRadius), .neutral(let radius, let tailRadius):
             UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: radius, bottomTrailingRadius: tailRadius,
                                    topTrailingRadius: radius, style: .continuous)
         case .accent(let radius):
@@ -225,7 +225,7 @@ public struct TranscriptTurnView: View {
 
     private func userInk(queued: Bool) -> Color {
         switch style.userBubble {
-        case .tail: queued ? palette.inkMuted : palette.ink
+        case .tail, .neutral: queued ? palette.inkMuted : palette.ink
         case .accent: queued ? palette.ink : palette.onAccent
         }
     }
@@ -234,6 +234,8 @@ public struct TranscriptTurnView: View {
         switch style.userBubble {
         case .tail:
             AnyShapeStyle(palette.accent.opacity(queued ? 0.07 : 0.16))
+        case .neutral:
+            AnyShapeStyle(palette.ink.opacity(queued ? 0.04 : 0.09))
         case .accent:
             queued
                 ? AnyShapeStyle(palette.accent.opacity(0.12))
@@ -244,14 +246,14 @@ public struct TranscriptTurnView: View {
 
     private var queuedStroke: Color {
         switch style.userBubble {
-        case .tail: palette.inkMuted.opacity(0.5)
+        case .tail, .neutral: palette.inkMuted.opacity(0.5)
         case .accent: palette.accent.opacity(0.7)
         }
     }
 
     private var queuedDash: StrokeStyle {
         switch style.userBubble {
-        case .tail: StrokeStyle(lineWidth: 1, dash: [4, 3])
+        case .tail, .neutral: StrokeStyle(lineWidth: 1, dash: [4, 3])
         case .accent: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
         }
     }
