@@ -53,6 +53,7 @@ struct HomeHeader: View {
     @Environment(HomeUI.self) private var home
     @Environment(CompanionClient.self) private var client
     @Environment(\.isSplitLayout) private var isSplit
+    @Environment(\.headerTopGap) private var topGap
 
     var body: some View {
         @Bindable var home = home
@@ -104,7 +105,7 @@ struct HomeHeader: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.top, topGap)
         .padding(.bottom, 10)
         .background {
             // The list scrolls under the header and fades out behind it.

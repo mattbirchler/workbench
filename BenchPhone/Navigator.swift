@@ -148,6 +148,11 @@ extension EnvironmentValues {
     var hasVerticalBar: Bool {
         if #available(iOS 27.1, *) { toolbarVerticalEdge != nil } else { false }
     }
+    /// The room above a header this app draws in place of the system's bar.
+    /// Under a status bar a little is plenty. Where the bar runs down the
+    /// side, the clock and the rest go with it and nothing holds the header
+    /// off the top of the screen, so it keeps the margin the sides have.
+    var headerTopGap: CGFloat { hasVerticalBar ? 16 : 6 }
     /// Shows or hides the iPad's inspector. Set wherever the inspector can
     /// show, so headers draw its button and menus leave out what it holds.
     @Entry var inspector: InspectorToggle?

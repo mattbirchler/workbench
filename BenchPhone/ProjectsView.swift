@@ -245,6 +245,7 @@ struct BoardList: View {
     @Environment(QueueStore.self) private var queue
     @Environment(HomeUI.self) private var home
     @Environment(\.isSplitLayout) private var isSplit
+    @Environment(\.headerTopGap) private var headerTopGap
     @State private var pendingAgentAction: AgentAction?
     /// The order just dragged into, shown until the Mac's next snapshot
     /// agrees, so the rows don't snap back for a second.
@@ -472,7 +473,7 @@ struct BoardList: View {
             Spacer()
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.top, headerTopGap)
         .padding(.bottom, 10)
         .background(PhoneTheme.canvas)
     }
