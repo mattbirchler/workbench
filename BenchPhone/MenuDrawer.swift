@@ -1,0 +1,311 @@
+import BenchKit
+import SwiftUI
+
+/// Slides the screen aside to show the menu under it, the way the home
+/// list's menu button asks. Tap or drag the screen to bring it back.
+struct MenuDrawerHost<Content: View>: View {
+    @Binding var isShown: Bool
+    @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far the screen moves over, and so how wide the menu is.
+    private let reveal: CGFloat = 316
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            // A step below the canvas, so the screen reads as lifted off it.
+            PhoneTheme.canvas
+                .overlay(Color.black.opacity(colorScheme == .dark ? 0.35 : 0.06))
+                .ignoresSafeArea()
+            if isShown {
+                MenuContent()
+                    .frame(width: reveal - 6)
+                    .transition(.opacity.combined(with: .offset(x: -24)))
+            }
+            content
+                .overlay {
+                    if isShown {
+                        // Anywhere on the screen puts the menu away.
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .onTapGesture { isShown = false }
+                            .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
+                                if drag.translation.width < -30 { isShown = false }
+                            })
+                            .accessibilityLabel("Close Menu")
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
+                .background(PhoneTheme.canvas.ignoresSafeArea())
+                .mask {
+                    RoundedRectangle(cornerRadius: isShown ? 36 : 0, style: .continuous).ignoresSafeArea()
+                }
+                .shadow(color: .black.opacity(isShown ? 0.25 : 0), radius: 24, y: 8)
+                .opacity(isShown ? 0.7 : 1)
+                .scaleEffect(isShown ? 0.92 : 1, anchor: .leading)
+                .offset(x: isShown ? reveal : 0)
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.34, extraBounce: 0.04), value: isShown)
+        .sensoryFeedback(.impact(weight: .light), trigger: isShown)
+    }
+}
+
+/// The menu: which Mac this is, then the places that aren't a session.
+/// Shown in the drawer on a phone and in a popover on an iPad.
+struct MenuContent: View {
+    @Environment(CompanionClient.self) private var client
+    @Environment(PairingStore.self) private var pairing
+    @Environment(Navigator.self) private var navigator
+    @Environment(ActivityManager.self) private var activities
+    @Environment(HomeUI.self) private var home
+    @Environment(\.isSplitLayout) private var isSplit
+    @State private var reachability = MacReachability()
+
+    private var otherMacs: [PairingInfo] {
+        pairing.macs.filter { $0.host != pairing.info?.host }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            macHeader
+                .padding(.bottom, 22)
+            ScrollView {
+                VStack(spacing: 0) {
+                    MenuRow(symbol: "tray", title: "Sessions", value: sessionsValue.text, valueTint: sessionsValue.tint) {
+                        home.showsProjects = false
+                        home.menuShown = false
+                    }
+                    MenuRow(symbol: "folder", title: "Projects", value: projectCount) {
+                        home.menuShown = false
+                        if isSplit {
+                            home.showsProjects = true
+                        } else {
+                            navigator.path.append(ProjectsListRoute())
+                        }
+                    }
+                    if client.canShowDay {
+                        MenuRow(symbol: "chart.bar.xaxis", title: "Today") {
+                            home.afterMenu { home.showsDay = true }
+                        }
+                    }
+                    if client.canSendTasks, !client.isShowingSaved {
+                        MenuRow(symbol: "brain", title: "Brain Dump") {
+                            home.afterMenu { navigator.showsSendTasks = true }
+                        }
+                    }
+                    if client.canPickUpTickets, !client.isShowingSaved {
+                        MenuRow(symbol: "ticket", title: "Pick Up Tickets") {
+                            home.afterMenu { navigator.showsPickUpTickets = true }
+                        }
+                    }
+                    if activities.isAvailable {
+                        MenuRow(symbol: "platter.filled.bottom.iphone", title: "Lock Screen",
+                                value: activities.isShowing ? "Showing" : "Off",
+                                valueTint: activities.isShowing ? PhoneTheme.accent : nil) {
+                            if activities.isShowing { activities.hideDashboard() } else { activities.showDashboard() }
+                        }
+                        .accessibilityHint(activities.isShowing ? "Removes your agents from the Lock Screen" : "Shows your agents on the Lock Screen")
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Spacer(minLength: 12)
+            if let usage = client.planUsage {
+                UsageLine(usage: usage) { home.afterMenu { home.showsUsage = true } }
+                    .padding(.bottom, otherMacs.isEmpty ? 0 : 16)
+            }
+            ForEach(otherMacs, id: \.host) { mac in
+                Button {
+                    home.menuShown = false
+                    pairing.select(host: mac.host)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "laptopcomputer")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(PhoneTheme.inkMuted)
+                            .frame(width: 40, height: 40)
+                            .background(PhoneTheme.surface, in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(pairing.name(for: mac.host))
+                                .font(.system(.callout, design: .rounded, weight: .semibold))
+                                .foregroundStyle(PhoneTheme.ink)
+                                .lineLimit(1)
+                            Text(describe(mac.host))
+                                .font(.footnote)
+                                .foregroundStyle(PhoneTheme.inkMuted)
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PhoneTheme.inkMuted)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Switches to this Mac")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .task(id: pairing.macs.map(\.host)) { reachability.check(otherMacs) }
+    }
+
+    /// The Mac you're looking at, and the way into Settings.
+    private var macHeader: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "laptopcomputer")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(PhoneTheme.ink)
+                .frame(width: 48, height: 48)
+                .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 10, height: 10)
+                        .padding(3)
+                        .background(PhoneTheme.canvas, in: Circle())
+                        .offset(x: 4, y: 4)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(client.macName ?? pairing.info.map { pairing.name(for: $0.host) } ?? "Your Mac")
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .foregroundStyle(PhoneTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(statusText)
+                    .font(.footnote)
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            Button { home.afterMenu { home.showsSettings = true } } label: {
+                GlassCircle(symbol: "gearshape")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private var statusColor: Color {
+        if client.isShowingSaved { return PhoneTheme.inkMuted }
+        switch client.status {
+        case .connected: return PhoneTheme.palette.done
+        case .connecting: return PhoneTheme.waiting
+        case .disconnected: return PhoneTheme.inkMuted
+        }
+    }
+
+    private var statusText: String {
+        if client.isShowingSaved { return client.hasFailedToReach ? "Asleep or offline" : "Connecting…" }
+        switch client.status {
+        case .connecting: return "Connecting…"
+        case .disconnected: return "Not connected"
+        case .connected:
+            let count = client.snapshot?.projects.flatMap(\.sessions).count ?? 0
+            return count == 0 ? "Connected" : count == 1 ? "1 session" : "\(count) sessions"
+        }
+    }
+
+    private var sessionsValue: (text: String?, tint: Color?) {
+        guard !client.isShowingSaved, let sessions = client.snapshot?.projects.flatMap(\.sessions) else { return (nil, nil) }
+        let waiting = sessions.filter { $0.activity == .waiting || $0.activity == .attention }.count
+        if waiting > 0 { return (waiting == 1 ? "1 needs you" : "\(waiting) need you", PhoneTheme.palette.ink(for: .waiting)) }
+        let working = sessions.filter { $0.activity == .working || $0.activity == .remoteWorking }.count
+        return (working > 0 ? "\(working) working" : nil, nil)
+    }
+
+    private var projectCount: String? {
+        client.snapshot.map { "\($0.topLevel.count)" }
+    }
+
+    private func describe(_ host: String) -> String {
+        switch reachability.states[host] {
+        case .bench: "Available"
+        case .macOnly: "Online, Workbench not open"
+        case .offline: "Asleep or offline"
+        case .checking, nil: "Checking…"
+        }
+    }
+}
+
+/// One place in the menu: a symbol, its name, and a word about it.
+private struct MenuRow: View {
+    let symbol: String
+    let title: String
+    var value: String?
+    var valueTint: Color?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PhoneTheme.ink)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(.title3, design: .default, weight: .medium))
+                    .foregroundStyle(PhoneTheme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let value {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(valueTint ?? PhoneTheme.inkMuted)
+                        .lineLimit(1)
+                }
+            }
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The fullest plan limit as a bar, at the foot of the menu.
+private struct UsageLine: View {
+    let usage: PlanUsage
+    let action: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if let limit = usage.limits.max(by: { $0.percent(at: context.date) < $1.percent(at: context.date) }) {
+                let percent = limit.percent(at: context.date)
+                Button(action: action) {
+                    VStack(spacing: 9) {
+                        GeometryReader { proxy in
+                            Capsule().fill(PhoneTheme.ink.opacity(0.12))
+                            Capsule().fill(PhoneTheme.accent)
+                                .frame(width: max(6, proxy.size.width * min(1, percent / 100)))
+                        }
+                        .frame(height: 6)
+                        HStack {
+                            Text(limit.isSpend ? limit.summary(at: context.date) : "\(limit.name) · \(Int(percent.rounded()))%")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(PhoneTheme.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            if let left = limit.timeLeft(at: context.date) {
+                                Text("Resets in \(left)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(PhoneTheme.inkMuted)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Plan usage")
+                .accessibilityHint("Shows each limit and when it resets")
+            }
+        }
+    }
+}

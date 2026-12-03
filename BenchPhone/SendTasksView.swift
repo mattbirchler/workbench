@@ -11,6 +11,8 @@ struct SendTasksView: View {
     private enum Step { case write, splitting, review, starting }
 
     @State private var step = Step.write
+    /// What was typed in the home bar, to start from.
+    var seed = ""
     @State private var message = ""
     @State private var tasks: [DraftTask] = []
     @State private var projects: [SplitProject] = []
@@ -56,7 +58,10 @@ struct SendTasksView: View {
             }
             .interactiveDismissDisabled(step == .starting)
         }
-        .onAppear { messageFocused = true }
+        .onAppear {
+            if message.isEmpty, !seed.isEmpty { message = seed }
+            messageFocused = true
+        }
         .onDisappear { client.clearTaskSplit() }
         .onChange(of: client.taskSplit) { _, result in
             guard step == .splitting, let result else { return }

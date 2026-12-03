@@ -10,38 +10,10 @@ import SwiftUI
 /// works. On a wide iPad window this same list is the sidebar.
 struct ProjectsView: View {
     @Environment(CompanionClient.self) private var client
-    @Environment(PairingStore.self) private var pairing
     @Environment(Navigator.self) private var navigator
     @Environment(ActivityManager.self) private var activities
-    @Environment(QueueStore.self) private var queue
-    @State private var showsSettings = false
-    @State private var showsUsage = false
-    @State private var showsDay = false
-    @State private var pendingAgentAction: AgentAction?
-    /// When the morning summary you put away was written.
-    @State private var reachability = MacReachability()
-    /// The order just dragged into, shown until the Mac's next snapshot
-    /// agrees, so the rows don't snap back for a second.
-    @State private var pendingOrder: [UUID]?
-    /// Where you just put a project (pinned, inactive), shown until the
-    /// Mac's next list agrees, so the row moves when you ask, not when
-    /// the Mac answers.
-    @State private var pendingPlacement: [UUID: CompanionSection] = [:]
-    /// Counts pins and moves, for the tap that goes with each.
-    @State private var placementTaps = 0
-    /// The list as it was when your finger came down. Shown until you let
-    /// go, so rows don't re-sort under a scroll.
-    @State private var heldSnapshot: ProjectsSnapshot?
-    /// True once the Mac has been out of reach long enough to say so.
-    @State private var connectionBannerDue = false
-    @AppStorage("inactiveCollapsed") private var inactiveCollapsed = false
-    /// The custom groups folded away on this phone, by id, plus
-    /// "ungrouped" for Ungrouped. Comma-separated.
-    @AppStorage("collapsedGroups") private var collapsedGroups = ""
-    @State private var query = ""
-    /// False until the first list has been drawn and had a moment to
-    /// settle, so its arrival isn't animated.
-    @State private var hasSettled = false
+    /// The menu and the sheets the home screen opens.
+    @State private var home = HomeUI()
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var columns = ProjectsView.debugShowsInspector ? NavigationSplitViewVisibility.detailOnly : .all
     /// The window's width, to tell when the sidebar has to cover the chat
@@ -54,21 +26,6 @@ struct ProjectsView: View {
     /// The inspector on a narrower iPad window, where it takes the
     /// sidebar's place. Starts hidden (BENCH_SHOW_INSPECTOR=1 opens it, for screenshots).
     @State private var narrowInspector = ProjectsView.debugShowsInspector
-
-    #if DEBUG
-    /// Scrolls the first list on screen to its end, for screenshots: the
-    /// simulator can't be swiped from the command line.
-    private static func debugScrollToBottom() {
-        func list(in view: UIView) -> UIScrollView? {
-            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
-            return view.subviews.lazy.compactMap(list).first
-        }
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        guard let scroll = windows.lazy.compactMap(list).first else { return }
-        let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-        scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
-    }
-    #endif
 
     private static var debugShowsInspector: Bool {
         #if DEBUG
@@ -112,6 +69,7 @@ struct ProjectsView: View {
 
     var body: some View {
         @Bindable var navigator = navigator
+        @Bindable var home = home
         Group {
             if isSplit {
                 // The inspector sits beside the split view, not in its detail
@@ -119,8 +77,8 @@ struct ProjectsView: View {
                 // system's .inspector broke pushes or the upright sidebar.
                 HStack(spacing: 0) {
                     NavigationSplitView(columnVisibility: $columns) {
-                        projectList
-                            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
+                        sidebar
+                            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 440)
                     } detail: {
                         NavigationStack(path: $navigator.detailPath) {
                             detailRoot
@@ -147,26 +105,106 @@ struct ProjectsView: View {
                     .onChange(of: width) { old, new in
                         if old == 0, new < 1000, navigator.selected != nil { tuckSidebar() }
                     }
-                    // A column of its own, as on the Mac. Where all three don't
-                    // fit, it takes the sidebar's place.
+                    // A card of its own beside the chat. Where all three
+                    // don't fit, it takes the sidebar's place.
                     if showsInspector, let id = inspectorProject {
-                        Divider().ignoresSafeArea()
                         InspectorPane(projectID: id)
                             .id(id)
-                            .frame(width: 300)
-                            .background(PhoneTheme.canvas)
-                            .transition(.move(edge: .trailing))
+                            .frame(width: 304)
+                            .background(PhoneTheme.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(PhoneTheme.hairline))
+                            .padding(.trailing, 14)
+                            .padding(.vertical, 12)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
+                .background(PhoneTheme.canvas.ignoresSafeArea())
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             } else {
-                NavigationStack(path: $navigator.path) {
-                    projectList.projectRoutes()
+                MenuDrawerHost(isShown: $home.menuShown) {
+                    NavigationStack(path: $navigator.path) {
+                        BoardList(mode: .home).projectRoutes()
+                    }
                 }
             }
         }
         .environment(\.isSplitLayout, isSplit)
+        .environment(home)
         .tint(PhoneTheme.ink)
+        .sheet(isPresented: $home.showsDay) {
+            DayView()
+        }
+        .sheet(isPresented: $home.showsSettings) {
+            PhoneSettings()
+        }
+        .sheet(isPresented: $navigator.showsSendTasks, onDismiss: { home.taskSeed = "" }) {
+            SendTasksView(seed: home.taskSeed)
+        }
+        .sheet(isPresented: $navigator.showsPickUpTickets) {
+            PickUpTicketsView()
+        }
+        .sheet(isPresented: $home.showsUsage) {
+            if let usage = client.planUsage {
+                PlanUsageSheet(usage: usage)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        #if DEBUG
+        // For screenshots: BENCH_OPEN_SETTINGS=1 opens Settings,
+        // BENCH_OPEN_SEND_TASKS=1 opens Brain Dump, BENCH_OPEN_SCREEN=day
+        // the Overview, =menu the menu and =projects the list of projects.
+        // BENCH_SHOW_DASHBOARD=1 starts the Lock Screen dashboard, and
+        // BENCH_APP_ICON=<name> switches to that app icon.
+        .task {
+            let env = ProcessInfo.processInfo.environment
+            if let icon = env["BENCH_APP_ICON"] {
+                try? await Task.sleep(for: .seconds(1))
+                do {
+                    try await UIApplication.shared.setAlternateIconName(AppIconChoice(alternateIconName: icon).alternateIconName)
+                } catch {
+                    print("BENCH_APP_ICON failed: \(error)")
+                }
+            }
+            if env["BENCH_SHOW_DASHBOARD"] != nil {
+                try? await Task.sleep(for: .seconds(1.5))
+                activities.showDashboard()
+            }
+            // BENCH_PICK_UP opens Pick Up Tickets once the Mac says it
+            // can (see PickUpTicketsView for what else it does).
+            if env["BENCH_PICK_UP"] != nil {
+                while !client.canPickUpTickets { try? await Task.sleep(for: .seconds(0.3)) }
+                navigator.showsPickUpTickets = true
+                return
+            }
+            try? await Task.sleep(for: .seconds(1.5))
+            switch env["BENCH_OPEN_SCREEN"] {
+            case "day": home.showsDay = true
+            case "menu": home.menuShown = true
+            case "usage": home.showsUsage = true
+            case "projects":
+                if isSplit { home.showsProjects = true } else { navigator.path.append(ProjectsListRoute()) }
+            default: break
+            }
+            if env["BENCH_OPEN_SETTINGS"] != nil { home.showsSettings = true }
+            if env["BENCH_OPEN_SEND_TASKS"] != nil { navigator.showsSendTasks = true }
+        }
+        #endif
+    }
+
+    /// The iPad's left column: the sessions, or every project in their place.
+    private var sidebar: some View {
+        Group {
+            if home.showsProjects {
+                BoardList(mode: .projects)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                BoardList(mode: .home)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.28), value: home.showsProjects)
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Hides the sidebar covering the chat. Done a beat later: right after
@@ -185,76 +223,90 @@ struct ProjectsView: View {
             ProjectScreen(projectID: id, sessionID: navigator.selectedSession)
                 .id(id)
         } else {
-            EmptyStateScaffold(title: "Pick a project", message: "Choose a project to see what your agent is up to.") {
+            EmptyStateScaffold(title: "Pick a session", message: "Choose a session to see what your agent is up to.") {
                 ProjectsEmptyIllustration(appeared: $0)
             }
                 .background(PhoneTheme.canvas)
         }
     }
+}
 
-    // MARK: The list
+// MARK: - The list
 
-    private var projectList: some View {
-        @Bindable var navigator = navigator
-        // An old list's tabs are stale, so every project sorts into the
-        // quiet sections.
+/// The rows themselves. At home: what needs you, what's working and what
+/// finished, one session per row. As the list of projects: every project
+/// in the Mac's sections, for getting to one with nothing going on.
+struct BoardList: View {
+    enum Mode { case home, projects }
+    let mode: Mode
+
+    @Environment(CompanionClient.self) private var client
+    @Environment(Navigator.self) private var navigator
+    @Environment(QueueStore.self) private var queue
+    @Environment(HomeUI.self) private var home
+    @Environment(\.isSplitLayout) private var isSplit
+    @State private var pendingAgentAction: AgentAction?
+    /// The order just dragged into, shown until the Mac's next snapshot
+    /// agrees, so the rows don't snap back for a second.
+    @State private var pendingOrder: [UUID]?
+    /// Where you just put a project (pinned, inactive), shown until the
+    /// Mac's next list agrees, so the row moves when you ask, not when
+    /// the Mac answers.
+    @State private var pendingPlacement: [UUID: CompanionSection] = [:]
+    /// Counts pins and moves, for the tap that goes with each.
+    @State private var placementTaps = 0
+    /// The list as it was when your finger came down. Shown until you let
+    /// go, so rows don't re-sort under a scroll.
+    @State private var heldSnapshot: ProjectsSnapshot?
+    /// True once the Mac has been out of reach long enough to say so.
+    @State private var connectionBannerDue = false
+    @AppStorage("inactiveCollapsed") private var inactiveCollapsed = false
+    /// The custom groups folded away on this phone, by id, plus
+    /// "ungrouped" for Ungrouped. Comma-separated.
+    @AppStorage("collapsedGroups") private var collapsedGroups = ""
+    @State private var query = ""
+    @FocusState private var searching: Bool
+    /// False until the first list has been drawn and had a moment to
+    /// settle, so its arrival isn't animated.
+    @State private var hasSettled = false
+
+    #if DEBUG
+    /// Scrolls the first list on screen to its end, for screenshots: the
+    /// simulator can't be swiped from the command line.
+    private static func debugScrollToBottom() {
+        func list(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
+            return view.subviews.lazy.compactMap(list).first
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let scroll = windows.lazy.compactMap(list).first else { return }
+        let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+    }
+    #endif
+
+    var body: some View {
+        // An old list's tabs are stale, and the list of projects shows
+        // every project: both sort everything into the quiet sections.
         let saved = client.isShowingSaved
+        let quietOnly = saved || mode == .projects
         let board = (heldSnapshot ?? client.snapshot).map {
-            Board(snapshot: saved ? $0.withoutSessions : $0.placing(pendingPlacement), order: pendingOrder, query: query)
+            Board(snapshot: (quietOnly ? $0.withoutSessions : $0).placing(pendingPlacement), order: pendingOrder, query: query)
         }
-        return List {
-            if pairing.macs.count > 1 {
-                MacChips(reachability: reachability)
-                    .plainRow()
-            }
-            if saved, let savedAt = client.savedAt {
-                OfflineNote(savedAt: savedAt)
-                    .plainRow()
-            } else if client.versionProblem != nil || (client.status != .connected && connectionBannerDue) {
-                ConnectionBanner()
-                    .plainRow()
-            }
-            if let board {
-                if let usage = client.planUsage, query.isEmpty {
-                    // Tap for each limit by name, its pace and when it resets.
-                    Button { showsUsage = true } label: { PlanUsageStrip(usage: usage) }
-                        .buttonStyle(.cardPress)
-                        .accessibilityHint("Shows each limit and when it resets")
-                        .plainRow()
-                }
-                if board.isEmpty {
-                    if board.hasProjects {
-                        ContentUnavailableView.search(text: query)
-                            .plainRow()
-                    } else {
-                        ContentUnavailableView("No projects yet", systemImage: "folder",
-                                               description: Text("Add a project in Workbench on your Mac and it shows up here."))
-                            .padding(.top, 40)
-                            .plainRow()
-                    }
-                }
-                if !saved {
-                    sessionSection("Needs you", color: PhoneTheme.waiting, rows: board.needsYou, tinted: true)
-                    sessionSection("Working", color: PhoneTheme.palette.working, rows: board.working)
-                    sessionSection("Done", color: PhoneTheme.palette.done, rows: board.done)
-                }
-                quietSection(board)
-            } else if client.status == .connecting {
-                LoadingState()
-                    .frame(height: 160)
-                    .plainRow()
-            }
-        }
-        .listStyle(.insetGrouped)
+        // Home is about sessions. Projects with nothing going on show
+        // there only when there's nothing else to show, or you searched.
+        let showsQuiet = quietOnly || !query.isEmpty || board?.hasActivity == false
+        return rows(board, saved: saved, quietOnly: quietOnly, showsQuiet: showsQuiet)
+        .listStyle(.plain)
         // Lets Recent and Inactive rows be shorter than the default 44.
         .environment(\.defaultMinListRowHeight, 34)
-        .listSectionSpacing(14)
         .scrollContentBackground(.hidden)
         .background(PhoneTheme.canvas)
+        .scrollDismissesKeyboard(.immediately)
         .reorderContainer(for: CompanionProject.self) { difference in
             guard let snapshot = client.snapshot else { return }
             // Only pinned projects have an order to change.
-            var ids = Board(snapshot: snapshot, order: pendingOrder, query: "").pinned.map(\.id)
+            var ids = Board(snapshot: snapshot.withoutSessions, order: pendingOrder, query: "").pinned.map(\.id)
             let moving = Set(difference.sources)
             let moved = ids.filter { moving.contains($0) }
             ids.removeAll { moving.contains($0) }
@@ -288,7 +340,7 @@ struct ProjectsView: View {
         // The first list isn't animated in. The row animations below also
         // caught the list's own first layout, so it grew open from nothing,
         // and one taller than the screen came to rest scrolled, with the
-        // top card under the title.
+        // top row under the header.
         .transaction { if !hasSettled { $0.animation = nil } }
         .task(id: board != nil) {
             guard board != nil, !hasSettled else { return }
@@ -302,6 +354,7 @@ struct ProjectsView: View {
         .animation(.snappy(duration: 0.25), value: inactiveCollapsed)
         .animation(.snappy(duration: 0.25), value: collapsedGroups)
         .animation(.snappy(duration: 0.25), value: connectionBannerDue)
+        .animation(.snappy(duration: 0.25), value: query.isEmpty)
         // Coming back to the app reconnects, usually in well under a
         // second. The banner waits that out, so the list doesn't jolt
         // down and back up every time you open the app.
@@ -311,132 +364,117 @@ struct ProjectsView: View {
             try? await Task.sleep(for: .milliseconds(600))
             if !Task.isCancelled { connectionBannerDue = true }
         }
-        // A light tap when something new needs you while you're looking.
-        // Counted from the Mac's live list, not the rows on screen, so
-        // clearing a search or reconnecting doesn't set it off.
-        .sensoryFeedback(.impact(weight: .light), trigger: needingYou) { old, new in
-            guard let old, let new else { return false }
-            return !new.isSubset(of: old)
-        }
-        // And a firmer one when a session finishes while you're looking.
-        .sensoryFeedback(.success, trigger: finished) { old, new in
-            guard let old, let new else { return false }
-            return !new.isSubset(of: old)
-        }
-        .refreshable { client.retry(); checkOtherMacs() }
-        .task(id: pairing.macs.map(\.host)) { checkOtherMacs() }
+            .modifier(BoardFeedback(needingYou: needingYou, finished: finished))
+        .refreshable { client.retry() }
         // So the queued counts are current while the Mac is away.
         .task(id: client.isShowingSaved) { if client.isShowingSaved { await queue.refresh() } }
-        .modifier(SearchWhenMany(query: $query, enabled: (client.snapshot?.projects.count ?? 0) > 8))
-        // The title is the news: what needs you, in the largest type on
-        // the screen. The Mac's name and the rest sit under it.
-        .navigationTitle(headline.title)
-        .navigationSubtitle(headline.detail)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // New work starts at your thumb, not in a corner of the toolbar.
-            if client.canSendTasks, !saved {
-                HStack(spacing: 8) {
-                    NewWorkBar { navigator.showsSendTasks = true }
-                    // Beside it, when the Mac has Linear connected.
-                    if client.canPickUpTickets {
-                        Button { navigator.showsPickUpTickets = true } label: {
-                            Image(systemName: "ticket")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(PhoneTheme.inkMuted)
-                                .frame(width: 48, height: 48)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Pick Up Tickets")
-                        .accessibilityHint("Start agents on your Linear tickets")
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if mode == .home {
+                // The header is the news: what needs you, with the Mac's
+                // name and the rest under it.
+                HomeHeader(title: headline.title, detail: headline.detail)
+            } else if isSplit {
+                projectsHeader
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Searching and new work both start at your thumb.
+            bottomBar
+                .background {
+                    LinearGradient(colors: [PhoneTheme.canvas.opacity(0), PhoneTheme.canvas],
+                                   startPoint: .top, endPoint: .init(x: 0.5, y: 0.5))
+                        .ignoresSafeArea(edges: .bottom)
+                }
         }
         .agentActionConfirmation($pendingAgentAction)
-        .toolbar {
-            if activities.isAvailable {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(activities.isShowing ? "Remove from Lock Screen" : "Show on Lock Screen", systemImage: "platter.filled.bottom.iphone") {
-                        if activities.isShowing { activities.hideDashboard() } else { activities.showDashboard() }
-                    }
-                    .tint(activities.isShowing ? PhoneTheme.working : nil)
-                }
-            }
-            if client.canShowDay {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Overview", systemImage: "chart.bar.xaxis") { showsDay = true }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Settings", systemImage: "gearshape") { showsSettings = true }
-            }
-        }
-        .sheet(isPresented: $showsDay) {
-            DayView()
-        }
+        .modifier(BoardBar(isHome: mode == .home, isSplit: isSplit))
         #if DEBUG
-        // BENCH_OPEN_SCREEN=day opens the Overview, for screenshots.
-        .task {
-            guard ProcessInfo.processInfo.environment["BENCH_OPEN_SCREEN"] == "day" else { return }
-            try? await Task.sleep(for: .seconds(2))
-            showsDay = true
-        }
-        #endif
-        .sheet(isPresented: $showsSettings) {
-            PhoneSettings()
-        }
-        .sheet(isPresented: $navigator.showsSendTasks) {
-            SendTasksView()
-        }
-        .sheet(isPresented: $navigator.showsPickUpTickets) {
-            PickUpTicketsView()
-        }
-        .sheet(isPresented: $showsUsage) {
-            if let usage = client.planUsage {
-                PlanUsageSheet(usage: usage)
-                    .presentationDetents([.medium, .large])
-            }
-        }
-        #if DEBUG
-        // For screenshots: BENCH_OPEN_SETTINGS=1 opens Settings,
-        // BENCH_OPEN_SEND_TASKS=1 opens Send Tasks, and
-        // BENCH_SHOW_DASHBOARD=1 starts the Lock Screen dashboard, and
-        // BENCH_APP_ICON=<name> switches to that app icon.
-        // BENCH_LIST_BOTTOM=1 scrolls the list to its end, where Done and
-        // the quiet projects are.
+        // BENCH_LIST_BOTTOM=1 scrolls the list to its end, and
+        // BENCH_HOME_SEARCH=<text> starts with that typed in the bar.
         .task {
             let env = ProcessInfo.processInfo.environment
+            if let text = env["BENCH_HOME_SEARCH"] { query = text }
             if env["BENCH_LIST_BOTTOM"] != nil {
                 try? await Task.sleep(for: .seconds(2))
                 Self.debugScrollToBottom()
             }
-            if let icon = env["BENCH_APP_ICON"] {
-                try? await Task.sleep(for: .seconds(1))
-                do {
-                    try await UIApplication.shared.setAlternateIconName(AppIconChoice(alternateIconName: icon).alternateIconName)
-                } catch {
-                    print("BENCH_APP_ICON failed: \(error)")
-                }
-            }
-            if env["BENCH_SHOW_DASHBOARD"] != nil {
-                try? await Task.sleep(for: .seconds(1.5))
-                activities.showDashboard()
-            }
-            // BENCH_PICK_UP opens Pick Up Tickets once the Mac says it
-            // can (see PickUpTicketsView for what else it does).
-            if env["BENCH_PICK_UP"] != nil {
-                while !client.canPickUpTickets { try? await Task.sleep(for: .seconds(0.3)) }
-                navigator.showsPickUpTickets = true
-                return
-            }
-            guard env["BENCH_OPEN_SETTINGS"] != nil || env["BENCH_OPEN_SEND_TASKS"] != nil else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            if env["BENCH_OPEN_SETTINGS"] != nil { showsSettings = true } else { navigator.showsSendTasks = true }
         }
         #endif
+    }
+
+    private var bottomBar: HomeBar {
+        let starts = mode == .home && canStart
+        let start: (() -> Void)? = starts ? { startTasks() } : nil
+        return HomeBar(query: $query, prompt: starts ? "Search or start an agent" : "Search projects and sessions",
+                       focused: $searching, start: start)
+    }
+
+    /// The list's rows, apart from everything hung on the list.
+    private func rows(_ board: Board?, saved: Bool, quietOnly: Bool, showsQuiet: Bool) -> some View {
+        List {
+                if mode == .home {
+                    if saved, let savedAt = client.savedAt {
+                        OfflineNote(savedAt: savedAt)
+                            .bannerRow()
+                    } else if client.versionProblem != nil || (client.status != .connected && connectionBannerDue) {
+                        ConnectionBanner()
+                            .bannerRow()
+                    }
+                }
+                if let board {
+                    if board.isEmpty {
+                        if board.hasProjects {
+                            ContentUnavailableView.search(text: query)
+                                .bannerRow()
+                        } else {
+                            ContentUnavailableView("No projects yet", systemImage: "folder",
+                                                   description: Text("Add a project in Workbench on your Mac and it shows up here."))
+                                .padding(.top, 40)
+                                .bannerRow()
+                        }
+                    }
+                    if !quietOnly {
+                        sessionSection("Needs you", tint: PhoneTheme.waiting, rows: board.needsYou)
+                        sessionSection("Working", rows: board.working)
+                        sessionSection("Recent", rows: board.done)
+                    }
+                    if showsQuiet { quietSection(board) }
+                } else if client.status == .connecting {
+                    LoadingState()
+                        .frame(height: 160)
+                        .bannerRow()
+                }
+            }
+    }
+
+    /// Whether the bar's arrow can start agents: the Mac can split a
+    /// message into tasks, and it's there to hear it.
+    private var canStart: Bool { client.canSendTasks && !client.isShowingSaved }
+
+    /// Hands what's typed to Brain Dump.
+    private func startTasks() {
+        home.taskSeed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        query = ""
+        searching = false
+        navigator.showsSendTasks = true
+    }
+
+    /// The iPad's list of projects has no bar of its own to go back from.
+    private var projectsHeader: some View {
+        HStack(spacing: 12) {
+            Button { home.showsProjects = false } label: { GlassCircle(symbol: "chevron.left") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to Sessions")
+            Text("Projects")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .foregroundStyle(PhoneTheme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .background(PhoneTheme.canvas)
     }
 
     /// The tabs waiting on you right now, or nil while the list is an old
@@ -468,34 +506,33 @@ struct ProjectsView: View {
         client.setProjectActive(project.id, active: active)
     }
 
-    /// Knocks on every Mac we're not connected to, for the dots in the chips.
-    private func checkOtherMacs() {
-        reachability.check(pairing.macs.filter { $0.host != pairing.info?.host })
-    }
-
     // MARK: Sections
 
+    /// A section's name, as a row of its own: the list is plain, and its
+    /// own headers stick to the top with a bar behind them.
+    private func label(_ title: String, count: Int? = nil, tint: Color? = nil, hint: String? = nil) -> some View {
+        ListLabel(title: title, count: count, tint: tint, hint: hint)
+            .listRowInsets(EdgeInsets(top: 16, leading: 20, bottom: 4, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
     @ViewBuilder
-    private func sessionSection(_ title: String, color: Color, rows: [SessionItem], tinted: Bool = false) -> some View {
+    private func sessionSection(_ title: String, tint: Color? = nil, rows: [SessionItem]) -> some View {
         if !rows.isEmpty {
-            Section {
-                ForEach(rows) { item in
-                    sessionLink(item) {
-                        SessionRowView(project: item.project, session: item.session,
-                                       icon: client.icons[item.project.parentID ?? item.project.id],
-                                       parentName: item.project.parentID.flatMap { id in client.snapshot?.projects.first { $0.id == id }?.name },
-                                       selected: isSelected(item.project.id, session: item.session.id),
-                                       answer: canAnswer(item.session) ? { client.answer(sessionID: item.session.id, allow: $0) } : nil,
-                                       pick: canAnswer(item.session) ? { client.answerQuestions(sessionID: item.session.id, answers: [CompanionAnswer(selected: [$0])]) } : nil)
-                    }
-                    .listRowBackground(rowBackground(tint: tinted ? color : nil, selected: isSelected(item.project.id, session: item.session.id),
-                                                     breathes: tinted, finishedAt: item.session.activity == .done ? item.session.stoppedAt : nil))
-                    .swipeActions(edge: .leading) { placementButtons(item.project, leading: true) }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) { placementButtons(item.project, leading: false) }
-                    .contextMenu { placementMenu(item.project, session: item.session) }
+            label(title, count: tint == nil ? nil : rows.count, tint: tint)
+            ForEach(rows) { item in
+                let selected = isSelected(item.project.id, session: item.session.id)
+                sessionLink(item) {
+                    SessionRowView(project: item.project, session: item.session,
+                                   icon: client.icons[item.project.parentID ?? item.project.id],
+                                   parentName: item.project.parentID.flatMap { id in client.snapshot?.projects.first { $0.id == id }?.name },
+                                   selected: selected)
                 }
-            } header: {
-                SectionHeader(title: title, color: color, count: rows.count)
+                .boardRow(selected: selected)
+                .swipeActions(edge: .leading) { placementButtons(item.project, leading: true) }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) { placementButtons(item.project, leading: false) }
+                .contextMenu { placementMenu(item.project, session: item.session) }
             }
         }
     }
@@ -525,23 +562,18 @@ struct ProjectsView: View {
         ForEach(groups, id: \.group.id) { entry in
             if !entry.projects.isEmpty {
                 let key = entry.group.id.uuidString
-                Section {
-                    if !isFolded(key) {
-                        ForEach(entry.projects) { project in projectRow(project, in: entry.projects) }
-                    }
-                } header: {
-                    FoldingHeader(title: entry.group.name, count: entry.projects.count,
-                                  collapsed: foldBinding(key))
+                FoldingHeader(title: entry.group.name, count: entry.projects.count, collapsed: foldBinding(key))
+                    .foldingRow()
+                if !isFolded(key) {
+                    ForEach(entry.projects) { project in projectRow(project, in: entry.projects) }
                 }
             }
         }
         if !ungrouped.isEmpty {
-            Section {
-                if !isFolded("ungrouped") {
-                    ForEach(ungrouped) { project in projectRow(project, in: ungrouped, compact: true) }
-                }
-            } header: {
-                FoldingHeader(title: "Ungrouped", count: ungrouped.count, collapsed: foldBinding("ungrouped"))
+            FoldingHeader(title: "Ungrouped", count: ungrouped.count, collapsed: foldBinding("ungrouped"))
+                .foldingRow()
+            if !isFolded("ungrouped") {
+                ForEach(ungrouped) { project in projectRow(project, in: ungrouped, compact: true) }
             }
         }
     }
@@ -564,36 +596,28 @@ struct ProjectsView: View {
     @ViewBuilder
     private func activitySections(_ board: Board) -> some View {
         if !board.pinned.isEmpty {
-            Section {
-                ForEach(board.pinned) { project in projectRow(project, in: board.pinned) }
-                    .reorderable()
-                    // Reordering draws its own row background; put the card back.
-                    .listRowBackground(PhoneTheme.surface)
-            } header: {
-                SectionHeader(title: CompanionSection.pinned.title, color: nil, count: nil, symbol: "pin.fill")
-            }
+            label(CompanionSection.pinned.title)
+            ForEach(board.pinned) { project in projectRow(project, in: board.pinned) }
+                .reorderable()
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
-        // Recent gets compact rows on a lighter card, so its older work
-        // reads as a step down from what you're working on.
+        // Recent gets compact rows, so its older work reads as a step
+        // down from what you're working on.
         ForEach([(title: CompanionSection.active.title, projects: board.active, compact: false),
                  (title: CompanionSection.recent.title, projects: board.recent, compact: true),
                  (title: "Projects", projects: board.unsorted, compact: false)], id: \.title) { group in
             if !group.projects.isEmpty {
-                Section {
-                    ForEach(group.projects) { project in projectRow(project, in: group.projects, compact: group.compact) }
-                } header: {
-                    SectionHeader(title: group.title, color: nil, count: nil,
-                                  hint: group.compact ? board.recentHint : nil)
-                }
+                label(group.title, hint: group.compact ? board.recentHint : nil)
+                ForEach(group.projects) { project in projectRow(project, in: group.projects, compact: group.compact) }
             }
         }
         if !board.inactive.isEmpty {
-            Section {
-                if !inactiveCollapsed {
-                    ForEach(board.inactive) { project in projectRow(project, in: board.inactive, compact: true, dimmed: true) }
-                }
-            } header: {
-                FoldingHeader(title: "Inactive", count: board.inactive.count, collapsed: $inactiveCollapsed)
+            FoldingHeader(title: "Inactive", count: board.inactive.count, collapsed: $inactiveCollapsed)
+                .foldingRow()
+            if !inactiveCollapsed {
+                ForEach(board.inactive) { project in projectRow(project, in: board.inactive, compact: true, dimmed: true) }
             }
         }
     }
@@ -605,13 +629,14 @@ struct ProjectsView: View {
         let selected = isSelected(project.id, session: nil)
         let nested = project.isWorktree && siblings.contains { $0.id == project.parentID }
         let queued = client.isShowingSaved ? queue.items(projectID: project.id).filter { $0.status != .expired }.count : 0
+        // The list of projects shows busy ones too, with a mark for it.
+        let busiest = mode == .projects ? client.snapshot?.projects.first { $0.id == project.id }?.sessions.map(\.activity).max { $0.urgency < $1.urgency } : nil
         return projectLink(project.id) {
             ProjectRowView(project: project, icon: client.icons[project.parentID ?? project.id],
-                           selected: selected, compact: compact, nested: nested, queued: queued)
+                           selected: selected, compact: compact, nested: nested, queued: queued, activity: busiest)
                 .opacity(dimmed && !selected ? 0.6 : 1)
         }
-        .listRowBackground(rowBackground(tint: nil, selected: selected, light: compact))
-        .listRowInsets(compact ? EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 16) : nil)
+        .boardRow(selected: selected, compact: compact)
         .swipeActions(edge: .leading) { placementButtons(project, leading: true) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { placementButtons(project, leading: false) }
         .contextMenu { placementMenu(project) }
@@ -624,7 +649,7 @@ struct ProjectsView: View {
             Button { navigator.open(projectID: item.project.id, sessionID: item.session.id) } label: { row() }
                 .buttonStyle(.plain)
         } else {
-            // No chevron: the card is the button, and the row keeps the width.
+            // No chevron: the row is the button, and it keeps the width.
             NavigationLink(value: SessionRoute(projectID: item.project.id, sessionID: item.session.id)) { row() }
                 .navigationLinkIndicatorVisibility(.hidden)
         }
@@ -644,22 +669,6 @@ struct ProjectsView: View {
 
     private func isSelected(_ id: UUID, session: UUID?) -> Bool {
         isSplit && navigator.selected == id && (session == nil || navigator.selectedSession == session)
-    }
-
-    /// `light` is for Recent and Inactive: a fainter card than the ones
-    /// above it.
-    /// A row waiting on you breathes, and one that just finished takes a
-    /// sweep of light, as the Mac's rows do.
-    private func rowBackground(tint: Color?, selected: Bool, light: Bool = false,
-                               breathes: Bool = false, finishedAt: Date? = nil) -> some View {
-        ZStack {
-            PhoneTheme.surface.opacity(light ? 0.45 : 1)
-            if let tint {
-                if breathes { BreathingTint(color: tint) } else { tint.opacity(0.1) }
-            }
-            if let finishedAt { FinishSweep(finishedAt: finishedAt) }
-            if selected { PhoneTheme.ink.opacity(0.08) }
-        }
     }
 
     /// Pin and Inactive, for swiping a row. Only top-level projects have
@@ -690,9 +699,25 @@ struct ProjectsView: View {
     }
 
     /// A row's menu, with the Mac's names for things. A session's row can
-    /// also close its tab.
+    /// answer what it's asking without opening it, and close its tab.
     @ViewBuilder
     private func placementMenu(_ project: CompanionProject, session: CompanionSession? = nil) -> some View {
+        if let session, canAnswer(session) {
+            if session.isAllowOrDeny {
+                Section(session.question ?? session.permissionTitle) {
+                    Button("Allow", systemImage: "checkmark.circle") { client.answer(sessionID: session.id, allow: true) }
+                    Button("Deny", systemImage: "xmark.circle", role: .destructive) { client.answer(sessionID: session.id, allow: false) }
+                }
+            } else if let question = session.quickQuestion {
+                Section(question.question) {
+                    ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+                        Button(option.label) {
+                            client.answerQuestions(sessionID: session.id, answers: [CompanionAnswer(selected: [index])])
+                        }
+                    }
+                }
+            }
+        }
         if client.canPlaceProjects, !usesGroups, !project.isWorktree, let isActive = project.isActive {
             if project.isPinned == true {
                 Button("Unpin", systemImage: "pin.slash") { pin(project, false) }
@@ -723,11 +748,11 @@ struct ProjectsView: View {
     /// Inactive don't apply then.
     private var usesGroups: Bool { client.snapshot?.groups != nil }
 
-    /// The screen's title and the line under it: "2 need you" over
+    /// The header's title and the line under it: "2 need you" over
     /// "Matt's MacBook Pro · 1 working, 1 done". The most pressing count
     /// leads, and the app's name stands in when there's nothing to count.
     private var headline: (title: String, detail: String) {
-        func detail(_ words: String?) -> String { [client.macName, words].compactMap { $0 }.joined(separator: "  ·  ") }
+        func detail(_ words: String?) -> String { [client.macName, words].compactMap { $0 }.joined(separator: " · ") }
         guard let snapshot = client.snapshot else { return ("Workbench", client.macName ?? "") }
         // What its tabs were doing is old news.
         if client.isShowingSaved { return ("Workbench", detail("Offline")) }
@@ -742,6 +767,85 @@ struct ProjectsView: View {
         guard let first = parts.first else { return ("All quiet", detail(nil)) }
         let rest = parts.dropFirst().joined(separator: ", ")
         return (first, detail(rest.isEmpty ? nil : rest))
+    }
+}
+
+/// A light tap when something new needs you while you're looking, and a
+/// firmer one when a session finishes. Counted from the Mac's live list,
+/// not the rows on screen, so clearing a search or reconnecting doesn't
+/// set them off.
+private struct BoardFeedback: ViewModifier {
+    let needingYou: Set<UUID>?
+    let finished: Set<UUID>?
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: needingYou) { old, new in
+                guard let old, let new else { return false }
+                return !new.isSubset(of: old)
+            }
+            .sensoryFeedback(.success, trigger: finished) { old, new in
+                guard let old, let new else { return false }
+                return !new.isSubset(of: old)
+            }
+    }
+}
+
+/// Home draws its own header, so the system's bar is put away. The
+/// phone's list of projects is a pushed screen with a bar like any other.
+private struct BoardBar: ViewModifier {
+    let isHome: Bool
+    let isSplit: Bool
+
+    func body(content: Content) -> some View {
+        if isHome || isSplit {
+            content.toolbar(.hidden, for: .navigationBar)
+        } else {
+            content
+                .navigationTitle("Projects")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private extension ActivityKind {
+    /// Which of a project's tabs speaks for it: one that needs you, then
+    /// one that's working, then one that's done.
+    var urgency: Int {
+        switch self {
+        case .waiting, .attention: 3
+        case .working, .remoteWorking: 2
+        case .done: 1
+        case .idle: 0
+        }
+    }
+}
+
+private extension View {
+    /// A session or a project in the list: no card and no rule, with a
+    /// soft fill behind the one that's open beside it on an iPad.
+    func boardRow(selected: Bool, compact: Bool = false) -> some View {
+        listRowInsets(EdgeInsets(top: compact ? 4 : 0, leading: 20, bottom: compact ? 4 : 0, trailing: 20))
+            .listRowSeparator(.hidden)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(selected ? PhoneTheme.raised : .clear)
+                    .padding(.horizontal, 8)
+            )
+    }
+
+    /// A section's name that folds its rows away.
+    func foldingRow() -> some View {
+        listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 0, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    /// A banner or an empty state in the list, drawn by itself.
+    func bannerRow() -> some View {
+        listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }
 
@@ -870,70 +974,9 @@ private struct Board {
 
 // MARK: - Rows
 
-/// "Needs you", with its color and how many.
-private struct SectionHeader: View {
-    let title: String
-    let color: Color?
-    let count: Int?
-    var symbol: String?
-    /// Quiet words on the right, like "Last day".
-    var hint: String?
-
-    var body: some View {
-        HStack(spacing: 7) {
-            if let color {
-                Circle().fill(color).frame(width: 7, height: 7)
-            }
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(45))
-                    .foregroundStyle(PhoneTheme.inkMuted)
-            }
-            Text(title).sectionEyebrow()
-            SectionHairline()
-            if let count {
-                Text("\(count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(PhoneTheme.inkMuted)
-            }
-            if let hint {
-                Text(hint)
-                    .font(.caption)
-                    .foregroundStyle(PhoneTheme.inkMuted)
-            }
-        }
-        .textCase(nil)
-        .padding(.leading, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// The line a section's name runs into, out to its count.
-private struct SectionHairline: View {
-    var body: some View {
-        Rectangle()
-            .fill(PhoneTheme.hairline)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-    }
-}
-
-private extension Text {
-    /// A section's name: small, spaced capitals.
-    func sectionEyebrow() -> some View {
-        font(.caption2.weight(.semibold))
-            .tracking(1.1)
-            .textCase(.uppercase)
-            .foregroundStyle(PhoneTheme.ink.opacity(0.75))
-            .lineLimit(1)
-            .fixedSize()
-    }
-}
-
 /// A session that's working, waiting on you, or done: the project, which
-/// tab if the project has several, and what's going on in one line.
+/// tab or branch, when, and what's going on in one line. What it's doing
+/// is a small mark on the corner of its icon.
 private struct SessionRowView: View {
     let project: CompanionProject
     let session: CompanionSession
@@ -941,54 +984,16 @@ private struct SessionRowView: View {
     /// The project a worktree belongs to, by name.
     var parentName: String?
     var selected = false
-    /// Answers an allow or deny from the row. Nil when it can't be sent
-    /// from here (the Mac is out of reach, or the session can't take it).
-    var answer: ((Bool) -> Void)?
-    /// Answers a question by the number of the option picked.
-    var pick: ((Int) -> Void)?
-
-    private var tint: Color? { PhoneTheme.color(for: session.activity) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            summary
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            // Answer from here, as on the Mac's sidebar: an allow or deny
-            // with its command, or a question with a few plain options.
-            if session.isAllowOrDeny, let answer {
-                if let command = session.command, !command.isEmpty {
-                    CommandBlock(command: command, lineLimit: 2)
+        HStack(spacing: 14) {
+            CompanionProjectIcon(project: project, icon: icon, size: 44, outlined: false)
+                .overlay(alignment: .bottomTrailing) {
+                    SessionBadge(activity: session.activity, backdrop: selected ? PhoneTheme.raised : PhoneTheme.canvas)
+                        .offset(x: 6, y: 6)
                 }
-                PermissionButtons(session: session, compact: true, answer: answer)
-            } else if let question = session.quickQuestion, let pick {
-                QuickAnswers(session: session, question: question, pick: pick)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var summary: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                if let tint {
-                    RoundedRectangle(cornerRadius: PhoneTheme.Radius.control, style: .continuous)
-                        .strokeBorder(tint, lineWidth: 2)
-                        .frame(width: 40, height: 40)
-                }
-                CompanionProjectIcon(project: project, icon: icon, size: 32)
-            }
-            .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                // The name, what tells this session from its neighbors, then
-                // the clock and the mark at the end, where digits line up
-                // down the list.
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if project.isWorktree {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(PhoneTheme.inkMuted)
-                    }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(title)
                         .font(.system(.body, design: .rounded, weight: .semibold))
                         .foregroundStyle(PhoneTheme.ink)
@@ -996,7 +1001,7 @@ private struct SessionRowView: View {
                         .layoutPriority(1)
                     if let detail {
                         Text(detail.text)
-                            .font(detail.isBranch ? .caption.monospaced() : .subheadline)
+                            .font(detail.isBranch ? .caption.monospaced() : .footnote)
                             .foregroundStyle(PhoneTheme.inkMuted)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -1010,39 +1015,18 @@ private struct SessionRowView: View {
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(PhoneTheme.inkMuted)
                     }
-                    ActivityMark(activity: session.activity, size: 13)
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                 }
-                // What Claude is doing changes by the second, so one
-                // line; a question or a summary is worth two.
                 Text(line)
                     .font(.subheadline)
-                    .foregroundStyle(session.activity == .done ? PhoneTheme.inkMuted : PhoneTheme.ink.opacity(0.8))
-                    .lineLimit([.working, .remoteWorking].contains(session.activity) ? 1 : 2)
-                // The Mac's step bar: a segment per step, the current one glowing.
-                if let items = session.checklist, !items.isEmpty,
-                   [.working, .remoteWorking, .waiting].contains(session.activity) {
-                    ChecklistStepsBar(items: items, activity: session.activity)
-                        .padding(.top, 4)
-                }
-                if project.ticket != nil || project.pullRequest != nil || uncommitted != nil {
-                    HStack(spacing: 8) {
-                        if let ticket = project.ticket { TicketChip(ticket: ticket) }
-                        if let pr = project.pullRequest { PullRequestChip(pr: pr) }
-                        if let uncommitted { uncommitted }
-                    }
-                    .padding(.top, 4)
-                }
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                    .lineLimit(1)
             }
         }
-    }
-
-    /// What's left uncommitted, once the session is done or idle. A row
-    /// that's working or waiting has its step, its timer and its buttons
-    /// to show, and those stay clear.
-    private var uncommitted: UncommittedCounts? {
-        guard [.done, .idle].contains(session.activity) else { return nil }
-        return UncommittedCounts(project: project)
+        .frame(minHeight: 66)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(PhoneTheme.label(for: session.activity))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var title: String {
@@ -1070,13 +1054,20 @@ private struct SessionRowView: View {
         case .working, .remoteWorking:
             var text = session.checklist?.current?.label ?? session.actionText ?? "Working"
             if let host = session.remoteHost { text += " on \(host)" }
+            // Where it is in its list of steps, in the least room.
+            if let items = session.checklist, !items.isEmpty {
+                text += " · \(items.filter { $0.status == .completed }.count + 1) of \(items.count)"
+            }
             return text
         case .waiting:
-            // The command has a block of its own under the row.
-            if session.isAllowOrDeny, answer != nil { return session.permissionTitle }
+            if session.isAllowOrDeny, let command = session.command, !command.isEmpty {
+                return "\(session.permissionTitle): \(command.split(whereSeparator: \.isNewline).first.map(String.init) ?? command)"
+            }
             return session.question ?? "Waiting for you"
         case .done:
-            return session.summary?.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Finished"
+            var text = session.summary?.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Finished"
+            if let pr = project.pullRequest { text = "PR #\(pr.number) · " + text }
+            return text
         case .attention:
             return "Needs attention"
         case .idle:
@@ -1085,8 +1076,8 @@ private struct SessionRowView: View {
     }
 }
 
-/// A project with nothing going on: its name and the most useful thing
-/// about it, the branch or pull request.
+/// A project: its name and the most useful thing about it, the branch or
+/// pull request.
 private struct ProjectRowView: View {
     let project: CompanionProject
     let icon: Data?
@@ -1097,16 +1088,23 @@ private struct ProjectRowView: View {
     var nested = false
     /// Prompts waiting for the Mac, shown while it's offline.
     var queued = 0
+    /// What its busiest tab is doing, in the list of every project.
+    var activity: ActivityKind?
 
     var body: some View {
-        HStack(spacing: compact ? 10 : 12) {
+        HStack(spacing: compact ? 12 : 14) {
             if nested {
                 // An agent's row hangs off the project above it.
                 WorktreeConnector()
                     .frame(width: compact ? 14 : 20, height: compact ? 28 : 40)
             }
-            CompanionProjectIcon(project: project, icon: icon, size: compact ? 22 : 32)
-                .frame(width: compact ? 28 : 40, height: compact ? 28 : 40)
+            CompanionProjectIcon(project: project, icon: icon, size: compact ? 28 : 40, outlined: false)
+                .overlay(alignment: .bottomTrailing) {
+                    if let activity, !compact {
+                        SessionBadge(activity: activity, backdrop: selected ? PhoneTheme.raised : PhoneTheme.canvas)
+                            .offset(x: 6, y: 6)
+                    }
+                }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if project.isWorktree, !nested {
@@ -1115,7 +1113,7 @@ private struct ProjectRowView: View {
                             .foregroundStyle(PhoneTheme.inkMuted)
                     }
                     Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                        .font(compact ? .system(.subheadline, design: .rounded, weight: .medium)
+                        .font(compact ? .system(.callout, design: .rounded, weight: .medium)
                                       : .system(.body, design: .rounded, weight: .semibold))
                         .foregroundStyle(compact ? PhoneTheme.ink.opacity(0.85) : PhoneTheme.ink)
                         .lineLimit(1)
@@ -1137,8 +1135,10 @@ private struct ProjectRowView: View {
                     .background(PhoneTheme.accent.opacity(0.15), in: Capsule())
             }
         }
-        .padding(.vertical, compact ? 0 : 2)
+        .frame(minHeight: compact ? 36 : 58)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityValue(activity.map(PhoneTheme.label(for:)) ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1179,20 +1179,20 @@ private struct FoldingHeader: View {
         Button {
             collapsed.toggle()
         } label: {
-            HStack(spacing: 7) {
-                Text(title).sectionEyebrow()
-                SectionHairline()
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                    .lineLimit(1)
                 Text("\(count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(PhoneTheme.inkMuted)
+                Spacer(minLength: 6)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .foregroundStyle(PhoneTheme.inkMuted)
             }
-            .foregroundStyle(PhoneTheme.ink)
-            .textCase(nil)
-            .padding(.leading, 2)
             .touchArea(vertical: 13)
         }
         .buttonStyle(.plain)
@@ -1567,115 +1567,11 @@ extension ButtonStyle where Self == CardPressStyle {
     static var cardPress: CardPressStyle { CardPressStyle() }
 }
 
-// MARK: - Above the rows
-
-/// The Claude plan's limits as one slim line: a small ring for each, the
-/// fullest one's time to reset.
-private struct PlanUsageStrip: View {
-    let usage: PlanUsage
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            let soonest = usage.limits.compactMap { $0.timeLeft(at: context.date) }.first
-            HStack(spacing: 8) {
-                if usage.limits.contains(where: \.isSpend) {
-                    // Money reads as a sentence ("$142 of $500"), and
-                    // there's one of it, so it keeps the room.
-                    Text("Spent")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PhoneTheme.ink)
-                    ForEach(usage.limits) { limit in
-                        HStack(spacing: 5) {
-                            UsageRing(limit: limit, now: context.date, size: 18, lineWidth: 3, showsPercent: false, showsPace: false)
-                            Text(limit.summary(at: context.date))
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(PhoneTheme.inkMuted)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    if let soonest {
-                        Text(soonest)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(PhoneTheme.inkMuted)
-                    }
-                } else {
-                    // The number first, its name under it: side by side,
-                    // three of them were cut off before the number.
-                    ForEach(usage.limits) { limit in
-                        HStack(spacing: 6) {
-                            UsageRing(limit: limit, now: context.date, size: 18, lineWidth: 3, showsPercent: false, showsPace: false)
-                            stacked("\(Int(limit.percent(at: context.date).rounded()))%", limit.shortName)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if let soonest {
-                        stacked(soonest, "to reset", alignment: .trailing)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-        }
-        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(PhoneTheme.hairline))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel { values in
-            Text("Plan usage")
-            values
-        }
-    }
-
-    private func stacked(_ value: String, _ name: String, alignment: HorizontalAlignment = .leading) -> some View {
-        VStack(alignment: alignment, spacing: 0) {
-            Text(value)
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .foregroundStyle(PhoneTheme.ink)
-            Text(name)
-                .font(.caption2)
-                .foregroundStyle(PhoneTheme.inkMuted)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-    }
-}
-
-/// Where new work starts: a glass bar at the foot of the list that opens
-/// Brain Dump, with the question it will ask as its placeholder.
-private struct NewWorkBar: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "brain")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(PhoneTheme.inkMuted)
-                Text("Tell your agents what to do")
-                    .font(.body)
-                    .foregroundStyle(PhoneTheme.inkMuted)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Image(systemName: "arrow.up")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(PhoneTheme.onAccent)
-                    .frame(width: 30, height: 30)
-                    .background(PhoneTheme.accent, in: Circle())
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .frame(minHeight: 48)
-            .glassEffect(.regular.interactive(), in: .capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Brain Dump")
-        .accessibilityHint("Say what you want done across your projects")
-    }
-}
+// MARK: - Sheets
 
 /// Every plan limit by name: how much is used, how that compares with
 /// the time gone (the tick on the ring), and when it resets.
-private struct PlanUsageSheet: View {
+struct PlanUsageSheet: View {
     let usage: PlanUsage
     @Environment(\.dismiss) private var dismiss
 
@@ -1751,30 +1647,6 @@ private struct Age: View {
     }
 }
 
-/// Search, once there are enough projects to lose one.
-private struct SearchWhenMany: ViewModifier {
-    @Binding var query: String
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.searchable(text: $query, prompt: "Projects, branches, sessions")
-        } else {
-            content
-        }
-    }
-}
-
-private extension View {
-    /// A card or banner in the list, drawn by itself rather than as a row.
-    func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listSectionSeparator(.hidden)
-    }
-}
-
 extension View {
     /// The screens a project leads to, for whichever stack shows them.
     func projectRoutes() -> some View {
@@ -1787,5 +1659,6 @@ extension View {
             .navigationDestination(for: FileRoute.self) { FileScreen(projectID: $0.projectID, path: $0.path) }
             .navigationDestination(for: PastSessionsRoute.self) { PastSessionsView(projectID: $0.projectID) }
             .navigationDestination(for: NewAgentRoute.self) { NewAgentView(projectID: $0.projectID) }
+            .navigationDestination(for: ProjectsListRoute.self) { _ in BoardList(mode: .projects) }
     }
 }
