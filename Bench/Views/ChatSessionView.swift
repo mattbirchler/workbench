@@ -378,7 +378,7 @@ private struct ChatBody: View {
                 .transition(.identity)
         } else if let messages = source.messages, messages.isEmpty, !turns.hasPendingSent {
             EmptyStateScaffold(title: "Ready when you are",
-                               message: "Tell \(session?.agentTitle ?? "your agent") what to work on. Type `/` for commands, or `@` to point it at a file.") {
+                               message: "Tell \(session?.agentTitle ?? "your agent") what to work on. Type `/` for commands, `@` to point it at a file, or `/help` to see what else the chat can do.") {
                 ConversationEmptyIllustration(appeared: $0)
             } accessory: {
                 if let session { LiveRow(session: session).padding(.top, 14) }
