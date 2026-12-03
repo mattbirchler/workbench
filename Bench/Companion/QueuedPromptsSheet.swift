@@ -75,8 +75,7 @@ private struct QueuedPromptRow: View {
             HStack {
                 if hasText {
                     Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(item.prompt.prompt, forType: .string)
+                        Toasts.shared.copy(item.prompt.prompt, saying: "Prompt Copied")
                     }
                     if gitProjects.isEmpty {
                         Text("No git projects to start it in.").foregroundStyle(.secondary)

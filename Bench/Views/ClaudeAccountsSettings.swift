@@ -165,8 +165,7 @@ private struct AccountRow: View {
                 }
                 if !profile.isMain {
                     Button("Copy Terminal Command") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(profile.shellPrefix + "claude", forType: .string)
+                        Toasts.shared.copy(profile.shellPrefix + "claude", saying: "Command Copied")
                     }
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }

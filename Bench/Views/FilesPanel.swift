@@ -273,13 +273,8 @@ struct CopyPathButtons: View {
 
     var body: some View {
         if let root {
-            Button("Copy Path") { Self.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path) }
+            Button("Copy Path") { Toasts.shared.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path, saying: "Path Copied") }
         }
-        Button("Copy Relative Path") { Self.copy(path) }
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Button("Copy Relative Path") { Toasts.shared.copy(path, saying: "Path Copied") }
     }
 }

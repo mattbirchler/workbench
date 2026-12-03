@@ -1,3 +1,4 @@
+import AppKit
 import Observation
 import SwiftUI
 
@@ -29,6 +30,16 @@ final class Toasts {
             guard !Task.isCancelled, self?.current == toast else { return }
             self?.current = nil
         }
+    }
+}
+
+extension Toasts {
+    /// Puts text on the clipboard and says so, so a Copy item in a menu
+    /// never leaves you wondering whether it took.
+    func copy(_ text: String, saying message: String, symbol: String = "doc.on.doc") {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        show(message, symbol: symbol)
     }
 }
 

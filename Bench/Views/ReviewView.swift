@@ -135,8 +135,7 @@ struct ReviewView: View {
                     Text(commit.shortHash).font(.caption.monospaced())
                     Text("\(commit.author) · \(commit.date.formatted(.relative(presentation: .named)))")
                     Button("Copy Hash") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(commit.hash, forType: .string)
+                        Toasts.shared.copy(commit.hash, saying: "Hash Copied")
                     }
                     .buttonStyle(.link)
                 } else if target.turn != nil {

@@ -424,9 +424,9 @@ private struct TicketRow: View {
             }
             Button("Open in Linear") { NSWorkspace.shared.open(issue.url) }
             Divider()
-            Button("Copy Ticket ID") { copy(issue.identifier) }
-            Button("Copy Link") { copy(issue.url.absoluteString) }
-            Button("Copy Branch Name") { copy(issue.branchName) }
+            Button("Copy Ticket ID") { Toasts.shared.copy(issue.identifier, saying: "Ticket ID Copied") }
+            Button("Copy Link") { Toasts.shared.copy(issue.url.absoluteString, saying: "Link Copied", symbol: "link") }
+            Button("Copy Branch Name") { Toasts.shared.copy(issue.branchName, saying: "Branch Name Copied") }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(issue.identifier), \(issue.title), \(issue.summaryLine)\(assigneeWords)"))
@@ -485,11 +485,6 @@ private struct TicketRow: View {
         guard showsAssignee else { return "" }
         if issue.isMine == true { return ", assigned to you" }
         return issue.assignee.map { ", assigned to \($0)" } ?? ", unassigned"
-    }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 
