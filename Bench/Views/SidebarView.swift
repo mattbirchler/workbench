@@ -6,6 +6,8 @@ struct SidebarView: View {
     @Environment(RemoteMacs.self) private var macs
     @Environment(TerminalManager.self) private var terminals
     @State private var dragging: String?
+    /// A folder from the Finder is over the sidebar, about to be added.
+    @State private var folderOver = false
     /// Ties a project's row in one section to its row in another, so a
     /// project that changes section travels there instead of fading out
     /// in one place and in at the other.
@@ -33,7 +35,27 @@ struct SidebarView: View {
         .dropDestination(for: URL.self) { urls, _ in
             store.addProjects(urls, source: .drop)
             return true
+        } isTargeted: { folderOver = $0 }
+        // Says the sidebar will take the folder, the way onboarding's drop zone does.
+        .overlay {
+            if folderOver {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Theme.accent.opacity(0.08))
+                    .strokeBorder(Theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    .overlay(alignment: .bottom) {
+                        Label("Drop to add a project", systemImage: "folder.badge.plus")
+                            .font(.ui(size: 12, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(.bottom, 14)
+                    }
+                    .padding(6)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.15), value: folderOver)
         .animation(.easeOut(duration: 0.12), value: showsShortcuts)
         .animation(.easeOut(duration: 0.15), value: store.settingsSection == nil)
         .onAppear(perform: watchCommandKey)
