@@ -63,8 +63,9 @@ final class PullRequests {
     /// with the project's id and the prompt to send Claude.
     @ObservationIgnored var onReadyToMerge: ((UUID, String) -> Void)?
     /// Called once a PR is seen merged, with the repo's own project (a
-    /// worktree's parent) and its name.
-    @ObservationIgnored var onMerged: ((UUID, String, PullRequestInfo) -> Void)?
+    /// worktree's parent) and its name. `justNow` is true when it was
+    /// open a moment ago, and false for a merge found already done at launch.
+    @ObservationIgnored var onMerged: ((UUID, String, PullRequestInfo, _ justNow: Bool) -> Void)?
 
     private struct Entry {
         var root: URL
@@ -157,7 +158,7 @@ final class PullRequests {
         // On launch every merged branch shows up as new. Only recent merges
         // can still be deploying.
         if old == nil, new.mergedAt.map({ Date.now.timeIntervalSince($0) > 30 * 60 }) ?? true { return }
-        onMerged?(entry.homeID, entry.repoName, new)
+        onMerged?(entry.homeID, entry.repoName, new, old != nil)
     }
 
     /// Re-checks every minute, or every 15 seconds while checks are running
