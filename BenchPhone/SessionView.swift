@@ -600,9 +600,9 @@ struct ChangesButton: View {
         Image(systemName: symbol)
             .font(.body.weight(.semibold))
             .foregroundStyle(on ? PhoneTheme.accent : PhoneTheme.ink)
-            .frame(width: 36, height: 36)
+            .frame(width: 44, height: 44)
             .glassEffect(.regular.interactive(), in: .circle)
-            .touchArea(horizontal: 4, vertical: 4)
+            .contentShape(Circle())
     }
 }
 
@@ -614,13 +614,9 @@ private struct SessionBackButton: View {
 
     var body: some View {
         Button { if let toggleSidebar { toggleSidebar() } else { dismiss() } } label: {
-            Image(systemName: toggleSidebar == nil ? "chevron.left" : "sidebar.left")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(PhoneTheme.ink)
-                .frame(width: 36, height: 36)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .touchArea(horizontal: 4, vertical: 4)
+            GlassCircle(symbol: toggleSidebar == nil ? "chevron.left" : "sidebar.left")
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(toggleSidebar == nil ? "Back" : "Show or Hide Projects")
     }
 }
@@ -707,10 +703,97 @@ private struct SessionHeader: View {
 
     private var tint: Color { PhoneTheme.color(for: session.activity) ?? PhoneTheme.inkMuted }
 
+    /// On an iPad the inspector's button sits beside the details button.
+    @Environment(\.inspector) private var inspector
+
     var body: some View {
-        header
+        Group {
+            if buttonsInBar || inTitleRow { header } else { floating }
+        }
             .modelSwitching($request, switching: $switching, model: session.model,
                             switchModel: switchModel, setEffort: setEffort)
+    }
+
+    /// Floating over the conversation: Back, a pill that says who this is
+    /// and what it's doing, and the way to everything else.
+    private var floating: some View {
+        HStack(spacing: 8) {
+            SessionBackButton()
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                CompanionProjectIcon(project: project, icon: icon, size: 32, outlined: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(PhoneTheme.ink)
+                            .lineLimit(1)
+                        if project.sessions.count > 1 {
+                            TabSwitcher(tabs: project.sessions.tabs, current: session.id, switchTab: switchTab)
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        Text(pillStatus)
+                            .foregroundStyle(session.activity == .idle ? PhoneTheme.inkMuted : PhoneTheme.palette.ink(for: session.activity))
+                            .contentTransition(.opacity)
+                        if let since = session.since, [.working, .remoteWorking, .waiting].contains(session.activity) {
+                            ActiveTimer(since: since, activity: session.activity)
+                        }
+                        if let place = pillPlace {
+                            Text("· \(place)")
+                                .foregroundStyle(PhoneTheme.inkMuted)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                }
+                if let tokens = session.contextTokens, let window = session.contextWindow {
+                    ContextRing(tokens: tokens, window: window)
+                        .padding(.leading, 2)
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 16)
+            .frame(height: 44)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityElement(children: .combine)
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            if inspector != nil { ChangesButton(project: project) }
+            NavigationLink(value: SessionDetailsRoute(projectID: project.id, sessionID: session.id)) {
+                GlassCircle(symbol: "ellipsis")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Details")
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .background {
+            // The conversation scrolls under the header and fades out behind it.
+            LinearGradient(colors: [PhoneTheme.canvas, PhoneTheme.canvas.opacity(0)],
+                           startPoint: .init(x: 0.5, y: 0.6), endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+        }
+        .animation(.easeInOut(duration: 0.3), value: session.activity)
+    }
+
+    /// A word for the pill. What it's doing in full is at the foot of the
+    /// conversation, where there's room for it.
+    private var pillStatus: String {
+        switch session.activity {
+        case .working, .remoteWorking: "Working"
+        case .waiting: "Needs you"
+        case .done: "Done" + (session.stoppedAt.map { " " + $0.formatted(.relative(presentation: .named)) } ?? "")
+        case .attention: "Needs attention"
+        case .idle: "Idle"
+        }
+    }
+
+    /// A worktree's name is its branch, so it says which project it's in.
+    private var pillPlace: String? {
+        project.isWorktree ? project.repoName : project.branch
     }
 
     /// Who this is on one row, what it's doing on the next. The status
@@ -1456,16 +1539,18 @@ private struct ProjectMenuList: View, Equatable {
 /// How full the context is: a small ring that fills clockwise, warming up
 /// to orange and then red as it nears the limit. Matches the Mac's message
 /// box. VoiceOver reads the numbers.
-private struct ContextRing: View {
+struct ContextRing: View {
     let tokens: Int
     let window: Int
     /// Grows with the status text beside it.
-    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
+    @ScaledMetric(relativeTo: .caption) private var scale: CGFloat = 1
+    var size: CGFloat = 12
 
     private var fraction: Double { min(1, Double(tokens) / Double(max(1, window))) }
     private var color: Color { fraction >= 0.85 ? PhoneTheme.error : fraction >= 0.7 ? PhoneTheme.waiting : PhoneTheme.inkMuted }
 
     var body: some View {
+        let size = size * scale
         let line = max(2, size * 0.2)
         ZStack {
             Circle()

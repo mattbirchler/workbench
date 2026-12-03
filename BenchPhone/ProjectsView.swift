@@ -1659,6 +1659,7 @@ extension View {
             .navigationDestination(for: FileRoute.self) { FileScreen(projectID: $0.projectID, path: $0.path) }
             .navigationDestination(for: PastSessionsRoute.self) { PastSessionsView(projectID: $0.projectID) }
             .navigationDestination(for: NewAgentRoute.self) { NewAgentView(projectID: $0.projectID) }
+            .navigationDestination(for: SessionDetailsRoute.self) { SessionDetailsView(projectID: $0.projectID, sessionID: $0.sessionID) }
             .navigationDestination(for: ProjectsListRoute.self) { _ in BoardList(mode: .projects) }
     }
 }

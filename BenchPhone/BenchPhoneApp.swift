@@ -139,6 +139,8 @@ struct BenchPhoneApp: App {
                 case "agent": navigator.push(NewAgentRoute(projectID: project.id))
                 case "files": navigator.push(FilesRoute(projectID: project.id))
                 case "past": navigator.push(PastSessionsRoute(projectID: project.id))
+                case "details":
+                    if let session = project.sessions.first { navigator.push(SessionDetailsRoute(projectID: project.id, sessionID: session.id)) }
                 case _ where screen.hasPrefix("files:"):
                     navigator.push(FilesRoute(projectID: project.id, folder: String(screen.dropFirst(6))))
                 case _ where screen.hasPrefix("file:"):
