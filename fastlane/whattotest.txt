@@ -1,4 +1,22 @@
-New in this build: you can see when Claude loads a skill, and you can get to a project's idle tabs. Both work with any Mac.
+New in this build: the whole app has a new look. Everything it could do before is still here, but a lot of it has moved, so here's where things went. Works with any Mac.
+
+• Home is just sessions. One row for each session that needs you, is working, or finished recently. No more Allow and Deny buttons in the list: tap the row to answer, or press and hold it to answer from the menu.
+
+• One bar at the bottom. Type to search your projects and sessions. If your Mac supports Brain Dump, the arrow sends what you typed there to start agents.
+
+• A menu on the left. The button at the top left slides the screen over to show Settings, Projects, Today (the Overview), Brain Dump, Pick Up Tickets, the Lock Screen toggle, your plan usage, and your other Macs. On an iPad it opens as a popover.
+
+• Projects have their own screen. Projects with nothing going on moved off of home and into Projects in the menu. Pinning, reordering, swiping, and groups all work there like they did before. They also show up on home when you search, or when nothing is running.
+
+• A simpler session. The top is a back button, a pill with the project and what it's doing, and one button for Details. Details has changes, the pull request, files, artifacts, the project's tabs, quick commands like Compact, shortcuts, and starting or closing agents.
+
+• A simpler message box. The plus opens a sheet with photos and files, the model, effort, permissions, and the shell and side question modes. The model and permission mode aren't shown while you type anymore, except Bypass, which still shows in red.
+
+• Your messages are gray now instead of the accent color, so the color on screen is about what the agent is doing.
+
+Things to look for: anything you used to do that you can't find now, a menu that won't close or opens the wrong thing, a row that opens the wrong session, text that's cut off or hard to read in your theme, and anything that looks off on an iPad or in light mode.
+
+Also new in 1.2.6: you can see when Claude loads a skill, and you can get to a project's idle tabs. Both work with any Mac.
 
 • Skills get their own line. When Claude loads one of your skills, the chat says "Loaded skill" with the skill's name. It used to be folded in with the other steps, so you couldn't really tell a skill you installed was being used.
 
@@ -15,17 +33,3 @@ Also new in 1.2.6: the Overview now counts agents you've closed. Before this, cl
 • How it's counted. Tap the new info button at the top of the Overview to see what goes into the numbers. You'll see this with any Mac that has the Overview, but what it says about closed agents is only true once your Mac is updated.
 
 Things to look for in the Overview: totals that drop when you close an agent, a closed agent that's missing or counted twice, a closed agents row that won't open, and text that's hard to read.
-
-Also new in 1.2.6: more of Linear on the phone, and Markdown files that actually look like Markdown. The Linear parts need the newest Workbench on your Mac (newer than 0.11) with Linear connected there. With an older Mac they just won't show up. The Markdown preview works with any Mac.
-
-• Pick up more than your own tickets. Pick Up Tickets now has a menu at the top for whose tickets to show: Assigned to You, Unassigned in Your Teams, or one of your teams. Lists that aren't only yours say who has each ticket, a long list gets a search field, and it remembers what you picked last time.
-
-• Start one agent from a ticket. The New Agent page has a Ticket row. Pick one of your tickets and the agent starts from it, on the branch Linear suggests. Nothing is ever changed in Linear.
-
-• See which ticket an agent is on. An agent started from a ticket shows it (like ENG-412) on its row in the project list and at the top of its session. The session's menu also has "Open ENG-412 in Linear".
-
-• Markdown previews. Open a Markdown file in Files and it's drawn the way the chat draws replies, with a Preview and Source switch at the top if you want the raw text.
-
-Things to look for: a ticket list that stays on "Asking Linear", a teammate's or unassigned ticket that won't start, a Ticket row that never loads, an agent started from a ticket with no ticket on its row, and Markdown that draws wrong or feels slow on a long file.
-
-And the start of it all in 1.2.6: with Linear connected on your Mac (Settings > Accounts > Linear), a ticket button appears beside "Tell your agents what to do". Tick the tickets to work on, check each one's project and branch, and an agent starts for each on your Mac. A Brain Dump request that names a ticket, like "do ENG-412", starts from that ticket too.
