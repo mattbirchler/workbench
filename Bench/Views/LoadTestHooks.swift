@@ -24,6 +24,15 @@ import QuartzCore
 /// - `send-request`: text the open chat sends as if typed. `big:<lines>`
 ///   sends a paste that many lines long. Frame times for the next two
 ///   seconds go to `scroll-results.txt` under the label `send`.
+/// - `reorder-request`: a number of steps. With custom groups, the last
+///   row of the biggest group moves up a row per step, the way a drag
+///   moves it, and starts over from the bottom when it reaches the top.
+///   Frame times go to `scroll-results.txt` under the label `reorder`,
+///   with how long the store took over each step.
+/// - `switch-request`: a number of steps. Each one selects the next
+///   project with a tab open, as a click on its row does. Frame times go
+///   to `scroll-results.txt` under the label `switch`, and the chat timing
+///   log gets a "project selected" line before each, to measure from.
 @MainActor
 final class LoadTestHooks: NSObject {
     private static let shared = LoadTestHooks()
@@ -41,6 +50,13 @@ final class LoadTestHooks: NSObject {
     private var trips = 0
     /// Points a second: a brisk flick.
     private let speed: CGFloat = 1400
+    /// For `reorder` and `switch`: what a step does, how many are left,
+    /// when the next is due, and how long each took in the store.
+    private var step: (() -> Void)?
+    private var stepsLeft = 0
+    private var nextStep: CFTimeInterval = 0
+    private var stepEvery: CFTimeInterval = 0
+    private var stepCosts: [Double] = []
 
     static func start(store: AppStore) async {
         guard ProcessInfo.processInfo.environment["BENCH_LOAD_TEST"] != nil else { return }
@@ -83,6 +99,56 @@ final class LoadTestHooks: NSObject {
         if link == nil, let label = take("scroll-request") { startScroll(label) }
         if let text = take("send-request") { startSend(text) }
         if take("layout-request") != nil { dumpLayout() }
+        if link == nil, let steps = take("reorder-request").flatMap(Int.init) { startReorder(steps: steps) }
+        if link == nil, let steps = take("switch-request").flatMap(Int.init) { startSwitch(steps: steps) }
+    }
+
+    // MARK: Steps on a timer
+
+    private func startReorder(steps: Int) {
+        guard let store, store.grouping == .custom,
+              let group = store.groups.max(by: { $0.entries.count < $1.entries.count }), group.entries.count > 1,
+              let entry = group.entries.last else {
+            return write("reorder\tneeds custom groups, one with two rows or more")
+        }
+        startSteps("reorder", count: steps, every: 0.15) {
+            guard let entries = store.groups.first(where: { $0.id == group.id })?.entries,
+                  let at = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+            if at > 0 {
+                store.moveGrouped(entry.id, over: entries[at - 1].id)
+            } else {
+                store.move(entry, toGroup: group.id)
+            }
+        }
+    }
+
+    private func startSwitch(steps: Int) {
+        guard let store else { return }
+        let ids = store.projects.filter { !$0.tabs.isEmpty }.map(\.id)
+        guard ids.count > 1 else { return write("switch\tneeds two projects with tabs open") }
+        var index = ids.firstIndex { $0 == store.selectedProjectID } ?? 0
+        startSteps("switch", count: steps, every: 0.8) {
+            index = (index + 1) % ids.count
+            ChatTiming.note("project selected")
+            store.selectedProjectID = ids[index]
+        }
+    }
+
+    /// Times frames while a step runs every so often, and for a second after the last.
+    private func startSteps(_ label: String, count: Int, every: CFTimeInterval, step: @escaping () -> Void) {
+        self.label = label
+        self.step = step
+        stepsLeft = count
+        stepEvery = every
+        stepCosts = []
+        scroll = nil
+        scrolls = false
+        gaps = []
+        last = 0
+        started = CACurrentMediaTime()
+        nextStep = started + 0.3
+        link = window?.contentView?.displayLink(target: self, selector: #selector(tick(_:)))
+        link?.add(to: .main, forMode: .common)
     }
 
     /// Writes the chat scroll view's frame and each view above it, for
@@ -195,6 +261,21 @@ final class LoadTestHooks: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        if let step {
+            frame = link.duration > 0 ? link.duration : frame
+            if last > 0 { gaps.append((link.timestamp - last) * 1000) }
+            last = link.timestamp
+            let now = CACurrentMediaTime()
+            if stepsLeft > 0, now >= nextStep {
+                stepsLeft -= 1
+                nextStep = now + stepEvery
+                step()
+                stepCosts.append((CACurrentMediaTime() - now) * 1000)
+            } else if stepsLeft == 0, now >= nextStep + 1 {
+                finish()
+            }
+            return
+        }
         if label == "send" {
             frame = link.duration > 0 ? link.duration : frame
             if last > 0 { gaps.append((link.timestamp - last) * 1000) }
@@ -226,6 +307,12 @@ final class LoadTestHooks: NSObject {
         link?.invalidate()
         link = nil
         defer { scroll = nil }
+        if step != nil {
+            step = nil
+            let costs = stepCosts.sorted()
+            write(String(format: "%@ steps\tcount=%d\tavg=%.2f\tp50=%.2f\tmax=%.2f", label, costs.count,
+                         costs.reduce(0, +) / Double(max(1, costs.count)), costs.isEmpty ? 0 : costs[costs.count / 2], costs.last ?? 0))
+        }
         let sorted = gaps.sorted()
         guard let worst = sorted.last else { return write("\(label)\tno frames") }
         let frameMS = frame * 1000
