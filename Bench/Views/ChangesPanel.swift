@@ -524,33 +524,39 @@ struct ChangesList<FileMenu: View>: View {
     private func fileSection(_ title: String, key: String, files: [FileChange]) -> some View {
         if !files.isEmpty {
             Section {
-                if !collapsed.contains(key) {
-                    ForEach(groupByDirectory(files), id: \.directory) { group in
-                        if !group.directory.isEmpty {
-                            HStack {
-                                Text(group.directory)
-                                    .lineLimit(1)
-                                    .truncationMode(.head)
-                                Spacer()
-                                Text("\(group.files.count)")
+                Fold(isOpen: !collapsed.contains(key)) {
+                    // A stack of its own, so the section folds as one piece. Lazy,
+                    // since a big branch can change hundreds of files.
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(groupByDirectory(files), id: \.directory) { group in
+                            if !group.directory.isEmpty {
+                                HStack {
+                                    Text(group.directory)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                    Spacer()
+                                    Text("\(group.files.count)")
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 6)
+                                .padding(.bottom, 2)
+                                .help(group.directory)
                             }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 6)
-                            .padding(.bottom, 2)
-                            .help(group.directory)
-                        }
-                        ForEach(group.files) { file in
-                            FileRow(file: file, isSelected: selectedDiffID == file.id,
-                                    openFile: file.kind == .deleted ? nil : openFile.map { open in { open(file) } },
-                                    reveal: file.kind == .deleted ? nil : revealFile.map { reveal in { reveal(file) } }) {
-                                openDiff(file)
+                            ForEach(group.files) { file in
+                                FileRow(file: file, isSelected: selectedDiffID == file.id,
+                                        openFile: file.kind == .deleted ? nil : openFile.map { open in { open(file) } },
+                                        reveal: file.kind == .deleted ? nil : revealFile.map { reveal in { reveal(file) } }) {
+                                    openDiff(file)
+                                }
+                                .simultaneousGesture(TapGesture(count: 2).onEnded { keepDiff?(file) })
+                                .contextMenu { fileMenu(file) }
                             }
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { keepDiff?(file) })
-                            .contextMenu { fileMenu(file) }
                         }
                     }
+                    // A file arriving or leaving as the agent works takes the rest along.
+                    .animation(Theme.Motion.state, value: files.map(\.id))
                 }
             } header: {
                 DisclosureHeader(title: title, count: files.count, insets: Self.headerInsets,
@@ -599,9 +605,11 @@ struct ChangesList<FileMenu: View>: View {
     private var otherProjectsSection: some View {
         if !otherProjects.isEmpty {
             Section {
-                if !collapsed.contains("elsewhere") {
-                    ForEach(otherProjects) { other in
-                        OtherProjectRow(other: other)
+                Fold(isOpen: !collapsed.contains("elsewhere")) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(otherProjects) { other in
+                            OtherProjectRow(other: other)
+                        }
                     }
                 }
             } header: {
@@ -621,7 +629,7 @@ struct ChangesList<FileMenu: View>: View {
     private var commitsSection: some View {
         if !snapshot.commits.isEmpty {
             Section {
-                if !collapsed.contains("commits") {
+                Fold(isOpen: !collapsed.contains("commits")) {
                     // Re-render every 30s so "4m ago" stays current.
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         LazyVStack(alignment: .leading, spacing: 0) {
