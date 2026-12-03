@@ -404,8 +404,12 @@ private struct EmptyStateView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        EmptyStateScaffold(title: "No Project Selected",
-                           message: "Pick one in the sidebar. To bring in a new one, add its folder or drag it into the sidebar.",
+        // With no projects yet there's nothing in the sidebar to pick.
+        let isNew = store.projects.isEmpty
+        EmptyStateScaffold(title: isNew ? "Add Your First Project" : "No Project Selected",
+                           message: isNew
+                               ? "A project is a folder you work in. Add one here, or drag a folder into the sidebar."
+                               : "Pick one in the sidebar. To bring in a new one, add its folder or drag it into the sidebar.",
                            actionTitle: "Add Project…", action: { ProjectPicker.present(store: store) }) {
             ProjectsEmptyIllustration(appeared: $0)
         }
