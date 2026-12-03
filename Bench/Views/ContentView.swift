@@ -349,6 +349,7 @@ struct ContentView: View {
                 // theme instead of the plain window color.
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if store.showsTickets {
                 VStack(spacing: 0) {
                     PlainMainBand()
@@ -356,6 +357,7 @@ struct ContentView: View {
                 }
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if store.showsUsage {
                 VStack(spacing: 0) {
                     PlainMainBand()
@@ -363,6 +365,7 @@ struct ContentView: View {
                 }
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if let section = store.settingsSection {
                 VStack(spacing: 0) {
                     PlainMainBand()
@@ -372,6 +375,7 @@ struct ContentView: View {
                 // theme instead of the plain window color.
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if let remote = store.selectedRemote, macs.client(for: remote.host) != nil {
                 RemoteProjectView(host: remote.host, projectID: remote.projectID)
                     .id(remote)
@@ -397,6 +401,19 @@ struct ContentView: View {
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
+        // A page (Overview, Tickets, Usage, Settings) fades in and out.
+        // Projects cut, as before: a terminal is no thing to cross-fade.
+        .animation(.easeOut(duration: 0.15), value: page)
+    }
+
+    /// Which full page the main area shows, if any. Settings is one page
+    /// whichever section is open, so moving between sections doesn't fade.
+    private var page: Int {
+        if store.showsOverview { return 1 }
+        if store.showsTickets { return 2 }
+        if store.showsUsage { return 3 }
+        if store.settingsSection != nil { return 4 }
+        return 0
     }
 }
 
