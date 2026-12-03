@@ -1,4 +1,5 @@
 import BenchKit
+import PhotosUI
 import SwiftUI
 
 /// A project, tapped from the list: its Claude session as a conversation.
@@ -1581,7 +1582,8 @@ private struct PermissionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(PhoneTheme.waiting)
+                Circle().fill(PhoneTheme.waiting).frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
                 Text(session.permissionTitle)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
                     .foregroundStyle(PhoneTheme.ink)
@@ -1608,9 +1610,9 @@ private struct PermissionCard: View {
                     .accessibilityHint("Puts the cursor in the message box")
             }
         }
-        .padding(14)
-        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(PhoneTheme.waiting.opacity(0.6), lineWidth: 1.5))
+        .padding(16)
+        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(PhoneTheme.hairline))
         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
     }
 }
@@ -1641,6 +1643,11 @@ private struct ComposeBar: View {
     /// The effort level shown in the list, and whether you changed it.
     @State private var pickerEffort: EffortLevel?
     @State private var effortChanged = false
+    /// The + button's sheet, and the pickers it leads to.
+    @State private var showsSheet = ProcessInfo.processInfo.environment["BENCH_SHOW_COMPOSER_SHEET"] != nil
+    @State private var showsPhotos = false
+    @State private var showsFiles = false
+    @State private var picked: [PhotosPickerItem] = []
     /// Counts sends and stops, for the tap that goes with each.
     @State private var sends = 0
     @State private var stops = 0
@@ -1748,10 +1755,9 @@ private struct ComposeBar: View {
                 }
                 .glassList()
             }
-            GlassEffectContainer(spacing: 8) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    AttachmentControls(attachments: $attachments)
-                        .disabled(!session.canReply)
+            // One capsule: the + on the left, what you type, and Send.
+            HStack(alignment: .bottom, spacing: 6) {
+                    plusButton
                     VStack(alignment: .leading, spacing: 9) {
                     HStack(alignment: .top, spacing: 8) {
                         if isShellCommand {
@@ -1824,20 +1830,72 @@ private struct ComposeBar: View {
                                 return .handled
                             }
                     }
-                    if showsPills { pills }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    // Inside the glass: drawn after it, a border doesn't show.
-                    .overlay {
-                        if isShellCommand {
-                            RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(shellTint.opacity(0.55))
-                        } else if isSideQuestion {
-                            RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(PhoneTheme.accent.opacity(0.55))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    // Bypass is the one mode worth seeing while you type.
+                    if mode == .bypass, !isShellCommand, !isSideQuestion {
+                        Button { showsSheet = true } label: {
+                            Label("Bypass", systemImage: PermissionMode.bypass.symbol)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PhoneTheme.error)
+                                .padding(.horizontal, 9)
+                                .frame(height: 28)
+                                .background(PhoneTheme.error.opacity(0.14), in: Capsule())
+                                .frame(height: 40)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Permission mode, Bypass")
+                        .accessibilityHint("Shows the model, effort and permission mode")
                     }
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous))
                     sendButton
+            }
+            .padding(8)
+            // Inside the glass: drawn after it, a border doesn't show.
+            .overlay {
+                if isShellCommand {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(shellTint.opacity(0.55))
+                } else if isSideQuestion {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(PhoneTheme.accent.opacity(0.55))
+                }
+            }
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .sheet(isPresented: $showsSheet) {
+                ComposerSheet(session: session, switchingModel: switchingModel, mode: mode, setMode: setMode) { action in
+                    switch action {
+                    case .photos: showsPhotos = true
+                    case .files: showsFiles = true
+                    case .models: openModels()
+                    case .effort(let level): modelRequest = ModelRequest(effort: level)
+                    case .commands:
+                        draft = "/"
+                        focused.wrappedValue = true
+                    case .shell:
+                        draft = ShellDraft.draft(forCommand: ComposerDraft.fieldText(for: draft))
+                        focused.wrappedValue = true
+                    case .sideQuestion:
+                        draft = ComposerDraft.draft(forQuestion: ComposerDraft.fieldText(for: draft))
+                        focused.wrappedValue = true
+                    }
+                }
+            }
+            .photosPicker(isPresented: $showsPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
+            .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+                let urls = (try? result.get()) ?? []
+                Task {
+                    for url in urls {
+                        if let attachment = await PendingAttachment.load(fileAt: url) { attachments.append(attachment) }
+                    }
+                }
+            }
+            .onChange(of: picked) { _, items in
+                guard !items.isEmpty else { return }
+                picked = []
+                Task {
+                    for item in items {
+                        if let attachment = await PendingAttachment.load(item) { attachments.append(attachment) }
+                    }
                 }
             }
         }
@@ -1959,23 +2017,43 @@ private struct ComposeBar: View {
     private var sendButton: some View {
         let symbol = showsStop ? "stop.fill" : isShellCommand ? "return" : "arrow.up"
         let ink: Color = showsStop ? PhoneTheme.ink : canSend ? (isShellCommand ? PhoneTheme.canvas : PhoneTheme.onAccent) : PhoneTheme.inkMuted
-        let glass: Glass = showsStop ? .regular.interactive()
-            : canSend ? .regular.tint(isShellCommand ? shellTint : PhoneTheme.accent).interactive() : .regular
+        let fill: Color = showsStop ? PhoneTheme.ink.opacity(0.14)
+            : canSend ? (isShellCommand ? shellTint : PhoneTheme.accent) : PhoneTheme.ink.opacity(0.07)
         return Button {
             if showsStop { stops += 1; stop?() } else { submit() }
         } label: {
             Image(systemName: symbol)
-                .font(showsStop ? .footnote.weight(.bold) : .body.weight(.bold))
+                .font(showsStop ? .caption.weight(.bold) : .subheadline.weight(.bold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .frame(width: 42, height: 42)
-                .glassEffect(glass, in: .circle)
+                .frame(width: 40, height: 40)
+                .background(fill, in: Circle())
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(showsStop ? "Stop \(session.agentTitle)" : isShellCommand ? "Run" : isSideQuestion ? "Ask" : "Send")
         .accessibilityHint(showsStop ? "Interrupts \(session.agentTitle), like pressing Escape in its terminal" : "")
         .disabled(!canSend && !showsStop)
         .animation(.easeOut(duration: 0.15), value: canSend)
         .animation(.snappy(duration: 0.22), value: showsStop)
+    }
+
+    /// Opens the sheet with attachments, the model and the rest.
+    private var plusButton: some View {
+        Button {
+            focused.wrappedValue = false
+            showsSheet = true
+        } label: {
+            Image(systemName: "plus")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(PhoneTheme.ink)
+                .frame(width: 40, height: 40)
+                .background(PhoneTheme.ink.opacity(0.07), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
+        .accessibilityHint("Attach a picture, or change the model, effort and permission mode")
     }
 
     /// Sends, unless the message is just `/model`: that opens the list of

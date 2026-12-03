@@ -89,7 +89,7 @@ struct PermissionButtons: View {
                     .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.ink.opacity(0.1), ink: PhoneTheme.ink, compact: compact))
                     .frame(maxWidth: compact ? 96 : 120)
                 Button { choose(true) } label: { Text("Allow") }
-                    .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.palette.done, ink: .white, compact: compact))
+                    .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.accent, ink: PhoneTheme.onAccent, compact: compact))
             }
             .opacity(chosen == nil ? 1 : 0)
             .disabled(chosen != nil)
@@ -134,7 +134,7 @@ struct AnswerButtonStyle: ButtonStyle {
             .font((compact ? Font.subheadline : .body).weight(.semibold))
             .foregroundStyle(ink)
             .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: compact ? 38 : 46)
+            .frame(maxWidth: .infinity, minHeight: compact ? 38 : 50)
             .background(fill, in: Capsule())
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
