@@ -114,7 +114,14 @@ struct SidebarView: View {
     /// you're working on), Recent in compact rows (the last day), and
     /// everything else, dimmed, under Inactive, which folds away.
     private var localList: some View {
-        let groups = listedGroups
+        // Each of these sorts every project, so each is worked out once
+        // here, and the ones custom groups don't show aren't worked out
+        // at all. A row dragged past another runs this at every step.
+        let custom = store.grouping == .custom
+        let groups = custom ? [] : listedGroups
+        let inactive = store.inactiveProjects
+        let listedIDs = custom ? store.listedEntries.map(\.id) : groups.flatMap(\.entries).map(\.id)
+        let activeIDs = groups.first { $0.title == "Active" }?.entries.map(\.id) ?? []
         let shortcuts = shortcuts
         let current = groups.filter { $0.title != "Recent" }
         let recent = groups.first { $0.title == "Recent" }
@@ -122,19 +129,24 @@ struct SidebarView: View {
             OverviewRow()
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
+            // An overlay, so nothing above asks the scroll view how wide it
+            // would like to be: the window does on every change, to work out
+            // its smallest size, and the answer means measuring every row.
+            // That was a third of the work each time a dragged row moved.
+            Color.clear.overlay {
             // Plain stacks, not lazy ones: a lazy stack works out which rows
             // are on screen at every step of a scroll, and that lays out the
             // whole window again, so scrolling dropped to about 30 fps. A
             // sidebar's worth of rows is cheap to build once.
             ScrollView {
                 VStack(spacing: 0) {
-                    if store.grouping == .custom {
+                    if custom {
                         customGroups(shortcuts: shortcuts)
                     } else {
                         currentTray(current, shortcuts: shortcuts)
                         recentSection(recent, isFirst: current.isEmpty, shortcuts: shortcuts)
                         if groups.isEmpty { emptyListed }
-                        inactiveSection
+                        inactiveSection(inactive)
                     }
                     if store.projects.isEmpty {
                         Text("Drop a project folder here")
@@ -150,13 +162,14 @@ struct SidebarView: View {
             // contents and its neighbours jumped while the tint eased.
             .animation(SidebarMotion.rowChange, value: store.projects.map { terminals.activity(for: $0) })
             .animation(.snappy(duration: 0.2), value: inactiveCollapsed)
-            .animation(.snappy(duration: 0.2), value: store.inactiveProjects.map(\.id))
-            .animation(.snappy(duration: 0.2), value: store.listedEntries.map(\.id))
+            .animation(.snappy(duration: 0.2), value: inactive.map(\.id))
+            .animation(.snappy(duration: 0.2), value: listedIDs)
             // Also when the only change is which section a project is in.
-            .animation(.snappy(duration: 0.2), value: store.activeProjects.map(\.id))
+            .animation(.snappy(duration: 0.2), value: activeIDs)
             .animation(.snappy(duration: 0.2), value: store.groups)
             .animation(.snappy(duration: 0.2), value: store.ungroupedCollapsed)
             .animation(.easeOut(duration: 0.15), value: store.selectedProjectID)
+            }
         }
     }
 
@@ -276,8 +289,7 @@ struct SidebarView: View {
 
     /// Everything else, dimmed and folded away.
     @ViewBuilder
-    private var inactiveSection: some View {
-        let inactive = store.inactiveProjects
+    private func inactiveSection(_ inactive: [Project]) -> some View {
         if !inactive.isEmpty {
             InactiveHeader(count: inactive.count, busiest: busiestActivity(of: inactive), collapsed: $inactiveCollapsed)
             Fold(isOpen: !inactiveCollapsed) {

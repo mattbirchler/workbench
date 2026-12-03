@@ -366,17 +366,16 @@ final class AppStore {
     /// (say, after you close the last tab), each newest arrival first.
     /// Ones already there keep their order.
     var activeProjects: [Project] {
-        topLevelProjects.filter { section(of: $0.id) == .active }
+        // Found once, not by going through every project at each
+        // comparison of the sort: the sidebar asks for this whenever it draws.
+        var open: Set<UUID> = []
+        for project in projects where !project.tabs.isEmpty { open.insert(project.parentID ?? project.id) }
+        return topLevelProjects.filter { section(of: $0.id) == .active }
             .sorted {
-                let (open0, open1) = (hasTabs($0.id), hasTabs($1.id))
+                let (open0, open1) = (open.contains($0.id), open.contains($1.id))
                 if open0 != open1 { return open0 }
                 return arrival($0.id) > arrival($1.id)
             }
-    }
-
-    /// Whether a project or any of its worktrees has a tab open.
-    func hasTabs(_ id: UUID) -> Bool {
-        projects.contains { ($0.id == id || $0.parentID == id) && !$0.tabs.isEmpty }
     }
 
     /// Projects used a while ago but not long enough to be Inactive (by
@@ -676,12 +675,38 @@ final class AppStore {
             if groupID(of: entryID) != nil { move(entry, toGroup: nil) }
             return
         }
-        removeFromGroups(entryID, saving: false)
-        guard let index = groups.firstIndex(where: { $0.id == target }) else { return }
-        let at = groups[index].entries.firstIndex { $0.id == targetID } ?? groups[index].entries.endIndex
-        groups[index].entries.insert(entry, at: at)
-        syncProjectOrder()
-        save()
+        guard let index = groups.firstIndex(where: { $0.id == target }),
+              let to = groups[index].entries.firstIndex(where: { $0.id == targetID }) else { return }
+        if let from = groups[index].entries.firstIndex(where: { $0.id == entryID }) {
+            // Within a group it takes the other row's place, whichever way
+            // it's going. Putting it ahead of that row only worked going up:
+            // going down, that's where it already was, so nothing moved
+            // until the row after, and the last place couldn't be reached.
+            groups[index].entries.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        } else {
+            removeFromGroups(entryID, saving: false)
+            let at = groups[index].entries.firstIndex { $0.id == targetID } ?? groups[index].entries.endIndex
+            groups[index].entries.insert(entry, at: at)
+        }
+        settleOrderSoon()
+    }
+
+    @ObservationIgnored private var settlingOrder: Task<Void, Never>?
+
+    /// Saves the new order, and passes it on to the project list, a moment
+    /// after a dragged row last moved. A drag moves the row at every row
+    /// it passes, and doing this at each one changed the project list each
+    /// time, which had every row in the sidebar and the rest of the window
+    /// worked out again while the row was still on its way.
+    private func settleOrderSoon() {
+        settlingOrder?.cancel()
+        settlingOrder = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            settlingOrder = nil
+            syncProjectOrder()
+            save()
+        }
     }
 
     private func removeFromGroups(_ entryID: String, saving: Bool = true) {

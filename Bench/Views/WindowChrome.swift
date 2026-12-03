@@ -23,6 +23,24 @@ enum WindowChrome {
     static let minWindowWidth: CGFloat = 360
 }
 
+extension View {
+    /// Fills the space it's given without being asked how big it would
+    /// like to be, for the right panel, whose width is set for it.
+    ///
+    /// The panel sits in a view of its own, and AppKit asks that view for
+    /// its smallest size after every change in the window. Measured that
+    /// small, the panel's switch and its rows of buttons each swapped to
+    /// the version that fits a narrow panel, then back for the real
+    /// layout, and built their controls again both times. That went on
+    /// behind everything that moved in the window: it was a third of the
+    /// work each time a dragged row passed another in the sidebar. An
+    /// overlay isn't measured, only placed, so the panel is laid out
+    /// once, at the size it has.
+    func placedNotMeasured() -> some View {
+        Color.clear.overlay { self }
+    }
+}
+
 /// One column's part of the top band: its controls in a row at the band's
 /// bottom, and the empty space acting like a title bar.
 struct WindowBand<Content: View>: View {

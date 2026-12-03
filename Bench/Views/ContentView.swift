@@ -383,6 +383,7 @@ struct ContentView: View {
                     .inspector(isPresented: $store.showsChanges) {
                         RemoteInspector(host: remote.host, projectID: remote.projectID)
                             .id(remote)
+                            .placedNotMeasured()
                             .inspectorColumnWidth(min: 260, ideal: 320, max: 600)
                     }
             } else if let project = store.selectedProject {
@@ -390,6 +391,7 @@ struct ContentView: View {
                     .terminalChromeBackground()
                     .inspector(isPresented: $store.showsChanges) {
                         LocalInspector(project: project)
+                            .placedNotMeasured()
                             .inspectorColumnWidth(min: 260, ideal: 320, max: 600)
                     }
             } else {
