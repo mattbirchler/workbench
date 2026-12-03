@@ -339,7 +339,7 @@ private struct DayTimelinePanel: View {
             } else if !closed.isEmpty {
                 closedRow(closed, range: range, length: length)
                 if showsClosed {
-                    ForEach(closed) { laneRow($0, range: range, length: length) }
+                    ForEach(closed) { laneRow($0, range: range, length: length).transition(.opacity) }
                 }
             }
             HStack(spacing: 0) {
@@ -378,7 +378,7 @@ private struct DayTimelinePanel: View {
 
     private func closedRow(_ closed: [DayRow], range: (start: Date, end: Date), length: TimeInterval) -> some View {
         HStack(spacing: 0) {
-            Button { showsClosed.toggle() } label: {
+            Button { withAnimation(Theme.Motion.state) { showsClosed.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right")
                         .font(.ui(size: 10, weight: .semibold))

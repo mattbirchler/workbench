@@ -33,6 +33,9 @@ struct UsageView: View {
             }
             .padding(28)
             .frame(maxWidth: 1080, alignment: .leading)
+            // Changing the range or the unit rolls the numbers and moves the bars.
+            .animation(Theme.Motion.state, value: days)
+            .animation(Theme.Motion.state, value: showsTokens)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(TerminalTheme.shared.canvas)
@@ -443,6 +446,7 @@ private struct StatTile: View {
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.ui(size: 19, weight: .semibold).monospacedDigit())
+                .contentTransition(.numericText())
             Text(detail)
                 .font(.ui(size: 11))
                 .foregroundStyle(.tertiary)

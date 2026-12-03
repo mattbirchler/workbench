@@ -115,11 +115,14 @@ struct SendTasksSheet: View {
                 VStack(spacing: 10) {
                     ForEach(model.tasks) { task in
                         TaskCard(task: binding(for: task.id), model: model)
+                            .transition(.opacity)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             }
             .frame(height: min(max(listHeight, 1), 540))
+            // A task added or removed makes room, and the sheet follows.
+            .animation(Theme.Motion.state, value: model.tasks.map(\.id))
             .disabled(model.step == .starting)
         }
 
@@ -144,12 +147,19 @@ struct SendTasksSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.step == .starting)
             Button(action: start) {
+                // As on the New Agent sheet: the label rolls over to the work.
                 if model.step == .starting {
-                    ProgressView().controlSize(.small)
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(model.tasks.count == 1 ? "Starting agent…" : "Starting agents…")
+                    }
+                    .transition(.opacity)
                 } else {
                     Text(model.tasks.count == 1 ? "Start 1 Agent" : "Start \(model.tasks.count) Agents")
+                        .transition(.opacity)
                 }
             }
+            .animation(Theme.Motion.state, value: model.step == .starting)
             .buttonStyle(.prominent)
             // ⌘↩, not Return: Return in a field mustn't start agents.
             .keyboardShortcut(.return, modifiers: .command)
@@ -171,7 +181,11 @@ struct SendTasksSheet: View {
 
     private func start() {
         Task {
-            if await model.start(store: store, terminals: terminals) { dismiss() }
+            let count = model.tasks.count
+            if await model.start(store: store, terminals: terminals) {
+                dismiss()
+                Toasts.shared.show(count == 1 ? "Started 1 agent" : "Started \(count) agents", symbol: "sparkles")
+            }
         }
     }
 }
