@@ -2327,7 +2327,12 @@ private struct ModelPicker: View {
                 .frame(maxHeight: Self.maxListHeight)
                 .onAppear { scroll(proxy, anchor: .center) }
                 .onChange(of: highlighted) { _, row in
-                    if row != hovered { scroll(proxy, anchor: nil) }
+                    // A keyboard move ends pointer tracking: clear the
+                    // remembered row so arrowing back to it scrolls again.
+                    if row != hovered {
+                        hovered = nil
+                        scroll(proxy, anchor: nil)
+                    }
                 }
             }
             effortRow
