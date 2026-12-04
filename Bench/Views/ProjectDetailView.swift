@@ -76,6 +76,9 @@ private struct TabContent: View {
     let tab: TabRecord
     var isFocused = true
     var cornerRadius: CGFloat = TerminalCard.radius
+    /// Whether a chat here is one of the kept ones (see KeptChats). Not in
+    /// a split, where each side is clipped, ringed and dimmed by its pane.
+    var keepsChat = true
 
     var body: some View {
         if tab.kind == .preview {
@@ -115,18 +118,39 @@ private struct TabContent: View {
                 .transaction(value: chat) { $0.animation = chat ? .linear(duration: 0.01).delay(Self.chatFade) : nil }
                 .allowsHitTesting(!chat)
                 .accessibilityHidden(chat)
-            if chat {
+            if chat, keepsChat {
+                // The chat's view is kept between visits (see KeptChats),
+                // so coming back to it builds nothing. It sits over
+                // everything here, so the banner goes in with it.
+                KeptChatHost(tabID: tab.id) {
+                    LocalChatView(tab: tab, projectID: project.id)
+                        .id(tab.id)
+                        .environment(\.tabHasKeys, isFocused)
+                        .overlay(alignment: .top) {
+                            StoppedByRestartBanner(tabID: tab.id, session: session)
+                                .padding(.top, 12)
+                        }
+                }
+                .id(tab.id)
+                // Lets ⌘+, ⌘− and ⌘0 size the chat while it's on screen:
+                // the menu doesn't hear this from the kept view itself.
+                .focusedSceneValue(\.showsChat, true)
+                .transition(.opacity)
+            } else if chat {
                 LocalChatView(tab: tab, projectID: project.id)
                     .id(tab.id)
                     .environment(\.tabHasKeys, isFocused)
                     .transition(.opacity)
+                    // One chat per tab: not this and a kept one, each
+                    // with its own idea of the draft.
+                    .onAppear { KeptChats.shared.drop(tab.id) }
             }
         }
         // The chat fades in over the terminal, quicker than the toggle's
         // pill slides. From the keyboard (⌥⌘T) it's instant.
         .animation(.easeOut(duration: Self.chatFade), value: chat)
         .overlay(alignment: .top) {
-            if tab.kind == .agent {
+            if tab.kind == .agent, !(chat && keepsChat) {
                 StoppedByRestartBanner(tabID: tab.id, session: session)
                     .padding(.top, 12)
             }
@@ -195,7 +219,7 @@ private struct SplitPanes: View {
 
     private func pane(_ tab: TabRecord) -> some View {
         let focused = tab.id == focusedID
-        return TabContent(project: project, tab: tab, isFocused: focused)
+        return TabContent(project: project, tab: tab, isFocused: focused, keepsChat: false)
             .clipShape(TerminalCard.shape)
             .overlay {
                 // A ring around the side you're typing in, and the other
@@ -420,6 +444,8 @@ private struct LocalChatView: View {
     @State private var source: LocalChatSource?
     /// The conversation, when the source had its messages from the start.
     @State private var conversation: Conversation?
+    /// Whether this chat is on screen or kept aside (see KeptChats).
+    @Environment(KeptChatState.self) private var kept: KeptChatState?
 
     var body: some View {
         // Something always on screen, or onAppear never fires to make the source.
@@ -429,9 +455,15 @@ private struct LocalChatView: View {
                 ChatSessionView(source: source, conversation: conversation)
                     .environment(\.stepFileProject, otherProject)
                     .environment(\.turnReview, turnReview)
+                    // Kept aside, it takes no keys.
+                    .transformEnvironment(\.tabHasKeys) { $0 = $0 && kept?.isShown != false }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // And reads nothing: it catches up when it's back on screen.
+        .onChange(of: kept?.isShown) { _, shown in
+            if shown == false { source?.close() } else { source?.open() }
+        }
         .onAppear {
             guard source == nil else { return }
             ChatTiming.note("chat view appeared", tab: tab.id)

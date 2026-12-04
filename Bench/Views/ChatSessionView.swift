@@ -149,6 +149,7 @@ struct RemoteChatSource: ChatSource {
 /// theme's colors, so it sits in Bench like the terminal does.
 struct ChatSessionView: View {
     let source: any ChatSource
+    @Environment(\.tabHasKeys) private var tabHasKeys
     @State private var draft: String
     @State private var attachments: [RemoteAttachment]
     @State private var problem: String?
@@ -208,7 +209,7 @@ struct ChatSessionView: View {
             }
             #if DEBUG
             .onReceive(NotificationCenter.default.publisher(for: .loadTestSend)) { note in
-                guard let text = note.object as? String else { return }
+                guard tabHasKeys, let text = note.object as? String else { return }
                 draft = text
                 send()
             }

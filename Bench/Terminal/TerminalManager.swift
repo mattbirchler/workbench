@@ -1215,6 +1215,7 @@ final class TerminalManager {
         }
         AgentSessions.prune(keeping: tabIDs)
         LocalChatSource.forget(except: tabIDs)
+        KeptChats.shared.forget(except: tabIDs)
         SideQuestions.shared.forget(except: tabIDs)
     }
 
