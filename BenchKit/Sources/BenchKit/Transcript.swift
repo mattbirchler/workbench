@@ -461,7 +461,7 @@ public enum TranscriptParser {
             switch entry["operation"] as? String {
             case "enqueue":
                 // Claude Code queues its own notes too (task reports); those start with a tag.
-                guard let content, !content.hasPrefix("<"),
+                guard let content, !isClaudeCodeNote(content),
                       var message = userMessage(id: queueID, content: content, at: at) else { return [] }
                 message.queue = .added
                 return [message]
@@ -563,7 +563,7 @@ public enum TranscriptParser {
         if let printed = ShellRun.output(inTranscript: text) {
             return TranscriptMessage(id: id, role: .user, text: "", at: at, shell: ShellRun(command: "", stdout: printed.stdout, stderr: printed.stderr))
         }
-        if text.hasPrefix("<") || text.hasPrefix("Caveat:") || text.hasPrefix("[Request interrupted") { return nil }
+        if isClaudeCodeNote(text) || text.hasPrefix("Caveat:") || text.hasPrefix("[Request interrupted") { return nil }
         if isFromTeammate(text) { return nil }
         if !pictures.isEmpty {
             // The pictures show themselves; drop Claude Code's "[Image #1]" tags.
@@ -574,6 +574,18 @@ public enum TranscriptParser {
         }
         guard !text.isEmpty || !pictures.isEmpty else { return nil }
         return TranscriptMessage(id: id, role: .user, text: text, at: at, images: pictures)
+    }
+
+    /// True for a note Claude Code (or a tool around it) saved as a user
+    /// message: `<command-name>`, `<local-command-stdout>`,
+    /// `<system-reminder>`, `<task-notification>`, `<bash-input>` and the
+    /// like. Those open with a lowercase tag whose name has a `-` or `_` in
+    /// it and close it again later. A message of yours that only starts with
+    /// `<` (`<Button> doesn't respond to taps`) is still yours.
+    public static func isClaudeCodeNote(_ text: String) -> Bool {
+        let trimmed = text.drop(while: \.isWhitespace)
+        guard let match = trimmed.prefixMatch(of: #/<([a-z][a-z0-9]*(?:[-_][a-z0-9]+)+)[\s>]/#) else { return false }
+        return trimmed.contains("</\(match.1)>")
     }
 
     /// True for a message an agent-team teammate sent the lead. Claude Code

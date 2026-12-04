@@ -179,7 +179,7 @@ nonisolated enum SessionHistory {
             return nil
         }
         let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        guard !line.isEmpty, !line.hasPrefix("<"), !line.hasPrefix("Caveat:"), !line.hasPrefix("[Request interrupted"),
+        guard !line.isEmpty, !TranscriptParser.isClaudeCodeNote(line), !line.hasPrefix("Caveat:"), !line.hasPrefix("[Request interrupted"),
               !TranscriptParser.isFromTeammate(line) else { return nil }
         return line.count > 300 ? String(line.prefix(299)) + "…" : line
     }

@@ -174,14 +174,14 @@ final class Recaps {
         if let text = content as? String {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             // Claude Code's command echoes and caveats aren't prompts.
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("<"), !TranscriptParser.isFromTeammate(trimmed) else { return nil }
+            guard !trimmed.isEmpty, !TranscriptParser.isClaudeCodeNote(trimmed), !TranscriptParser.isFromTeammate(trimmed) else { return nil }
             return trimmed
         }
         guard let blocks = content as? [[String: Any]],
               !blocks.contains(where: { $0["type"] as? String == "tool_result" }) else { return nil }
         let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty || text.hasPrefix("<") || TranscriptParser.isFromTeammate(text) ? nil : text
+        return text.isEmpty || TranscriptParser.isClaudeCodeNote(text) || TranscriptParser.isFromTeammate(text) ? nil : text
     }
 
     nonisolated private static func clip(_ text: String, _ limit: Int) -> String {
