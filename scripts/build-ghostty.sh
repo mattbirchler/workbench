@@ -63,8 +63,13 @@ print(f"  {len(todo)} unpacked, {len(pairs) - len(todo)} already present")
 PY
 
 echo "Building libghostty (this takes a few minutes)"
+# -Dsentry=false: Ghostty's own crash reporter would take over the crash
+# signals from PostHog's once a terminal starts, and only save reports to
+# ~/.local/state/ghostty/crash, so crashes never reached Workbench's
+# crash reports.
 "$VENDOR/zig/zig" build \
   -Doptimize=ReleaseFast \
+  -Dsentry=false \
   -Demit-xcframework=true \
   -Dxcframework-target=native \
   -Demit-macos-app=false
