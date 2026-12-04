@@ -403,6 +403,9 @@ struct ContentView: View {
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
+        // The chats you were last in, kept whole (see KeptChats). They
+        // sit over the project, so they fade with it when a page opens.
+        .overlay { ChatDeck().opacity(page == 0 ? 1 : 0) }
         // A page (Overview, Tickets, Usage, Settings) fades in and out.
         // Projects cut, as before: a terminal is no thing to cross-fade.
         .animation(.easeOut(duration: 0.15), value: page)
