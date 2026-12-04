@@ -6,6 +6,24 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11.3</title>
+      <pubDate>Fri, 04 Dec 2026 02:03:29 GMT</pubDate>
+      <sparkle:version>75</sparkle:version>
+      <sparkle:shortVersionString>0.11.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11.3 is mostly about speed. The sidebar and the chat both felt a little sluggish, so I spent some time with a profiler and fixed what it found. There&#x27;s some polish in here too.</p>
+<p><strong>Dragging projects around is smooth now.</strong> If you sort your sidebar into custom groups, dragging a project used to lag behind your cursor, because every row you passed froze the window for a moment. Now it keeps up. Dragging down also moved the row one spot late and could never reach last place (oops). Fixed.</p>
+<p><strong>Going back to a chat is instant.</strong> Workbench keeps the last few chats you were in ready to go, so jumping back to a project shows its conversation right away instead of loading it all over again.</p>
+<p><strong>Tickets sort newest first, if you want.</strong> A new menu next to the refresh button puts your newest tickets at the top, and it remembers your choice. Click a ticket&#x27;s name to open it in Linear.</p>
+<p><strong>Things move instead of popping.</strong> The Changes panel folds open and shut, the right panel slides, and Overview, Tickets, Usage, and Settings fade in and out.</p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Copy items show a quick confirmation, and a merged pull request gets a toast.</li><li>Dragging a folder over the sidebar shows where it&#x27;ll land.</li><li>Another Mac&#x27;s projects show up in that Mac&#x27;s custom groups.</li><li><code>bench icon &lt;image&gt;</code> sets a project&#x27;s sidebar icon from the command line.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11.3-75/Workbench-0.11.3-75.zip" type="application/octet-stream" sparkle:edSignature="cy9eOrptVfTbCXsF3jHrMbEjmH0m3kHveNpftMBI2JrDHTTEAEP0ID8lJWVcZ3I3S38N8PGwl1RNx3vsTU02Cw==" length="38698693"/>
+    </item>
+    <item>
       <title>Workbench 0.11.2</title>
       <pubDate>Wed, 02 Dec 2026 00:28:06 GMT</pubDate>
       <sparkle:version>74</sparkle:version>
