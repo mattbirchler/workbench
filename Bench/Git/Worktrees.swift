@@ -249,4 +249,26 @@ nonisolated enum Worktrees {
     static func suggestBranch(from prompt: String) -> String {
         BranchNames.suggest(from: prompt)
     }
+
+    /// Branch names a new agent shouldn't get in a repo: its local
+    /// branches (checked out or not) and the ones on its remotes, without
+    /// the remote's name, so pushing won't land on someone else's work.
+    static func takenBranches(repo: URL) async -> Set<String> {
+        let git = GitClient(root: repo)
+        async let local = git.optionalString(["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+        async let remote = git.optionalString(["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"])
+        let (mine, theirs) = await (local, remote)
+        let names = [mine, theirs].compactMap { $0 }.flatMap { $0.split(separator: "\n").map(String.init) }
+        return Set(names.filter { !$0.isEmpty && $0 != "HEAD" })
+    }
+
+    /// A made-up branch name with -2, -3, … added until no branch has it
+    /// and no worktree folder is in its way. Names someone typed are left
+    /// alone: those may mean an existing branch on purpose.
+    static func unusedBranch(_ name: String, repo: URL) async -> String {
+        let taken = await takenBranches(repo: repo)
+        return BranchNames.unused(name) { candidate in
+            taken.contains(candidate) || FileManager.default.fileExists(atPath: folder(forRepo: repo, branch: candidate).path)
+        }
+    }
 }

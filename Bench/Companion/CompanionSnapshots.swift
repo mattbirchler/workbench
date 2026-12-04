@@ -362,7 +362,8 @@ struct CompanionSnapshots {
     func startAgent(parentID: UUID, prompt: String, branch: String, base: String?,
                     fromQueue: Bool = false) async throws -> (project: UUID, tab: UUID?)? {
         guard let parent = store.project(store.rootID(of: parentID)) else { return nil }
-        let branch = branch.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? Worktrees.suggestBranch(from: prompt)
+        let typed = branch.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        let branch = if let typed { typed } else { await Worktrees.unusedBranch(Worktrees.suggestBranch(from: prompt), repo: parent.url) }
         var start = base?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         if start == nil { start = await AgentLauncher.preferredBase(repo: parent.url) }
         let id = try await AgentLauncher.start(parent: parent, branch: branch, base: start, prompt: prompt,

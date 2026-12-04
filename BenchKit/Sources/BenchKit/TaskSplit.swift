@@ -108,13 +108,7 @@ public enum TaskSplit {
         return tasks.map { task in
             guard let project = task.projectID else { return task }
             var task = task
-            let base = task.branch.trimmingCharacters(in: .whitespacesAndNewlines)
-            var name = base
-            var n = 2
-            while used[project, default: []].contains(name) {
-                name = "\(base)-\(n)"
-                n += 1
-            }
+            let name = BranchNames.unused(task.branch, taken: used[project, default: []])
             used[project, default: []].insert(name)
             task.branch = name
             return task

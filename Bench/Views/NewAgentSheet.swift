@@ -16,6 +16,8 @@ struct NewAgentSheet: View {
     @State private var branchEdited = false
     @State private var base = ""
     @State private var branches: [String] = []
+    /// Branch names already in the repo, so a suggested name skips them.
+    @State private var taken: Set<String> = []
     @State private var isCreating = false
     @State private var error: String?
     /// Setup for the new worktree, saved on the project for next time.
@@ -135,7 +137,7 @@ struct NewAgentSheet: View {
         .terminalSheet()
         .onChange(of: prompt) { _, text in
             // An issue names the branch itself, whatever is typed after.
-            if !branchEdited, issue == nil, ticket == nil { branch = text.isEmpty ? "" : Worktrees.suggestBranch(from: text) }
+            if !branchEdited, issue == nil, ticket == nil { branch = suggestedBranch(from: text) }
         }
         .onAppear(perform: watchForPaste)
         .onDisappear(perform: stopWatchingForPaste)
@@ -158,6 +160,8 @@ struct NewAgentSheet: View {
             setupCommand = parent.setupCommand ?? ""
             let git = GitClient(root: parent.url)
             branches = await git.branches()
+            taken = await Worktrees.takenBranches(repo: parent.url)
+            if !branchEdited, ticket == nil, !branch.isEmpty { branch = BranchNames.unused(branch, taken: taken) }
             base = await AgentLauncher.preferredBase(repo: parent.url) ?? ""
             if !base.isEmpty, !branches.contains(base) { branches.insert(base, at: 0) }
         }
@@ -542,7 +546,7 @@ struct NewAgentSheet: View {
         let own = ownWords
         issue = picked
         prompt = own.isEmpty ? picked.prompt : picked.prompt + "\n\n" + own
-        if !branchEdited { branch = picked.branch }
+        if !branchEdited { branch = BranchNames.unused(picked.branch, taken: taken) }
         showsIssues = false
         promptFocused = true
     }
@@ -563,14 +567,20 @@ struct NewAgentSheet: View {
         let own = ownWords
         ticket = nil
         prompt = own
-        if !branchEdited { branch = own.isEmpty ? "" : Worktrees.suggestBranch(from: own) }
+        if !branchEdited { branch = suggestedBranch(from: own) }
     }
 
     private func clearIssue() {
         let own = ownWords
         issue = nil
         prompt = own
-        if !branchEdited { branch = own.isEmpty ? "" : Worktrees.suggestBranch(from: own) }
+        if !branchEdited { branch = suggestedBranch(from: own) }
+    }
+
+    /// A branch named from the prompt that isn't taken yet, with -2, -3, …
+    /// added if it would be.
+    private func suggestedBranch(from text: String) -> String {
+        text.isEmpty ? "" : BranchNames.unused(Worktrees.suggestBranch(from: text), taken: taken)
     }
 
     private var fileList: [String] {
@@ -596,12 +606,16 @@ struct NewAgentSheet: View {
         let fromIssue = issue != nil
         let ticket = ticket
         let pictures = attachments.map(\.data)
+        // A suggested name is checked again, in case a branch or folder
+        // turned up since. One you typed, or Linear's, is used as is.
+        let suggested = !branchEdited && ticket == nil
         // Command-Return still reaches the button while it works.
         guard !isCreating else { return }
         isCreating = true
         error = nil
         Task {
             do {
+                let branch = suggested ? await Worktrees.unusedBranch(branch, repo: parent.url) : branch
                 if let ticket {
                     // The ticket is read again in full, with its comments
                     // and pictures, and saved for the agent.

@@ -277,8 +277,14 @@ final class BenchCommandRunner {
             }
             agent = found
         }
-        let branch = call.arguments.values["branch"]?.nilIfEmpty ?? ticket?.issue.branchName ?? issue?.branch
-            ?? Worktrees.suggestBranch(from: prompt)
+        // A typed --branch and Linear's own name are used as given. A name
+        // made up here gets a -2, -3, … if it's taken.
+        let branch: String
+        if let named = call.arguments.values["branch"]?.nilIfEmpty ?? ticket?.issue.branchName {
+            branch = named
+        } else {
+            branch = await Worktrees.unusedBranch(issue?.branch ?? Worktrees.suggestBranch(from: prompt), repo: parent.url)
+        }
         var base = (call.arguments.values["base"] ?? call.arguments.values["from"])?.nilIfEmpty
         if base == nil { base = await AgentLauncher.preferredBase(repo: parent.url) }
         let id: UUID

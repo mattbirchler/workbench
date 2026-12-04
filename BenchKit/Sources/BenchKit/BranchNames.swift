@@ -14,4 +14,22 @@ public enum BranchNames {
         let slug = kept.joined(separator: "-")
         return (isFix ? "fix/" : "feat/") + (slug.isEmpty ? "agent" : slug)
     }
+
+    /// The name itself if it's free, else the first of name-2, name-3, …
+    /// that is. For names Workbench made up, so a new agent never lands
+    /// on someone else's branch or an old one's stale commits.
+    public static func unused(_ name: String, isTaken: (String) -> Bool) -> String {
+        let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidate = base
+        var n = 2
+        while isTaken(candidate) {
+            candidate = "\(base)-\(n)"
+            n += 1
+        }
+        return candidate
+    }
+
+    public static func unused(_ name: String, taken: Set<String>) -> String {
+        unused(name) { taken.contains($0) }
+    }
 }
