@@ -47,18 +47,27 @@ struct ProjectDetailView: View {
             if let error = terminals.startupError {
                 ContentUnavailableView("Terminal Unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
             } else if !store.showsStartPage(project), let tab = project.selectedTab {
-                if let split = project.split(of: tab.id),
-                   let first = project.tabs.first(where: { $0.id == split.first }),
-                   let second = project.tabs.first(where: { $0.id == split.second }) {
-                    SplitPanes(project: project, split: split, first: first, second: second, focusedID: tab.id)
-                } else {
-                    TabContent(project: project, tab: tab)
-                }
+                // One view for a lone tab and a split pair, so a tab's view
+                // carries over when it's split or unsplit. Building a new
+                // one would put a web page in a second WebView while the
+                // first still holds it, which WebKit stops the app for.
+                // Not an if/else of two TabPanes: SwiftUI counts each branch
+                // as a different view.
+                let pair = Self.pair(of: tab, in: project)
+                TabPanes(project: project, tabs: pair?.tabs ?? [tab], split: pair?.split, focusedID: tab.id)
             } else {
                 LocalProjectStart(project: project)
                     .id(project.id)
             }
         }
+    }
+
+    /// The split a tab is in, with its two tabs in order, when both are there.
+    private static func pair(of tab: TabRecord, in project: Project) -> (split: TabSplit, tabs: [TabRecord])? {
+        guard let split = project.split(of: tab.id),
+              let first = project.tabs.first(where: { $0.id == split.first }),
+              let second = project.tabs.first(where: { $0.id == split.second }) else { return nil }
+        return (split, [first, second])
     }
 }
 
@@ -172,15 +181,18 @@ private struct TabContent: View {
     }
 }
 
-/// Two tabs at once, side by side or stacked, with a divider to drag.
-/// The focused side is the project's selected tab; the other is dimmed a
-/// little.
-private struct SplitPanes: View {
+/// The selected tab on its own, or two tabs at once, side by side or
+/// stacked, with a divider to drag. In a split the focused side is the
+/// project's selected tab, ringed; the other is dimmed a little.
+///
+/// Both cases are the same views, each tab's keyed by its id, so a tab's
+/// view stays put when it's split or unsplit and only the layout changes.
+private struct TabPanes: View {
     @Environment(AppStore.self) private var store
     let project: Project
-    let split: TabSplit
-    let first: TabRecord
-    let second: TabRecord
+    /// One tab, or a split's two in order.
+    let tabs: [TabRecord]
+    let split: TabSplit?
     let focusedID: UUID
     /// The divider's place while it's being dragged, saved when let go.
     @State private var dragFraction: Double?
@@ -188,47 +200,58 @@ private struct SplitPanes: View {
 
     static let gap: CGFloat = 6
 
-    private var sideBySide: Bool { split.axis == .sideBySide }
+    private var sideBySide: Bool { split?.axis != .stacked }
 
     var body: some View {
         GeometryReader { geometry in
             let total = sideBySide ? geometry.size.width : geometry.size.height
-            let usable = max(total - Self.gap, 0)
-            let fraction = dragFraction ?? split.fraction
+            let gap = split == nil ? 0 : Self.gap
+            let usable = max(total - gap, 0)
+            let fraction = dragFraction ?? split?.fraction ?? 1
             let firstLength = (usable * fraction).rounded()
-            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
             layout {
-                pane(first)
-                    .frame(width: sideBySide ? firstLength : nil, height: sideBySide ? nil : firstLength)
-                SplitDivider(axis: split.axis) { location in
-                    let along = sideBySide ? location.x : location.y
-                    let raw = Double((along - Self.gap / 2) / max(usable, 1))
-                    dragFraction = min(max(raw, TabSplit.fractionRange.lowerBound), TabSplit.fractionRange.upperBound)
-                } ended: {
-                    if let dragFraction { store.setSplitFraction(dragFraction, of: split.first, in: project.id) }
-                    dragFraction = nil
-                } reset: {
-                    store.setSplitFraction(0.5, of: split.first, in: project.id)
+                ForEach(tabs) { tab in
+                    let sized = split != nil && tab.id == tabs.first?.id
+                    pane(tab)
+                        .frame(width: sized && sideBySide ? firstLength : nil, height: sized && !sideBySide ? firstLength : nil)
                 }
-                .frame(width: sideBySide ? Self.gap : nil, height: sideBySide ? nil : Self.gap)
-                pane(second)
+            }
+            .overlay(alignment: .topLeading) {
+                if let split {
+                    SplitDivider(axis: split.axis) { location in
+                        let along = sideBySide ? location.x : location.y
+                        let raw = Double((along - Self.gap / 2) / max(usable, 1))
+                        dragFraction = min(max(raw, TabSplit.fractionRange.lowerBound), TabSplit.fractionRange.upperBound)
+                    } ended: {
+                        if let dragFraction { store.setSplitFraction(dragFraction, of: split.first, in: project.id) }
+                        dragFraction = nil
+                    } reset: {
+                        store.setSplitFraction(0.5, of: split.first, in: project.id)
+                    }
+                    .frame(width: sideBySide ? Self.gap : nil, height: sideBySide ? nil : Self.gap)
+                    .offset(x: sideBySide ? firstLength : 0, y: sideBySide ? 0 : firstLength)
+                }
             }
         }
         .coordinateSpace(.named(SplitDivider.space))
     }
 
+    /// Split or not, a pane's modifiers stay the same and only their
+    /// values change, so the tab's view underneath isn't rebuilt.
     private func pane(_ tab: TabRecord) -> some View {
+        let isSplit = split != nil
         let focused = tab.id == focusedID
-        return TabContent(project: project, tab: tab, isFocused: focused, keepsChat: false)
-            .clipShape(TerminalCard.shape)
+        return TabContent(project: project, tab: tab, isFocused: focused, keepsChat: !isSplit)
+            .clipShape(isSplit ? AnyShape(TerminalCard.shape) : AnyShape(Rectangle()))
             .overlay {
                 // A ring around the side you're typing in, and the other
                 // side dimmed, like Ghostty's splits.
-                if focused {
+                if isSplit, focused {
                     TerminalCard.shape
                         .strokeBorder(TerminalTheme.shared.focusRing(ringColor).opacity(0.9), lineWidth: 2)
                         .allowsHitTesting(false)
-                } else {
+                } else if isSplit {
                     TerminalCard.shape
                         .fill(Color(nsColor: TerminalTheme.shared.background ?? .black).opacity(0.3))
                         .allowsHitTesting(false)
@@ -240,7 +263,7 @@ private struct SplitPanes: View {
             // terminal side reports its own clicks as it takes the keys.
             .simultaneousGesture(TapGesture().onEnded {
                 if !focused { store.selectTab(tab.id, in: project.id) }
-            })
+            }, including: isSplit ? .all : .subviews)
     }
 }
 
