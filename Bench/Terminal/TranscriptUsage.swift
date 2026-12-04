@@ -69,11 +69,7 @@ nonisolated struct ContextUsage: Equatable, Sendable {
 
     /// "84k" or "1.2M".
     static func short(_ tokens: Int) -> String {
-        switch tokens {
-        case ..<1000: "\(tokens)"
-        case ..<1_000_000: "\(Int((Double(tokens) / 1000).rounded()))k"
-        default: String(format: "%.1fM", Double(tokens) / 1_000_000)
-        }
+        shortTokens(tokens)
     }
 }
 

@@ -393,8 +393,9 @@ enum UsageFormat {
         let number = Double(value)
         return switch number {
         case ..<1000: "\(value)"
-        case ..<1_000_000: String(format: "%.0fK", number / 1000)
-        case ..<1_000_000_000: String(format: number < 10_000_000 ? "%.1fM" : "%.0fM", number / 1_000_000)
+        // Each cutoff sits where the shorter unit would round up to 1000.
+        case ..<999_500: String(format: "%.0fK", number / 1000)
+        case ..<999_500_000: String(format: number < 9_950_000 ? "%.1fM" : "%.0fM", number / 1_000_000)
         default: String(format: "%.1fB", number / 1_000_000_000)
         }
     }

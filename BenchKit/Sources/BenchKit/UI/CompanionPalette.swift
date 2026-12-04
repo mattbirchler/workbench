@@ -214,11 +214,11 @@ extension Color {
     }
 }
 
-/// "84k" or "1.2M".
+/// "84k" or "1.2M". Counts that would round to "1000k" show as "1.0M".
 public func shortTokens(_ tokens: Int) -> String {
     switch tokens {
     case ..<1000: "\(tokens)"
-    case ..<1_000_000: "\(Int((Double(tokens) / 1000).rounded()))k"
+    case ..<999_500: "\(Int((Double(tokens) / 1000).rounded()))k"
     default: String(format: "%.1fM", Double(tokens) / 1_000_000)
     }
 }
