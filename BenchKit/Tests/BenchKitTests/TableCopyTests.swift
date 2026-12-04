@@ -20,3 +20,12 @@ import Testing
     // Copying and parsing again gives the same table.
     #expect(MarkdownText.blocks(in: copied).first == .table(header: header, rows: rows))
 }
+
+@MainActor @Test func tableCellsKeepBackslashes() {
+    let cells = MarkdownText.tableCells(#"| `\n` | C:\Users | `\d+\.\w` | a \| b | `x\|y` |"#)
+    #expect(cells == [#"`\n`"#, #"C:\Users"#, #"`\d+\.\w`"#, "a | b", "`x|y`"])
+}
+
+@MainActor @Test func tableCellKeepsTrailingBackslash() {
+    #expect(MarkdownText.tableCells(#"| a\ | b |"#) == [#"a\"#, "b"])
+}

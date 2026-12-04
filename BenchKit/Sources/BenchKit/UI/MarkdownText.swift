@@ -381,17 +381,22 @@ public struct MarkdownText: View {
     }
 
     /// Splits a "| a | b |" row into cells, honoring escaped pipes.
+    /// Only "\|" is special here, as in GitHub's tables: it's a pipe in
+    /// the cell, even inside code. Every other backslash stays, so code
+    /// like `\n` or a path like C:\Users reads as written, and the cell's
+    /// own Markdown handles any other escapes.
     public static func tableCells(_ line: String) -> [String] {
         var cells: [String] = []
         var current = ""
-        var escaped = false
         var inCode = false
-        for char in line {
-            if escaped {
-                current.append(char)
-                escaped = false
-            } else if char == "\\" {
-                escaped = true
+        let chars = Array(line)
+        var index = 0
+        while index < chars.count {
+            let char = chars[index]
+            index += 1
+            if char == "\\", index < chars.count, chars[index] == "|" {
+                current.append("|")
+                index += 1
             } else if char == "`" {
                 inCode.toggle()
                 current.append(char)
