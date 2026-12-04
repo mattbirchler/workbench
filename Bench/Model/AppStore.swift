@@ -854,11 +854,11 @@ final class AppStore {
 
     // MARK: Projects
 
-    /// Adds folders as projects and selects the last one.
     /// Adds folders as projects and selects the last one. `opensClaude`
     /// starts each new project with a Claude tab; without it, a project
-    /// opens on its start page.
-    func addProjects(_ urls: [URL], opensClaude: Bool = true, source: ProjectSource) {
+    /// opens on its start page. Says whether any of them was a folder.
+    @discardableResult
+    func addProjects(_ urls: [URL], opensClaude: Bool = true, source: ProjectSource) -> Bool {
         var lastAdded: UUID?
         for url in urls {
             switch addProject(path: url.path, opensClaude: opensClaude, source: source) {
@@ -867,6 +867,7 @@ final class AppStore {
             }
         }
         if let lastAdded { selectedProjectID = lastAdded }
+        return lastAdded != nil
     }
 
     /// How a project was added, for analytics.

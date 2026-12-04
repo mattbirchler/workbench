@@ -32,13 +32,17 @@ struct SidebarView: View {
                     .transition(.opacity)
             }
         }
+        // The empty space under the list. Rows and headers take folders
+        // through `sidebarDrop` (SidebarFolderDrop.swift). Only files: a
+        // web link or a dragged row's id reads as a URL too.
         .dropDestination(for: URL.self) { urls, _ in
-            store.addProjects(urls, source: .drop)
-            return true
+            let files = urls.filter(\.isFileURL)
+            FolderDrop.add(files, to: store)
+            return !files.isEmpty
         } isTargeted: { folderOver = $0 }
         // Says the sidebar will take the folder, the way onboarding's drop zone does.
         .overlay {
-            if folderOver {
+            if folderOver || FolderDropHover.shared.target != nil {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Theme.accent.opacity(0.08))
                     .strokeBorder(Theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
@@ -55,7 +59,7 @@ struct SidebarView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: folderOver)
+        .animation(.easeOut(duration: 0.15), value: folderOver || FolderDropHover.shared.target != nil)
         .animation(.easeOut(duration: 0.12), value: showsShortcuts)
         .animation(.easeOut(duration: 0.15), value: store.settingsSection == nil)
         .onAppear(perform: watchCommandKey)
@@ -223,7 +227,7 @@ struct SidebarView: View {
                                     .foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
-                                    .onDrop(of: [.text], delegate: GroupDropDelegate(groupID: group.id, dragging: $dragging,
+                                    .sidebarDrop(GroupDropDelegate(groupID: group.id, dragging: $dragging,
                                                                                      store: store))
                             }
                             rows(group.entries, compact: false, shortcuts: shortcuts)
@@ -571,7 +575,7 @@ struct ActiveDrag: ViewModifier {
                 dragging = entryID
                 return NSItemProvider(object: entryID as NSString)
             }
-            .onDrop(of: [.text], delegate: ActiveReorderDelegate(target: entryID, dragging: $dragging, store: store))
+            .sidebarDrop(ActiveReorderDelegate(target: entryID, dragging: $dragging, store: store))
     }
 }
 
@@ -723,7 +727,7 @@ private struct GroupHeader: View {
         .padding(.trailing, 6)
         .padding(.top, 6)
         .padding(.bottom, 2)
-        .onDrop(of: [.text], delegate: GroupDropDelegate(groupID: groupID, dragging: $dragging, store: store))
+        .sidebarDrop(GroupDropDelegate(groupID: groupID, dragging: $dragging, store: store))
         .contextMenu {
             if let groupID {
                 Button("Rename Group…") {

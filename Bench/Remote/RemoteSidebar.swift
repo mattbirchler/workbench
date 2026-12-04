@@ -25,7 +25,7 @@ struct DevicePills: View {
                         dragging = mac.host
                         return NSItemProvider(object: mac.host as NSString)
                     }
-                    .onDrop(of: [.text], delegate: MacReorderDelegate(target: mac.host, dragging: $dragging, macs: macs))
+                    .sidebarDrop(MacReorderDelegate(target: mac.host, dragging: $dragging, macs: macs))
                     .contextMenu {
                         Button("Reconnect") { macs.reconnect(host: mac.host) }
                         if macs.macs.count > 1 {
@@ -359,7 +359,7 @@ struct RemoteProjectList: View {
                 dragging = project.id
                 return NSItemProvider(object: project.id.uuidString as NSString)
             }
-            .onDrop(of: [.text], delegate: RemoteReorderDelegate(
+            .sidebarDrop(RemoteReorderDelegate(
                 target: project.id, dragging: $dragging,
                 order: {
                     ordered(client.snapshot?.topLevel ?? [])
