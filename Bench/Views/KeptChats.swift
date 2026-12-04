@@ -29,10 +29,23 @@ final class KeptChats {
     /// between, not every chat that's been open today.
     static let limit = 6
 
-    /// What the window gives its views, for the chats to be given too.
-    var environment: SharedEnvironment?
     /// Where the chats live (see `ChatDeck`).
     weak var deck: NSView?
+    /// What the window gives its views, for the chats to be given too.
+    /// Set after the first panes are made, at launch.
+    var environment: SharedEnvironment? {
+        didSet { if oldValue == nil { ready() } }
+    }
+
+    /// The deck or the environment has only now arrived. At launch a pane
+    /// can be made before either, and nothing would bring it round to try
+    /// again: the chat you'd quit in stayed empty until you left it and
+    /// came back.
+    func ready() {
+        NotificationCenter.default.post(name: Self.isReady, object: nil)
+    }
+
+    static let isReady = Notification.Name("KeptChats.isReady")
 
     private var views: [UUID: NSHostingView<AnyView>] = [:]
     private var states: [UUID: KeptChatState] = [:]
@@ -177,14 +190,17 @@ struct KeptChatHost<Chat: View>: NSViewRepresentable {
         // The kept view is a hierarchy of its own, so it's given what
         // the window's views are. Not this view's whole environment:
         // handed that, the chat started over whenever its pane changed.
-        guard let shared = KeptChats.shared.environment else { return }
-        container.show(KeptChats.shared.view(for: tabID) { state in
-            AnyView(chat.modifier(shared).environment(state))
-        })
+        let tabID = tabID, chat = chat
+        container.show {
+            guard let shared = KeptChats.shared.environment else { return nil }
+            return KeptChats.shared.view(for: tabID) { state in
+                AnyView(chat.modifier(shared).environment(state))
+            }
+        }
     }
 
     static func dismantleNSView(_ container: Container, coordinator: ()) {
-        container.show(nil)
+        container.show { nil }
     }
 
     final class Container: NSView {
@@ -196,20 +212,36 @@ struct KeptChatHost<Chat: View>: NSViewRepresentable {
         /// still be laid out after that, and mustn't take its chat back.
         private var isLeaving = false
 
-        func show(_ view: NSView?) {
-            wanted = view
+        /// Makes the chat this pane should show. Asked again whenever
+        /// the pane settles, until there is one to show.
+        private var make: () -> NSView? = { nil }
+        private var isWaiting = false
+
+        func show(_ make: @escaping () -> NSView?) {
+            self.make = make
+            wanted = make()
             settle()
         }
 
         private func settle() {
             guard window != nil, !isLeaving else { return }
+            if wanted == nil { wanted = make() }
             if wanted !== current {
                 if let current { KeptChats.shared.setAside(current) }
                 current = wanted
             }
             if let current { KeptChats.shared.place(current, over: self, fading: fades) }
-            fades = false
+            // Not shown yet (see `KeptChats.ready`): try again when it can be.
+            let shown = current.map { $0.superview != nil && !$0.isHidden } ?? false
+            if shown {
+                fades = false
+            } else if !isWaiting {
+                isWaiting = true
+                NotificationCenter.default.addObserver(self, selector: #selector(ready), name: KeptChats.isReady, object: nil)
+            }
         }
+
+        @objc private func ready() { settle() }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -247,6 +279,11 @@ struct ChatDeck: NSViewRepresentable {
     func updateNSView(_ deck: Deck, context: Context) {}
 
     final class Deck: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { KeptChats.shared.ready() }
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? {
             let hit = super.hitTest(point)
             return hit === self ? nil : hit
