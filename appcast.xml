@@ -6,6 +6,23 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11.4</title>
+      <pubDate>Sun, 06 Dec 2026 14:12:42 GMT</pubDate>
+      <sparkle:version>76</sparkle:version>
+      <sparkle:shortVersionString>0.11.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11.4 is a bug fix release. Nothing flashy, just a handful of things that were broken or annoying and now aren&#x27;t.</p>
+<p><strong>The Fable ring works again.</strong> If you use Fable, you may have noticed its usage ring sitting at 0% for the last week or so. That was wrong. A change to how Claude Code stores its sign-in meant Workbench couldn&#x27;t read your per-model limits anymore, so the ring fell back to 0 once the old numbers expired. It shows the real number again. In my case that turned out to be 97% (yikes).</p>
+<p><strong>Splitting a browser tab doesn&#x27;t crash anymore.</strong> Splitting or unsplitting a browser tab with a page open could take down the whole app. Sorry about that one. Fixed.</p>
+<p><strong>Messages that start with &quot;&lt;&quot; show up.</strong> Workbench hid any message starting with &quot;&lt;&quot; so Claude Code&#x27;s internal notes stayed out of the chat. That also hid real prompts like &quot;&lt;Button&gt; doesn&#x27;t respond to taps&quot;, on the Mac and the phone. Now only Claude Code&#x27;s own notes get hidden.</p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Escape closes a /btw answer first, instead of stopping the agent you were looking at.</li><li>When Workbench makes up a branch name for a new agent, it skips names that are already taken and adds -2, -3, and so on. The New Agent sheet shows you the name before you start.</li><li>Dropping a folder on a project row or a group header in the sidebar adds it, instead of only working below the list.</li><li>Backslashes in tables stay put, even inside code.</li><li>Token counts just under a million show as 1.0M instead of 1000k.</li><li>Crash reports get sent again. Something Workbench builds on was quietly grabbing them, so I haven&#x27;t been seeing Mac crashes since early November. If Workbench crashes on you, it&#x27;ll actually reach me now.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11.4-76/Workbench-0.11.4-76.zip" type="application/octet-stream" sparkle:edSignature="+kUqrelKMACh0U0p5WERWdujfoN5Ir/8ng1KbH0troJGwZC2t+CSiNW/UABTxfoFQ4Ae/Jnx79AQ+clET6JyDA==" length="38627726"/>
+    </item>
+    <item>
       <title>Workbench 0.11.3</title>
       <pubDate>Fri, 04 Dec 2026 02:03:29 GMT</pubDate>
       <sparkle:version>75</sparkle:version>
