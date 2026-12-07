@@ -8,15 +8,15 @@ import SwiftUI
 struct UsageView: View {
     @Environment(AppStore.self) private var store
     @AppStorage("usage.days") private var days = 30
-    @AppStorage("usage.showsTokens") private var showsTokens = false
+    @AppStorage("usage.showsTokens") private var prefersTokens = false
     @State private var hoveredDay: Date?
     private var ledger: UsageLedger { .shared }
 
     var body: some View {
-        let range = UsageRange(days: days, buckets: ledger.buckets)
+        let range = UsageRange(days: days, buckets: ledger.buckets, prefersTokens: prefersTokens)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                header
+                header(range)
                 accountCards
                 if range.total.requests == 0 {
                     emptyState(range)
@@ -28,14 +28,14 @@ struct UsageView: View {
                         modelTable(range)
                         projectTable(range)
                     }
-                    footnote
+                    footnote(range)
                 }
             }
             .padding(28)
             .frame(maxWidth: 1080, alignment: .leading)
             // Changing the range or the unit rolls the numbers and moves the bars.
             .animation(Theme.Motion.state, value: days)
-            .animation(Theme.Motion.state, value: showsTokens)
+            .animation(Theme.Motion.state, value: prefersTokens)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(TerminalTheme.shared.canvas)
@@ -44,7 +44,7 @@ struct UsageView: View {
             // New sessions keep adding up while the page is open.
             while !Task.isCancelled {
                 ledger.refresh()
-                for profile in ClaudeAccounts.shared.profiles {
+                for profile in ClaudeAccounts.isShown ? ClaudeAccounts.shared.profiles : [] {
                     ClaudeAccounts.shared.monitor(for: profile.id).refreshSoon()
                     ClaudeAccounts.shared.account(for: profile.id).checkSoon()
                 }
@@ -57,7 +57,7 @@ struct UsageView: View {
     /// card says "Your Claude plan"; with more, each is named.
     @ViewBuilder private var accountCards: some View {
         let accounts = ClaudeAccounts.shared
-        ForEach(accounts.profiles) { profile in
+        ForEach(ClaudeAccounts.isShown ? accounts.profiles : []) { profile in
             let account = accounts.account(for: profile.id)
             let monitor = accounts.monitor(for: profile.id)
             let name = accounts.hasSeveral
@@ -71,7 +71,7 @@ struct UsageView: View {
         }
     }
 
-    private var header: some View {
+    private func header(_ range: UsageRange) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Usage")
                 .font(.ui(size: 22, weight: .semibold))
@@ -82,13 +82,16 @@ struct UsageView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Show", selection: $showsTokens) {
-                Text("Cost").tag(false)
-                Text("Tokens").tag(true)
+            // Nothing to put a price on: tokens only.
+            if range.hasPrices {
+                Picker("Show", selection: $prefersTokens) {
+                    Text("Cost").tag(false)
+                    Text("Tokens").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             Picker("Range", selection: $days) {
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
@@ -102,7 +105,7 @@ struct UsageView: View {
 
     @ViewBuilder private func emptyState(_ range: UsageRange) -> some View {
         if ledger.lastScan == nil {
-            ProgressView("Reading your Claude Code sessions…")
+            ProgressView("Reading your sessions…")
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else if !ledger.buckets.isEmpty {
             // There's usage, only none this recent: say that, not "yet".
@@ -110,8 +113,9 @@ struct UsageView: View {
                                    description: Text("Pick a longer range to see earlier usage."))
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
-            ContentUnavailableView("No Claude Code usage yet", systemImage: "chart.bar",
-                                   description: Text("Usage from Claude Code sessions on this Mac shows up here, from any app or terminal."))
+            let products = Agents.offered.map(\.wording.product)
+            ContentUnavailableView("No \(products.joined(separator: " or ")) usage yet", systemImage: "chart.bar",
+                                   description: Text("Usage from \(products.joined(separator: " and ")) sessions on this Mac shows up here, from any app or terminal."))
                 .frame(maxWidth: .infinity, minHeight: 240)
         }
     }
@@ -120,23 +124,37 @@ struct UsageView: View {
 
     private func summary(_ range: UsageRange) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(showsTokens ? UsageFormat.tokens(range.total.totalTokens) : UsageFormat.dollars(range.total.cost))
+            Text(range.showsTokens ? UsageFormat.tokens(range.total.totalTokens) : UsageFormat.dollars(range.total.cost))
                 .font(.ui(size: 40, weight: .semibold).monospacedDigit())
                 .contentTransition(.numericText())
-            Text(showsTokens
-                 ? "tokens in \(range.label), \(UsageFormat.dollars(range.total.cost)) at API prices"
-                 : "at Claude API prices in \(range.label)")
+            Text(Self.subtitle(range))
                 .font(.ui(size: 13))
                 .foregroundStyle(.secondary)
-            if ClaudeAccount.shared.paysPerToken {
-                let source = ClaudeAccount.shared.status?.providerName ?? "your API key"
-                Text("Claude Code bills \(source) by the token, so this is close to what you paid.")
-                    .font(.ui(size: 13, weight: .medium))
-            } else if let usage = PlanUsageMonitor.shared.usage, !usage.limits.contains(where: \.isSpend) {
-                Text("Your Claude plan covers this.")
-                    .font(.ui(size: 13, weight: .medium))
-                    .foregroundStyle(Color(nsColor: .systemGreen))
+            // Only for Claude usage: nothing else here was paid for by its plan or key.
+            if range.hasPrices && ClaudeAccounts.isShown {
+                if ClaudeAccount.shared.paysPerToken {
+                    let source = ClaudeAccount.shared.status?.providerName ?? "your API key"
+                    Text("Claude Code bills \(source) by the token, so this is close to what you paid.")
+                        .font(.ui(size: 13, weight: .medium))
+                } else if let usage = PlanUsageMonitor.shared.usage, !usage.limits.contains(where: \.isSpend) {
+                    Text("Your Claude plan covers this.")
+                        .font(.ui(size: 13, weight: .medium))
+                        .foregroundStyle(Color(nsColor: .systemGreen))
+                }
             }
+        }
+    }
+
+    /// What the big number is. Only Claude's models have prices here, so
+    /// a cost never claims to cover anything else.
+    static func subtitle(_ range: UsageRange) -> String {
+        let cost = UsageFormat.dollars(range.total.cost)
+        switch (range.showsTokens, range.hasPrices, range.hasUnpriced) {
+        case (true, false, _): return "tokens in \(range.label)"
+        case (true, true, false): return "tokens in \(range.label), \(cost) at API prices"
+        case (true, true, true): return "tokens in \(range.label), \(cost) for Claude at API prices"
+        case (false, _, true): return "for Claude at API prices in \(range.label)"
+        case (false, _, false): return "at Claude API prices in \(range.label)"
         }
     }
 
@@ -150,7 +168,7 @@ struct UsageView: View {
                 ForEach(families, id: \.self) { family in
                     let tally = day.byFamily[family] ?? UsageTally()
                     BarMark(x: .value("Day", day.date, unit: .day),
-                            y: .value(showsTokens ? "Tokens" : "Cost", showsTokens ? Double(tally.totalTokens) : tally.cost))
+                            y: .value(range.showsTokens ? "Tokens" : "Cost", range.showsTokens ? Double(tally.totalTokens) : tally.cost))
                         .foregroundStyle(by: .value("Model", family.name))
                         .opacity(hovered == nil || hovered?.date == day.date ? 1 : 0.45)
                 }
@@ -160,7 +178,7 @@ struct UsageView: View {
                     .foregroundStyle(Color.primary.opacity(0.12))
                     .zIndex(-1)
                     .annotation(position: .top, spacing: 6, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        DayTooltip(day: hovered, families: families, showsTokens: showsTokens)
+                        DayTooltip(day: hovered, families: families, showsTokens: range.showsTokens)
                     }
             }
         }
@@ -176,7 +194,7 @@ struct UsageView: View {
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.07))
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(showsTokens ? UsageFormat.tokens(Int(number)) : UsageFormat.dollars(number, cents: false))
+                        Text(range.showsTokens ? UsageFormat.tokens(Int(number)) : UsageFormat.dollars(number, cents: false))
                     }
                 }
             }
@@ -201,9 +219,11 @@ struct UsageView: View {
             StatTile(title: "New input", value: UsageFormat.tokens(total.input + total.cacheWrite),
                      detail: "\(UsageFormat.tokens(total.cacheWrite)) written to cache")
             StatTile(title: "Output", value: UsageFormat.tokens(total.output),
-                     detail: "what Claude wrote")
-            StatTile(title: "Saved by caching", value: UsageFormat.dollars(max(savings, 0)),
-                     detail: total.cost > 0 ? String(format: "%.1f× cheaper than uncached", total.uncachedCost / total.cost) : " ")
+                     detail: range.hasUnpriced ? "what the models wrote" : "what Claude wrote")
+            if range.hasPrices {
+                StatTile(title: "Saved by caching", value: UsageFormat.dollars(max(savings, 0)),
+                         detail: total.cost > 0 ? String(format: "%.1f× cheaper than uncached", total.uncachedCost / total.cost) : " ")
+            }
         }
     }
 
@@ -213,16 +233,16 @@ struct UsageView: View {
         UsageTable(title: "By model", rows: range.byModel.map { model in
             UsageTable.Row(id: model.id, name: ContextUsage.modelName(model.id), color: ModelFamily(model: model.id).color,
                            tally: model.tally, share: range.share(model.tally), priced: ModelPrice.price(for: model.id) != nil)
-        }, showsTokens: showsTokens)
+        }, showsTokens: range.showsTokens)
     }
 
     private func projectTable(_ range: UsageRange) -> some View {
         var byName: [String: UsageTally] = [:]
         for (folder, tally) in range.byFolder { byName[projectName(for: folder), default: UsageTally()] += tally }
         let rows = byName.sorted { $0.value.cost > $1.value.cost }.map { name, tally in
-            UsageTable.Row(id: name, name: name, color: nil, tally: tally, share: range.share(tally), priced: true)
+            UsageTable.Row(id: name, name: name, color: nil, tally: tally, share: range.share(tally), priced: range.hasPrices)
         }
-        return UsageTable(title: "By project", rows: rows, showsTokens: showsTokens, limit: 12)
+        return UsageTable(title: "By project", rows: rows, showsTokens: range.showsTokens, limit: 12)
     }
 
     /// The Workbench project a folder belongs to (agent worktrees count
@@ -241,11 +261,30 @@ struct UsageView: View {
         return folder.isEmpty ? "Unknown" : (folder as NSString).lastPathComponent
     }
 
-    private var footnote: some View {
-        Text("Estimated from the session logs Claude Code keeps on this Mac, at Anthropic's published API prices, including prompt caching. Sessions on other Macs, and anything else that uses the same key, aren't included. Claude Code deletes old logs after about a month; Workbench keeps daily totals from then on, so longer ranges fill in over time.")
+    private func footnote(_ range: UsageRange) -> some View {
+        Text(Self.footnote(hasPrices: range.hasPrices, unpricedAgents: range.hasUnpriced ? unpricedAgents : []))
             .font(.ui(size: 11))
             .foregroundStyle(.tertiary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The agents whose models have no prices here: every one on offer but Claude.
+    private var unpricedAgents: [String] {
+        Agents.offered.filter { $0.id != .claude }.map(\.wording.product)
+    }
+
+    /// Where the numbers come from, for only the agents that have usage.
+    static func footnote(hasPrices: Bool, unpricedAgents: [String]) -> String {
+        let claudeOnly = "Estimated from the session logs Claude Code keeps on this Mac, at Anthropic's published API prices, including prompt caching. Sessions on other Macs, and anything else that uses the same key, aren't included. Claude Code deletes old logs after about a month; Workbench keeps daily totals from then on, so longer ranges fill in over time."
+        guard !unpricedAgents.isEmpty else { return claudeOnly }
+        var parts: [String] = []
+        if hasPrices {
+            parts.append("Claude Code usage is estimated from the session logs it keeps on this Mac, at Anthropic's published API prices, including prompt caching. Anything else that uses the same key isn't included.")
+        }
+        let names = unpricedAgents.joined(separator: " and ")
+        parts.append("\(names) usage comes from the session logs on this Mac and is counted in tokens, since Workbench has no prices for its models.")
+        parts.append("Sessions on other Macs aren't included. Old logs get deleted after a while; Workbench keeps daily totals from then on, so longer ranges fill in over time.")
+        return parts.joined(separator: " ")
     }
 
     private var panel: some View {
@@ -325,7 +364,7 @@ private extension Color {
 
 // MARK: - The numbers for a range
 
-private struct UsageRange {
+struct UsageRange {
     struct Day: Identifiable {
         var date: Date
         var byFamily: [ModelFamily: UsageTally]
@@ -340,7 +379,14 @@ private struct UsageRange {
     var byFolder: [String: UsageTally] = [:]
     var families: [ModelFamily] = []
 
-    init(days: Int, buckets: [UsageBucket: UsageTally]) {
+    /// Shown in tokens: by choice, or because nothing here has a price.
+    var showsTokens = false
+    /// Some usage is from models with a known API price (Claude's).
+    var hasPrices = false
+    /// Some usage is from models with no price here, like Codex's.
+    var hasUnpriced = false
+
+    init(days: Int, buckets: [UsageBucket: UsageTally], prefersTokens: Bool = false) {
         self.days = days
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
@@ -367,6 +413,9 @@ private struct UsageRange {
         daily = dayIndex.values.sorted().map { Day(date: $0, byFamily: byDay[$0] ?? [:]) }
         byModel = models.sorted { ($0.value.cost, $0.value.totalTokens) > ($1.value.cost, $1.value.totalTokens) }.map { ($0.key, $0.value) }
         families = ModelFamily.allCases.filter(seenFamilies.contains)
+        hasPrices = byModel.contains { ModelPrice.price(for: $0.id) != nil }
+        hasUnpriced = byModel.contains { ModelPrice.price(for: $0.id) == nil }
+        showsTokens = prefersTokens || !hasPrices
     }
 
     var label: String { "the last \(days) days" }

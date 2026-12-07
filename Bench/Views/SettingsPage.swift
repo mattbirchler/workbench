@@ -681,17 +681,23 @@ private struct SidebarSettings: View {
                         more: "Simulators are easy to forget: close the Simulator window, or let Xcode start one for a preview or a test run, and it keeps running out of sight. The count is green for the first hour, yellow after one, orange after two, and red after a day. Rest the pointer on it to see each simulator, how long it has been on, how much memory it holds, and to shut it down. Nothing shows while none are running, and checking stops while Workbench is hidden.",
                         isOn: $showsSimulators)
         }
-        SettingsGroup(title: "Plan Usage") {
-            SettingsRow("Show plan usage in the sidebar",
-                        detail: "Rings at the foot of the sidebar for your Claude plan's limits.",
-                        more: "They show your plan's 5-hour, weekly, and per-model limits, and stay grey until a limit is half used. Rest the pointer on them for percentages and reset times. Accounts without plan limits, like API keys, get one ring for this month's estimated spending instead.",
-                        isOn: $showsPlanUsage)
-            SettingsRow("Mark how far into each window you are",
-                        detail: "A tick on each ring: an arc past its tick is going faster than the window.",
-                        isOn: $showsPace)
-                .disabled(!showsPlanUsage)
-            SettingsRow(title: "Usage and costs",
-                        detail: "What your sessions would cost at API prices, by day, model, and project. Also under View, or with ⇧⌘U.") {
+        // Plan limits are Claude's. Without Claude, only Usage is left.
+        let claude = ClaudeAccounts.isShown
+        SettingsGroup(title: claude ? "Plan Usage" : "Usage") {
+            if claude {
+                SettingsRow("Show plan usage in the sidebar",
+                            detail: "Rings at the foot of the sidebar for your Claude plan's limits.",
+                            more: "They show your plan's 5-hour, weekly, and per-model limits, and stay grey until a limit is half used. Rest the pointer on them for percentages and reset times. Accounts without plan limits, like API keys, get one ring for this month's estimated spending instead.",
+                            isOn: $showsPlanUsage)
+                SettingsRow("Mark how far into each window you are",
+                            detail: "A tick on each ring: an arc past its tick is going faster than the window.",
+                            isOn: $showsPace)
+                    .disabled(!showsPlanUsage)
+            }
+            SettingsRow(title: claude ? "Usage and costs" : "Usage",
+                        detail: claude
+                            ? "What your sessions would cost at API prices, by day, model, and project. Also under View, or with ⇧⌘U."
+                            : "The tokens your sessions used, by day, model, and project. Also under View, or with ⇧⌘U.") {
                 Button("Open Usage") { store.showsUsage = true }
             }
         }
@@ -1087,16 +1093,18 @@ private struct ClaudeSettings: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            SettingsRow(title: "Open artifacts",
-                        detail: "Where links to pages Claude publishes go.",
-                        more: "A Workbench tab opens next to the one you're in. To read it beside the chat, right-click the tab and choose Split With. The first time you sign in to claude.ai there, Workbench remembers it.") {
-                Picker("Open artifacts", selection: $artifactTarget) {
-                    Text("Ask Next Time").tag("")
-                    Text("In a Workbench Tab").tag(ArtifactLinkTarget.workbench.rawValue)
-                    Text("In Your Browser").tag(ArtifactLinkTarget.browser.rawValue)
+            if ClaudeAccounts.isShown {
+                SettingsRow(title: "Open artifacts",
+                            detail: "Where links to pages Claude publishes go.",
+                            more: "A Workbench tab opens next to the one you're in. To read it beside the chat, right-click the tab and choose Split With. The first time you sign in to claude.ai there, Workbench remembers it.") {
+                    Picker("Open artifacts", selection: $artifactTarget) {
+                        Text("Ask Next Time").tag("")
+                        Text("In a Workbench Tab").tag(ArtifactLinkTarget.workbench.rawValue)
+                        Text("In Your Browser").tag(ArtifactLinkTarget.browser.rawValue)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .labelsHidden()
-                .fixedSize()
             }
         }
         KeepWorkingSettings()
@@ -1112,37 +1120,39 @@ private struct ClaudeSettings: View {
         }
         SettingsAdvanced(page: .claude, summary: "Your own agent commands, and where worktrees go.") {
             SettingsGroup(title: "Commands") {
-                SettingsRow(title: "Claude command",
-                            detail: "What new Claude tabs run. Leave it empty for plain claude.",
-                            more: "For example, claude --permission-mode acceptEdits or your own wrapper script. Workbench adds its own options after it, so a wrapper needs to pass them on to claude.") {
-                    VStack(alignment: .trailing, spacing: 6) {
-                        TextField("", text: $claudeCommand, prompt: Text("claude"))
-                            .accessibilityLabel("Command")
-                            .font(.ui(size: 12, design: .monospaced))
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            .frame(width: 320)
-                        Button("Use Default") { claudeCommand = "" }
-                            .controlSize(.small)
-                            .disabled(claudeCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .accessibilityHint("Goes back to plain claude.")
-                    }
-                }
-                let warnings = ClaudeCommandCheck.warnings(for: claudeCommand)
-                if !warnings.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(warnings, id: \.self) { warning in
-                            Label {
-                                Text(warning)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(Theme.Status.waiting)
-                            }
-                            .font(.ui(size: 12))
+                if ClaudeAccounts.isShown {
+                    SettingsRow(title: "Claude command",
+                                detail: "What new Claude tabs run. Leave it empty for plain claude.",
+                                more: "For example, claude --permission-mode acceptEdits or your own wrapper script. Workbench adds its own options after it, so a wrapper needs to pass them on to claude.") {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            TextField("", text: $claudeCommand, prompt: Text("claude"))
+                                .accessibilityLabel("Command")
+                                .font(.ui(size: 12, design: .monospaced))
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                                .frame(width: 320)
+                            Button("Use Default") { claudeCommand = "" }
+                                .controlSize(.small)
+                                .disabled(claudeCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                .accessibilityHint("Goes back to plain claude.")
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    let warnings = ClaudeCommandCheck.warnings(for: claudeCommand)
+                    if !warnings.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(warnings, id: \.self) { warning in
+                                Label {
+                                    Text(warning)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(Theme.Status.waiting)
+                                }
+                                .font(.ui(size: 12))
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
                 ForEach(Agents.offered.filter { $0.id != AgentID.standard }, id: \.id) { agent in
                     AgentCommandRow(name: agent.name, program: agent.program, key: agent.commandKey)

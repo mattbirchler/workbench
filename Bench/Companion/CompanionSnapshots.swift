@@ -80,8 +80,10 @@ struct CompanionSnapshots {
         }
     }
 
-    /// The Claude accounts set up here, main first.
+    /// The Claude accounts set up here, main first. None on a Mac where
+    /// Claude isn't offered, so other Macs don't show a Claude Account menu.
     private var claudeAccounts: [CompanionClaudeAccount] {
+        guard ClaudeAccounts.isShown else { return [] }
         let accounts = ClaudeAccounts.shared
         return accounts.profiles.map {
             CompanionClaudeAccount(id: $0.id, name: $0.name, email: accounts.account(for: $0.id).status?.email)
