@@ -52,7 +52,7 @@ struct SidebarMeters: View {
 
     var body: some View {
         let summary = showsMac ? activity.summary : nil
-        let usage = showsPlan ? monitor.usage : nil
+        let usage = showsPlan && ClaudeAccounts.isShown ? monitor.usage : nil
         let simulators = showsSimulators ? watch.simulators : []
         Group {
             if summary != nil || usage != nil || !simulators.isEmpty {
