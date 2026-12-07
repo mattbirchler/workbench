@@ -116,12 +116,11 @@ enum Agents {
     nonisolated static func standardID(defaults: UserDefaults = .standard,
                                        installed: (String) -> Bool = AgentPrograms.isInstalled) -> AgentID {
         let codexOffered = isOffered(.codex, defaults: defaults, installed: installed)
-        guard let saved = defaults.string(forKey: defaultAgentKey) else {
-            // Nothing chosen: Claude, unless Codex is the only one here.
-            return codexOffered && installed("codex") && !installed("claude") ? .codex : .claude
-        }
+        // Claude when it's here, or when there's nothing else to run.
+        let fallback: AgentID = isOffered(.claude, defaults: defaults, installed: installed) ? .claude : .codex
+        guard let saved = defaults.string(forKey: defaultAgentKey) else { return fallback }
         let id = AgentID(rawValue: saved)
-        return id == .codex && codexOffered ? id : .claude
+        return id == .codex && codexOffered ? id : fallback
     }
 
     /// The agent a new tab runs when nothing says otherwise.
@@ -143,8 +142,15 @@ enum Agents {
     /// The agents with a switch: every one but Claude.
     static var optional: [any AgentProvider] { all.filter { $0.id != AgentID.standard } }
 
+    /// Claude is offered where it's installed, and also where nothing else
+    /// is, so there's always an agent to start (its tab then says how to
+    /// install it). Codex is offered where it's installed, unless you've
+    /// turned it off or on by hand.
     nonisolated static func isOffered(_ id: AgentID, defaults: UserDefaults = .standard,
                                       installed: (String) -> Bool = AgentPrograms.isInstalled) -> Bool {
+        if id == .claude {
+            return installed("claude") || !isOffered(.codex, defaults: defaults, installed: installed)
+        }
         guard id == .codex else { return true }
         if defaults.object(forKey: codexEnabledKey) != nil { return defaults.bool(forKey: codexEnabledKey) }
         return installed("codex")

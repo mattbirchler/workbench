@@ -24,7 +24,37 @@ struct AgentChoiceTests {
         defaults.set(true, forKey: Agents.codexEnabledKey)
         #expect(Agents.standardID(defaults: defaults, installed: missing) == .codex)
         defaults.set("something-newer", forKey: Agents.defaultAgentKey)
-        #expect(Agents.standardID(defaults: defaults, installed: missing) == .claude)
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
+        // Codex is on and Claude isn't here: Codex, whatever was saved.
+        #expect(Agents.standardID(defaults: defaults, installed: missing) == .codex)
+    }
+
+    @Test func aChosenClaudeGivesWayWhenOnlyCodexIsHere() {
+        let defaults = defaults()
+        defaults.set("claude", forKey: Agents.defaultAgentKey)
+        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .codex)
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
+        // Codex turned off: Claude, so there's still an agent to start.
+        defaults.set(false, forKey: Agents.codexEnabledKey)
+        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .claude)
+    }
+
+    @Test func claudeIsOfferedWhereItsInstalledOrNothingElseIs() {
+        let defaults = defaults()
+        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "claude" }))
+        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in true }))
+        // Only Codex here: no Claude.
+        #expect(!Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "codex" }))
+        // Nothing here: Claude, so there's always one agent on offer.
+        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
+        // Codex turned off by hand: Claude again, installed or not.
+        defaults.set(false, forKey: Agents.codexEnabledKey)
+        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "codex" }))
+        // Codex turned on by hand with neither installed: Codex alone.
+        defaults.set(true, forKey: Agents.codexEnabledKey)
+        #expect(!Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
+        // A saved Claude tab still has its provider either way.
+        #expect(Agents.provider(.claude)?.name == "Claude")
     }
 
     @Test func aMacWithOnlyCodexStartsCodexWithoutBeingTold() {
