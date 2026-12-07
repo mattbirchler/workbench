@@ -197,7 +197,7 @@ struct SidebarMeters: View {
                     let spent = PlanLimit.shortDollars(limit.resetsAt.map { $0 <= now } == true ? 0 : limit.dollars ?? 0)
                     return Meter(id: limit.id, percent: percent,
                                  elapsed: showsPace && budget != nil ? limit.elapsed(at: now) : nil,
-                                 color: budget == nil ? calm : UsageColor.quiet(for: percent, calm: calm),
+                                 color: budget == nil ? calm : UsageColor.quiet(for: limit, at: now, calm: calm),
                                  caption: spent, name: "Month",
                                  detail: budget.map { "of " + PlanLimit.shortDollars($0) } ?? "so far",
                                  spoken: UsageRing.spokenValue(limit, now: now),
@@ -205,7 +205,7 @@ struct SidebarMeters: View {
                 }
                 let left = limit.timeLeft(at: now)
                 return Meter(id: limit.id, percent: percent, elapsed: showsPace ? limit.elapsed(at: now) : nil,
-                             color: UsageColor.quiet(for: percent, calm: calm),
+                             color: UsageColor.quiet(for: limit, at: now, calm: calm),
                              caption: limit.shortName, name: limit.shortName,
                              detail: left.map { percent >= 100 ? "back in \($0)" : $0 } ?? " ",
                              spoken: UsageRing.spokenValue(limit, now: now))

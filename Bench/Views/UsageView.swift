@@ -538,7 +538,7 @@ private struct PlanCard: View {
                         Text(limit.name)
                             .frame(width: 90, alignment: .leading)
                         ProgressView(value: percent, total: 100)
-                            .tint(UsageColor.color(for: percent))
+                            .tint(UsageColor.color(for: limit, at: context.date))
                         Text("\(Int(percent.rounded()))%")
                             .monospacedDigit()
                             .frame(width: 40, alignment: .trailing)
@@ -571,6 +571,8 @@ private struct SpendCard: View {
             let now = context.date
             let spent = limit.flatMap { $0.resetsAt.map { $0 <= now } == true ? 0 : $0.dollars } ?? 0
             let percent = budget > 0 ? min(spent / budget * 100, 100) : 0
+            // Colored by pace against this budget, as the sidebar's Month ring is.
+            let color = UsageColor.color(for: PlanLimit.monthSpend(dollars: spent, budget: budget, now: now), at: now)
             VStack(alignment: .leading, spacing: 10) {
                 Text(title)
                     .font(.ui(size: 12, weight: .semibold))
@@ -585,13 +587,13 @@ private struct SpendCard: View {
                         Text("\(Int(percent.rounded()))%")
                             .fontWeight(.semibold)
                             .monospacedDigit()
-                            .foregroundStyle(UsageColor.color(for: percent))
+                            .foregroundStyle(color)
                     }
                 }
                 .font(.ui(size: 12))
                 if budget > 0 {
                     ProgressView(value: percent, total: 100)
-                        .tint(UsageColor.color(for: percent))
+                        .tint(color)
                 }
                 HStack(spacing: 8) {
                     Text("Monthly budget")

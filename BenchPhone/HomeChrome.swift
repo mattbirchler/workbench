@@ -117,14 +117,15 @@ struct HomeHeader: View {
     }
 }
 
-/// The fullest plan limit as a ring and a number. Tap for all of them.
+/// The plan limit most at risk of running out, as a ring and a number.
+/// Tap for all of them.
 struct UsagePill: View {
     let usage: PlanUsage
     let action: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            if let limit = usage.limits.max(by: { $0.percent(at: context.date) < $1.percent(at: context.date) }) {
+            if let limit = usage.mostAtRisk(at: context.date) {
                 Button(action: action) {
                     HStack(spacing: 7) {
                         UsageRing(limit: limit, now: context.date, size: 20, lineWidth: 3, showsPercent: false, showsPace: false)

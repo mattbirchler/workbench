@@ -684,7 +684,7 @@ private struct SidebarSettings: View {
         SettingsGroup(title: "Plan Usage") {
             SettingsRow("Show plan usage in the sidebar",
                         detail: "Rings at the foot of the sidebar for your Claude plan's limits.",
-                        more: "They show your plan's 5-hour, weekly, and per-model limits, and stay grey until a limit is half used. Rest the pointer on them for percentages and reset times. Accounts without plan limits, like API keys, get one ring for this month's estimated spending instead.",
+                        more: "They show your plan's 5-hour, weekly, and per-model limits, and stay grey while you're on pace to make it to the reset. They turn yellow if you'd run out a little early at your current pace, and orange if you'd run out well before. Rest the pointer on them for percentages and reset times. Accounts without plan limits, like API keys, get one ring for this month's estimated spending instead.",
                         isOn: $showsPlanUsage)
             SettingsRow("Mark how far into each window you are",
                         detail: "A tick on each ring: an arc past its tick is going faster than the window.",
