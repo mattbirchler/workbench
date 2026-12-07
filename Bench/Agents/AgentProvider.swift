@@ -145,15 +145,26 @@ enum Agents {
     /// Claude is offered where it's installed, and also where nothing else
     /// is, so there's always an agent to start (its tab then says how to
     /// install it). Codex is offered where it's installed, unless you've
-    /// turned it off or on by hand.
+    /// turned it off or on by hand. Turning it off does nothing on a Mac
+    /// where it's the only agent installed.
     nonisolated static func isOffered(_ id: AgentID, defaults: UserDefaults = .standard,
                                       installed: (String) -> Bool = AgentPrograms.isInstalled) -> Bool {
         if id == .claude {
             return installed("claude") || !isOffered(.codex, defaults: defaults, installed: installed)
         }
         guard id == .codex else { return true }
-        if defaults.object(forKey: codexEnabledKey) != nil { return defaults.bool(forKey: codexEnabledKey) }
+        if defaults.object(forKey: codexEnabledKey) != nil {
+            // Off only counts while there's another agent here to use instead.
+            return defaults.bool(forKey: codexEnabledKey) || (installed("codex") && !installed("claude"))
+        }
         return installed("codex")
+    }
+
+    /// The agents whose switch is shown: installed, with another agent
+    /// installed to use in their place.
+    static var switchable: [any AgentProvider] {
+        let here = all.filter { AgentPrograms.isInstalled($0.program) }
+        return here.count > 1 ? optional.filter { agent in here.contains { $0.id == agent.id } } : []
     }
 
     /// Nil for an agent this version doesn't have.

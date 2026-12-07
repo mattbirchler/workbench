@@ -34,9 +34,12 @@ struct AgentChoiceTests {
         defaults.set("claude", forKey: Agents.defaultAgentKey)
         #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .codex)
         #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
-        // Codex turned off: Claude, so there's still an agent to start.
+        // Codex turned off, but it's the only agent here: still Codex.
         defaults.set(false, forKey: Agents.codexEnabledKey)
-        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .claude)
+        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "codex" }) == .codex)
+        // Off counts once Claude is here too, or when neither is.
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in false }) == .claude)
     }
 
     @Test func claudeIsOfferedWhereItsInstalledOrNothingElseIs() {
@@ -47,9 +50,13 @@ struct AgentChoiceTests {
         #expect(!Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "codex" }))
         // Nothing here: Claude, so there's always one agent on offer.
         #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
-        // Codex turned off by hand: Claude again, installed or not.
+        // Codex turned off by hand where it's the only agent: the switch
+        // does nothing, so you aren't left with an agent that isn't here.
         defaults.set(false, forKey: Agents.codexEnabledKey)
-        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "codex" }))
+        #expect(Agents.isOffered(.codex, defaults: defaults, installed: { $0 == "codex" }))
+        #expect(!Agents.isOffered(.claude, defaults: defaults, installed: { $0 == "codex" }))
+        #expect(!Agents.isOffered(.codex, defaults: defaults, installed: { _ in true }))
+        #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
         // Codex turned on by hand with neither installed: Codex alone.
         defaults.set(true, forKey: Agents.codexEnabledKey)
         #expect(!Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))

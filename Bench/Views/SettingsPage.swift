@@ -49,7 +49,11 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Colors, fonts, and text size. The preview shows your choices as you make them."
         case .sidebar: "How your projects are sorted, and what the sidebar and the menu bar show while you work."
         case .notifications: "How Workbench gets your attention when an agent finishes or needs you, here and on your iPhone."
-        case .claude: "Claude Code and Codex: which you use, how their tabs open, and how their work is kept going and tidied up."
+        case .claude:
+            // Only the agents on this Mac are named.
+            Agents.offered.count > 1
+                ? "\(Agents.offered.map(\.wording.product).joined(separator: " and ")): which you use, how their tabs open, and how their work is kept going and tidied up."
+                : "How \(Agents.standard.wording.product) tabs open, and how their work is kept going and tidied up."
         case .accounts: "The accounts your agents sign in with. Give a project its own, like a work account for work projects."
         case .integrations: "Other services Workbench can read from, so agents can start from work you already have."
         case .shortcuts: "One-click tabs for commands you run often, and one-click messages to your agent."
@@ -1010,7 +1014,7 @@ private struct AgentChoiceSettings: View {
                 AgentStatusRow(agent: agent)
             }
             // A switch for an agent that's here but you'd rather not see.
-            ForEach(Agents.optional.filter { AgentPrograms.isInstalled($0.program) }, id: \.id) { agent in
+            ForEach(Agents.switchable, id: \.id) { agent in
                 AgentSwitchRow(name: agent.name, isOn: Agents.isOffered(agent.id), key: Agents.switchKey(for: agent.id)) {
                     refresh += 1
                     changed()

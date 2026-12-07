@@ -27,9 +27,24 @@ struct SettingsIndexTests {
     }
 
     @Test func everyWordHasToMatch() {
-        #expect(SettingsIndex.search("codex command").first?.title == "Codex command")
-        #expect(SettingsIndex.search("codex zebra").isEmpty)
+        #expect(SettingsIndex.search("codex command", shown: { _ in true }).first?.title == "Codex command")
+        #expect(SettingsIndex.search("codex zebra", shown: { _ in true }).isEmpty)
         #expect(SettingsIndex.search("   ").isEmpty)
+    }
+
+    @Test func rowsThatArentOnThePageArentFound() {
+        // A Mac with only Codex: nothing about Claude, and no switch to turn Codex off.
+        let codexOnly: (SettingsEntry.Need) -> Bool = { $0 == .codex || $0 == .noClaude }
+        #expect(SettingsIndex.search("claude", shown: codexOnly).allSatisfy { !$0.title.contains("Claude") })
+        #expect(SettingsIndex.search("claude command", shown: codexOnly).isEmpty)
+        #expect(SettingsIndex.search("plan usage", shown: codexOnly).isEmpty)
+        #expect(SettingsIndex.search("use codex", shown: codexOnly).isEmpty)
+        #expect(SettingsIndex.search("codex command", shown: codexOnly).first?.title == "Codex command")
+        #expect(SettingsIndex.search("usage", shown: codexOnly).contains { $0.title == "Usage" })
+        // With Claude, they're all back.
+        let claudeOnly: (SettingsEntry.Need) -> Bool = { $0 == .claude }
+        #expect(SettingsIndex.search("claude command", shown: claudeOnly).first?.title == "Claude command")
+        #expect(SettingsIndex.search("codex", shown: claudeOnly).allSatisfy { !$0.title.contains("Codex") })
     }
 
     @Test func entriesAreUniqueAndOnAPageInTheSidebar() {

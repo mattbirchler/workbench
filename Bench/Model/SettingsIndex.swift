@@ -13,6 +13,20 @@ struct SettingsEntry: Identifiable, Hashable {
     var anchor: String?
     /// Folded into the page's Advanced section, which opens for it.
     var isAdvanced = false
+    /// What has to be true for the row to be on its page. Nil for a row
+    /// that's always there.
+    var needs: Need?
+
+    /// Rows come and go with the agents on this Mac.
+    enum Need: Hashable {
+        case claude, noClaude, codex
+        /// More than one agent installed, so one can be switched off.
+        case agentSwitch
+        /// More than one agent on offer.
+        case agentChoice
+        /// Several accounts for some agent.
+        case accountChoice
+    }
 
     var id: String { page.rawValue + "/" + title }
 
@@ -51,9 +65,10 @@ enum SettingsIndex {
         .init(page: .sidebar, title: "Close tabs when a project goes Inactive", keywords: "memory tidy"),
         .init(page: .sidebar, title: "Show CPU and memory in the sidebar", keywords: "mac activity rings load meters"),
         .init(page: .sidebar, title: "Show running simulators in the sidebar", keywords: "xcode ios simulator count"),
-        .init(page: .sidebar, title: "Show plan usage in the sidebar", keywords: "claude limits rings weekly 5-hour meters"),
-        .init(page: .sidebar, title: "Mark how far into each window you are", keywords: "pace tick plan usage"),
-        .init(page: .sidebar, title: "Usage and costs", keywords: "tokens spend price api money"),
+        .init(page: .sidebar, title: "Show plan usage in the sidebar", keywords: "claude limits rings weekly 5-hour meters", needs: .claude),
+        .init(page: .sidebar, title: "Mark how far into each window you are", keywords: "pace tick plan usage", needs: .claude),
+        .init(page: .sidebar, title: "Usage and costs", keywords: "tokens spend price api money", needs: .claude),
+        .init(page: .sidebar, title: "Usage", keywords: "tokens spend", needs: .noClaude),
         .init(page: .sidebar, title: "Show Workbench in the menu bar", keywords: "icon status item"),
         .init(page: .sidebar, title: "Show sessions as a Live Activity", keywords: "menu bar dynamic island"),
 
@@ -64,24 +79,24 @@ enum SettingsIndex {
 
         // Agents
         .init(page: .claude, title: "Coding Agents", keywords: "claude code codex install sign in version"),
-        .init(page: .claude, title: "Use Codex", keywords: "openai agent switch"),
-        .init(page: .claude, title: "New tabs run", keywords: "default agent claude codex"),
+        .init(page: .claude, title: "Use Codex", keywords: "openai agent switch", needs: .agentSwitch),
+        .init(page: .claude, title: "New tabs run", keywords: "default agent claude codex", needs: .agentChoice),
         .init(page: .claude, title: "Show new agent tabs as", keywords: "chat terminal view"),
-        .init(page: .claude, title: "Open artifacts", keywords: "links browser tab pages claude.ai"),
+        .init(page: .claude, title: "Open artifacts", keywords: "links browser tab pages claude.ai", needs: .claude),
         .init(page: .claude, title: "Keep agents working while Workbench restarts", keywords: "keep working quit update background sessions"),
         .init(page: .claude, title: "Clean up merged agents automatically", keywords: "worktree branch delete merged"),
         .init(page: .claude, title: "Recaps when an agent finishes", keywords: "summary written background"),
-        .init(page: .claude, title: "Claude command", keywords: "wrapper script flags permission mode custom", isAdvanced: true),
-        .init(page: .claude, title: "Codex command", keywords: "wrapper script flags custom", isAdvanced: true),
+        .init(page: .claude, title: "Claude command", keywords: "wrapper script flags permission mode custom", isAdvanced: true, needs: .claude),
+        .init(page: .claude, title: "Codex command", keywords: "wrapper script flags custom", isAdvanced: true, needs: .codex),
         .init(page: .claude, title: "Move removed worktrees to the Trash", keywords: "delete folder keep", isAdvanced: true),
         .init(page: .claude, title: "Where new worktrees go", keywords: "folder location path", isAdvanced: true),
 
         // Accounts
-        .init(page: .accounts, title: "Claude accounts", keywords: "sign in add account work personal plan", anchor: "Claude Code"),
-        .init(page: .accounts, title: "Codex accounts", keywords: "sign in add account openai", anchor: "Codex"),
-        .init(page: .accounts, title: "Accounts for each project", keywords: "work personal per project", anchor: "Projects"),
-        .init(page: .accounts, title: "Look for accounts on this Mac", keywords: "claude_config_dir scan find", isAdvanced: true),
-        .init(page: .accounts, title: "Add a folder yourself", keywords: "claude_config_dir account", isAdvanced: true),
+        .init(page: .accounts, title: "Claude accounts", keywords: "sign in add account work personal plan", anchor: "Claude Code", needs: .claude),
+        .init(page: .accounts, title: "Codex accounts", keywords: "sign in add account openai", anchor: "Codex", needs: .codex),
+        .init(page: .accounts, title: "Accounts for each project", keywords: "work personal per project", anchor: "Projects", needs: .accountChoice),
+        .init(page: .accounts, title: "Look for accounts on this Mac", keywords: "claude_config_dir scan find", isAdvanced: true, needs: .claude),
+        .init(page: .accounts, title: "Add a folder yourself", keywords: "claude_config_dir account", isAdvanced: true, needs: .claude),
 
         // Integrations
         .init(page: .integrations, title: "Linear", keywords: "api key tickets issues connect"),
@@ -118,13 +133,15 @@ enum SettingsIndex {
 
     /// The entries that have every word of `query` somewhere in their
     /// title, their page's name or their keywords: titles that start with
-    /// what was typed first, then other titles, then the rest.
-    static func search(_ query: String) -> [SettingsEntry] {
+    /// what was typed first, then other titles, then the rest. Rows that
+    /// aren't on their page on this Mac are left out.
+    static func search(_ query: String, shown: ((SettingsEntry.Need) -> Bool)? = nil) -> [SettingsEntry] {
+        let shown = shown ?? { isShown($0) }
         let words = fold(query).split(separator: " ").map(String.init)
         guard !words.isEmpty else { return [] }
         let whole = words.joined(separator: " ")
         var ranked: [(rank: Int, order: Int, entry: SettingsEntry)] = []
-        for (order, entry) in entries.enumerated() {
+        for (order, entry) in entries.enumerated() where entry.needs.map(shown) ?? true {
             let title = fold(entry.title)
             let all = title + " " + fold(entry.page.title) + " " + fold(entry.keywords)
             guard words.allSatisfy(all.contains) else { continue }
@@ -141,6 +158,19 @@ enum SettingsIndex {
             ranked.append((rank, order, entry))
         }
         return ranked.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }.map(\.entry)
+    }
+
+    /// Whether the rows with this need are on their page right now. The
+    /// same checks the pages make.
+    static func isShown(_ need: SettingsEntry.Need) -> Bool {
+        switch need {
+        case .claude: ClaudeAccounts.isShown
+        case .noClaude: !ClaudeAccounts.isShown
+        case .codex: CodexAccountsGroup.isShown
+        case .agentSwitch: !Agents.switchable.isEmpty
+        case .agentChoice: Agents.offered.count > 1
+        case .accountChoice: ClaudeAccounts.hasChoice || CodexAccountsGroup.hasChoice
+        }
     }
 
     private static func fold(_ text: String) -> String {
