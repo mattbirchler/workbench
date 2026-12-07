@@ -316,8 +316,26 @@ private struct ChatBody: View {
     /// Starting takes a second or two, longer when resuming a long session.
     private static let startingGrace: Double = 8
 
-    /// An image is being dragged over the chat.
-    @State private var dropTargeted = false
+    /// What a drag over the chat would do when dropped, if anything.
+    @State private var dropTargeted: ImageDropCatcher.Drop?
+
+    /// Types dropped paths where the cursor is when the message box has
+    /// it, or at the end of the draft otherwise, with a space after so
+    /// what comes next doesn't run into them.
+    private func insertDropped(_ paths: String) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable,
+           editor.string == ComposerDraft.fieldText(for: draft) {
+            let range = editor.selectedRange()
+            let before = (editor.string as NSString).substring(to: range.location)
+            editor.insertText(Self.spaced(paths, after: before) + " ", replacementRange: range)
+        } else {
+            draft += Self.spaced(paths, after: draft) + " "
+        }
+    }
+
+    private static func spaced(_ text: String, after preceding: String) -> String {
+        preceding.isEmpty || preceding.last?.isWhitespace == true ? text : " " + text
+    }
     /// A card a command put above the message box, if one is showing.
     @State private var commandCard: CommandCard?
 
@@ -350,17 +368,19 @@ private struct ChatBody: View {
             ChatTiming.note("chat showing", tab: source.timingID, details: "\(screen) messages=\(source.messages?.count ?? 0)")
         }
         .overlay {
-            ImageDropCatcher(canDrop: session?.canReply ?? false, targeted: { dropTargeted = $0 }) { pasteboard in
+            ImageDropCatcher(canDrop: session?.canReply ?? false, canDropPaths: source.folderRoot != nil,
+                             targeted: { dropTargeted = $0 }) { pasteboard in
                 attachments += RemoteAttachment.pasted(from: pasteboard, numberedFrom: attachments.count + 1)
+                if source.folderRoot != nil, let paths = ImageDropCatcher.pathText(from: pasteboard) { insertDropped(paths) }
             }
         }
         .overlay {
-            if dropTargeted {
+            if let dropTargeted {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        Label("Drop to attach", systemImage: "photo.badge.plus")
+                        Label(dropTargeted.label, systemImage: dropTargeted.symbol)
                             .font(.ui(size: 14, weight: .semibold))
                             .foregroundStyle(palette.accent)
                     }
@@ -1109,26 +1129,63 @@ struct RemoteAttachment: Identifiable, Equatable {
     }
 }
 
-/// Takes pictures dropped anywhere on the chat and attaches them to the
-/// next message, the same as pasting them. Other files are turned away.
-/// It's an AppKit view so it sits above the message box: otherwise the
-/// box would take a dropped file and type its path. Clicks pass through.
+/// Takes things dropped anywhere on the chat. Pictures are attached to
+/// the next message, the same as pasting them. Other files and folders
+/// type their paths into the message box, as they would in the terminal,
+/// but only where the session is on this Mac. It's an AppKit view so it
+/// sits above the message box, which would otherwise take every drop
+/// itself. Clicks pass through.
 struct ImageDropCatcher: NSViewRepresentable {
     let canDrop: Bool
-    let targeted: (Bool) -> Void
+    /// Whether paths on this Mac mean anything to the session.
+    let canDropPaths: Bool
+    let targeted: (Drop?) -> Void
     let drop: (NSPasteboard) -> Void
+
+    init(canDrop: Bool, canDropPaths: Bool, targeted: @escaping (Drop?) -> Void, drop: @escaping (NSPasteboard) -> Void) {
+        self.canDrop = canDrop
+        self.canDropPaths = canDropPaths
+        self.targeted = targeted
+        self.drop = drop
+    }
+
+    /// Pictures only, with a plain on/off hint.
+    init(canDrop: Bool, targeted: @escaping (Bool) -> Void, drop: @escaping (NSPasteboard) -> Void) {
+        self.init(canDrop: canDrop, canDropPaths: false, targeted: { targeted($0 != nil) }, drop: drop)
+    }
+
+    /// What a drop does, for the hint shown while dragging.
+    enum Drop: Equatable {
+        case attach, paths
+
+        var label: String { self == .attach ? "Drop to attach" : "Drop to add the path" }
+        var symbol: String { self == .attach ? "photo.badge.plus" : "doc.badge.plus" }
+    }
+
+    /// The escaped paths of the files and folders on a pasteboard that
+    /// aren't pictures, or nil when there are none.
+    static func pathText(from pasteboard: NSPasteboard) -> String? {
+        let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return TerminalDrop.text(forPaths: files.filter { !isPicture($0) }.map(\.path))
+    }
+
+    private static func isPicture(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .image) == true
+    }
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }
 
     func updateNSView(_ view: CatcherView, context: Context) {
         view.canDrop = canDrop
+        view.canDropPaths = canDropPaths
         view.targeted = targeted
         view.drop = drop
     }
 
     final class CatcherView: NSView {
         var canDrop = false
-        var targeted: (Bool) -> Void = { _ in }
+        var canDropPaths = false
+        var targeted: (Drop?) -> Void = { _ in }
         var drop: (NSPasteboard) -> Void = { _ in }
 
         override init(frame: NSRect) {
@@ -1140,22 +1197,27 @@ struct ImageDropCatcher: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        private func operation(_ info: NSDraggingInfo) -> NSDragOperation {
-            canDrop && RemoteAttachment.hasPicture(info.draggingPasteboard) ? .copy : []
+        /// Paths win the hint when there are any, since a picture
+        /// dropped with them is attached all the same.
+        private func kind(_ info: NSDraggingInfo) -> Drop? {
+            guard canDrop else { return nil }
+            let pasteboard = info.draggingPasteboard
+            if canDropPaths, ImageDropCatcher.pathText(from: pasteboard) != nil { return .paths }
+            return RemoteAttachment.hasPicture(pasteboard) ? .attach : nil
         }
 
         override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-            let operation = operation(info)
-            targeted(!operation.isEmpty)
-            return operation
+            let kind = kind(info)
+            targeted(kind)
+            return kind == nil ? [] : .copy
         }
 
-        override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { operation(info) }
-        override func draggingExited(_ info: NSDraggingInfo?) { targeted(false) }
-        override func draggingEnded(_ info: NSDraggingInfo) { targeted(false) }
+        override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { kind(info) == nil ? [] : .copy }
+        override func draggingExited(_ info: NSDraggingInfo?) { targeted(nil) }
+        override func draggingEnded(_ info: NSDraggingInfo) { targeted(nil) }
 
         override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
-            guard !operation(info).isEmpty else { return false }
+            guard kind(info) != nil else { return false }
             drop(info.draggingPasteboard)
             return true
         }
