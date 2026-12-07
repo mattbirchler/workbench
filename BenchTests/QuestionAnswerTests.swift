@@ -6,6 +6,8 @@ import Testing
 /// The keys that answer Claude's question picker. Checked against Claude
 /// Code 2.1.327: a plain question takes a number, but one with previews
 /// shows them side by side, where a number only moves and Return picks.
+/// Multiple choice checked against 2.1.339: numbers tick, Right moves to
+/// the next question, or to Submit when there's only one.
 @MainActor
 struct QuestionAnswerTests {
     private let plain = CompanionQuestion(question: "Which layout?", options: [.init(label: "Rows"), .init(label: "Columns")])
@@ -53,6 +55,24 @@ struct QuestionAnswerTests {
         var multi = previews
         multi.multiSelect = true
         #expect(!multi.hasPreviews)
-        #expect(steps([multi], [.init(selected: [0, 1])]) == [.key(.digit(1)), .key(.digit(2)), .key(.rightArrow)])
+        #expect(steps([multi], [.init(selected: [0, 1])])
+            == [.key(.digit(1)), .key(.digit(2)), .key(.rightArrow), .key(.returnKey)])
+    }
+
+    /// A lone multiple-choice question has a Submit row under its options.
+    /// Right only moves there, so Return has to follow or nothing is sent.
+    @Test func aLoneMultipleChoiceQuestionPressesSubmit() {
+        var multi = plain
+        multi.multiSelect = true
+        #expect(steps([multi], [.init(selected: [1])]) == [.key(.digit(2)), .key(.rightArrow), .key(.returnKey)])
+    }
+
+    /// With more questions, Right moves on to the next one, and one Return
+    /// at the end confirms "Submit answers".
+    @Test func multipleChoiceAmongSeveralMovesOn() {
+        var multi = plain
+        multi.multiSelect = true
+        #expect(steps([multi, plain], [.init(selected: [0, 1]), .init(selected: [1])])
+            == [.key(.digit(1)), .key(.digit(2)), .key(.rightArrow), .key(.digit(2)), .key(.returnKey)])
     }
 }
