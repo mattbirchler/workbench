@@ -22,6 +22,17 @@ struct ClaudeAccountsSettings: View {
         if !found.isEmpty {
             FoundNote(count: found.count)
         }
+        if ClaudeAccounts.isShown { claudeGroup }
+        if CodexAccountsGroup.isShown {
+            CodexAccountsGroup()
+        }
+        if ClaudeAccounts.hasChoice || CodexAccountsGroup.hasChoice {
+            ProjectAccounts()
+        }
+        if ClaudeAccounts.isShown { claudeAdvanced }
+    }
+
+    private var claudeGroup: some View {
         SettingsGroup(title: "Claude Code",
                       footer: "Each account has its own sign-in, plan limits, and past conversations. Projects use your main account unless you pick another, and agents on a branch use their project's account.") {
             ForEach(Array(accounts.profiles.enumerated()), id: \.element.id) { index, profile in
@@ -35,29 +46,6 @@ struct ClaudeAccountsSettings: View {
             HStack {
                 Button("Add Account…") { adding = true }
                 Spacer()
-            }
-        }
-        if CodexAccountsGroup.isShown {
-            CodexAccountsGroup()
-        }
-        if accounts.hasSeveral || CodexAccountsGroup.hasChoice {
-            ProjectAccounts()
-        }
-        SettingsAdvanced(page: .accounts, summary: "Accounts you set up yourself in Terminal.") {
-            SettingsGroup(title: "Already Use Another Claude Account?",
-                          footer: "Workbench looks for folders like ~/.claude-work, and for CLAUDE_CONFIG_DIR in your shell profile, each time it opens. Signed-in ones are added here for you.") {
-                SettingsRow(title: "Look for accounts on this Mac",
-                            detail: "For an account you set up in Terminal with CLAUDE_CONFIG_DIR.") {
-                    if accounts.isScanning {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Button("Look Again") { accounts.scan() }
-                    }
-                }
-                SettingsRow(title: "Add a folder yourself",
-                            detail: "Pick the folder CLAUDE_CONFIG_DIR points to, if Workbench didn't find it.") {
-                    Button("Choose Folder…", action: chooseFolder)
-                }
             }
         }
         .onAppear {
@@ -88,6 +76,26 @@ struct ClaudeAccountsSettings: View {
                 renaming = nil
             }
             Button("Cancel", role: .cancel) { renaming = nil }
+        }
+    }
+
+    private var claudeAdvanced: some View {
+        SettingsAdvanced(page: .accounts, summary: "Accounts you set up yourself in Terminal.") {
+            SettingsGroup(title: "Already Use Another Claude Account?",
+                          footer: "Workbench looks for folders like ~/.claude-work, and for CLAUDE_CONFIG_DIR in your shell profile, each time it opens. Signed-in ones are added here for you.") {
+                SettingsRow(title: "Look for accounts on this Mac",
+                            detail: "For an account you set up in Terminal with CLAUDE_CONFIG_DIR.") {
+                    if accounts.isScanning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Look Again") { accounts.scan() }
+                    }
+                }
+                SettingsRow(title: "Add a folder yourself",
+                            detail: "Pick the folder CLAUDE_CONFIG_DIR points to, if Workbench didn't find it.") {
+                    Button("Choose Folder…", action: chooseFolder)
+                }
+            }
         }
     }
 
@@ -221,7 +229,7 @@ private struct ProjectAccounts: View {
 
     var body: some View {
         let projects = store.topLevelProjects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let claude = ClaudeAccounts.shared.hasSeveral
+        let claude = ClaudeAccounts.hasChoice
         let codex = CodexAccountsGroup.hasChoice
         SettingsGroup(title: "Projects",
                       footer: "The account each project's new tabs sign in with. Tabs already open keep the account they started with. You can also switch from a project's menu in the sidebar, or the arrow next to + in the tab bar.") {
@@ -305,6 +313,14 @@ extension ClaudeAccounts {
     }
 }
 
+extension ClaudeAccounts {
+    /// True when Claude is on offer, so its accounts belong in menus and
+    /// Settings. A Mac with only Codex doesn't see them.
+    static var isShown: Bool { Agents.isOffered(.claude) }
+    /// True when there's a Claude account to pick between for each project.
+    static var hasChoice: Bool { isShown && shared.hasSeveral }
+}
+
 // MARK: - Choosing a project's account
 
 /// The accounts to pick from for a project, then ways to add or manage
@@ -313,29 +329,42 @@ struct ProjectAccountMenuItems: View {
     @Environment(AppStore.self) private var store
     let projectID: UUID
 
-    /// What a menu holding these is called: "Claude Account", or
-    /// "Accounts" once Codex has accounts to pick from too.
-    static var title: String { CodexAccountsGroup.hasChoice ? "Accounts" : "Claude Account" }
+    /// What a menu holding these is called: "Claude Account" or "Codex
+    /// Account" for one agent, "Accounts" when both have accounts to pick.
+    static var title: String {
+        guard CodexAccountsGroup.hasChoice else { return "Claude Account" }
+        return ClaudeAccounts.isShown ? "Accounts" : "Codex Account"
+    }
     /// True when a project has an account to pick for any agent.
-    static var hasChoice: Bool { ClaudeAccounts.shared.hasSeveral || CodexAccountsGroup.hasChoice }
+    static var hasChoice: Bool { ClaudeAccounts.hasChoice || CodexAccountsGroup.hasChoice }
+    /// True when the menu has anything in it: Claude's, which can always
+    /// add another account, or Codex's when there's a choice.
+    static var isShown: Bool { ClaudeAccounts.isShown || CodexAccountsGroup.hasChoice }
 
     var body: some View {
-        if CodexAccountsGroup.hasChoice {
+        let claude = ClaudeAccounts.isShown
+        if claude && CodexAccountsGroup.hasChoice {
             Section("Claude Code") { claudeChoices }
             Section("Codex") { codexChoices }
-        } else {
+        } else if claude {
             claudeChoices
+        } else {
+            codexChoices
         }
         Divider()
         let accounts = ClaudeAccounts.shared
-        Button(accounts.hasSeveral ? "Add Another Claude Account…" : "Use Another Claude Account…") {
-            store.addsClaudeAccount = true
-            store.settingsSection = .accounts
+        if claude {
+            Button(accounts.hasSeveral ? "Add Another Claude Account…" : "Use Another Claude Account…") {
+                store.addsClaudeAccount = true
+                store.settingsSection = .accounts
+            }
         }
-        if accounts.hasSeveral || CodexAccountsGroup.hasChoice {
+        if hasChoice {
             Button("Manage Accounts…") { store.settingsSection = .accounts }
         }
     }
+
+    private var hasChoice: Bool { Self.hasChoice }
 
     @ViewBuilder private var claudeChoices: some View {
         let accounts = ClaudeAccounts.shared
@@ -368,7 +397,7 @@ struct AccountsFoundBanner: View {
     var body: some View {
         let accounts = ClaudeAccounts.shared
         let found = accounts.newlyFound.map { accounts.profile($0) }.filter { !$0.isMain }
-        if !found.isEmpty {
+        if !found.isEmpty && ClaudeAccounts.isShown {
             InfoBanner(symbol: "person.2.fill", text: message(found),
                        action: ("Choose Projects…", { store.settingsSection = .accounts }),
                        dismiss: { accounts.dismissFound() })

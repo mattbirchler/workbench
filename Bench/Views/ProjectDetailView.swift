@@ -775,7 +775,7 @@ private struct NewTabMenu: View {
 
     private var help: String {
         let base = "New Tab (⌘T). Use the arrow to open one kind of tab directly, or for shortcuts and past sessions (⌘Y)"
-        return accounts.hasSeveral ? "\(base). New tabs here use your \(newTabAccount.name) account." : base
+        return ClaudeAccounts.hasChoice ? "\(base). New tabs here use your \(newTabAccount.name) account." : base
     }
 
     var body: some View {
@@ -786,7 +786,7 @@ private struct NewTabMenu: View {
             ForEach(agents, id: \.id) { agent in
                 Button("New \(agent.name) Tab") { store.addTab(.agent, to: project.id, agent: agent.id) }
             }
-            if accounts.hasSeveral {
+            if ClaudeAccounts.hasChoice {
                 // A one-off tab on another account, without changing the project's.
                 Menu("New Claude Tab As") {
                     ForEach(accounts.profiles) { profile in
@@ -847,7 +847,7 @@ private struct NewTabMenu: View {
         // The main account gets no mark, so a dot never reads as an alert
         // on every project.
         .overlay(alignment: .topLeading) {
-            if accounts.hasSeveral, !newTabAccount.isMain {
+            if ClaudeAccounts.hasChoice, !newTabAccount.isMain {
                 Circle()
                     .fill(AccountBadge.color(accounts.index(of: newTabAccount.id)))
                     .frame(width: 6, height: 6)
@@ -857,7 +857,7 @@ private struct NewTabMenu: View {
             }
         }
         .accessibilityLabel("New Tab")
-        .accessibilityValue(accounts.hasSeveral ? newTabAccount.name : "")
+        .accessibilityValue(ClaudeAccounts.hasChoice ? newTabAccount.name : "")
         .help(help)
         .popover(isPresented: $store.showsHistory, arrowEdge: .bottom) {
             HistoryPopover(project: project) { store.showsHistory = false }

@@ -268,6 +268,10 @@ nonisolated enum AgentPrograms {
     }
 
     static func isInstalled(_ program: String) -> Bool {
+        #if DEBUG
+        // BENCH_AGENTS_MISSING=claude acts as if it weren't installed (see AgentSetup.state).
+        if ProcessInfo.processInfo.environment["BENCH_AGENTS_MISSING"]?.split(separator: ",").contains(Substring(program)) == true { return false }
+        #endif
         lock.lock()
         if let hit = known[program], Date().timeIntervalSince(hit.at) < 30 { lock.unlock(); return hit.found }
         lock.unlock()
