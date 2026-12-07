@@ -9,6 +9,8 @@ struct ChatHelpCard: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.dockCardStyle) private var style
     let commands: [SlashCommand]
+    /// The heading over the agent's own commands: "Claude Code", "Codex".
+    var product = "Claude Code"
     let pick: (SlashCommand) -> Void
     let close: () -> Void
     @State private var contentHeight: CGFloat = 0
@@ -22,10 +24,10 @@ struct ChatHelpCard: View {
 
     /// The commands by where they come from: Claude Code's own first, then
     /// the project's, yours, and each plugin's, every group in name order.
-    static func sections(_ commands: [SlashCommand]) -> [Section] {
+    static func sections(_ commands: [SlashCommand], product: String = "Claude Code") -> [Section] {
         let sorted = commands.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         var sections = [
-            Section(title: "Claude Code", commands: sorted.filter { $0.source == .builtIn }),
+            Section(title: product, commands: sorted.filter { $0.source == .builtIn }),
             Section(title: "This project", commands: sorted.filter { $0.source == .project }),
             Section(title: "Yours", commands: sorted.filter { $0.source == .user }),
         ]
@@ -63,12 +65,12 @@ struct ChatHelpCard: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(Self.sections(commands)) { section in
+                    ForEach(Array(Self.sections(commands, product: product).enumerated()), id: \.element.id) { index, section in
                         Text(section.title)
                             .font(style.caption.weight(.semibold))
                             .foregroundStyle(palette.inkMuted)
                             .padding(.horizontal, 8)
-                            .padding(.top, section.id == "Claude Code" ? 0 : 10)
+                            .padding(.top, index == 0 ? 0 : 10)
                             .padding(.bottom, 3)
                         ForEach(section.commands) { command in
                             HelpRow(command: command) { pick(command) }

@@ -165,8 +165,10 @@ final class LocalChatSource: ChatSource {
                 rows.append(ChatStatusRow(label: "Context", value: "\(ContextUsage.short(tokens)) of \(ContextUsage.short(window)) tokens (\(tokens * 100 / window)%)"))
             }
         }
+        // The account and version rows are Claude's: not for another agent's tab.
+        let isClaude = (tab.provider ?? Agents.standard).id == .claude
         let accounts = ClaudeAccounts.shared
-        if let status = accounts.account(for: tab.claudeAccountID).status {
+        if isClaude, let status = accounts.account(for: tab.claudeAccountID).status {
             var parts = [status.summary]
             if let email = status.email, !email.isEmpty { parts.append(email) }
             if accounts.hasSeveral { parts.insert(accounts.profile(tab.claudeAccountID).name, at: 0) }
@@ -178,7 +180,7 @@ final class LocalChatSource: ChatSource {
         if let path {
             rows.append(ChatStatusRow(label: "Session", value: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent))
         }
-        if let version = ClaudeCodeVersion.shared.current() {
+        if isClaude, let version = ClaudeCodeVersion.shared.current() {
             rows.append(ChatStatusRow(label: "Claude Code", value: version))
         }
         rows.append(ChatStatusRow(label: "Workbench", value: AppVersion.current.long))

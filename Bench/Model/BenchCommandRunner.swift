@@ -446,7 +446,9 @@ final class BenchCommandRunner {
             let root = root(of: home)
             shown = family(of: home)
             top["project"] = root.name
-            top["claudeAccount"] = ClaudeAccounts.shared.profile(store.claudeAccountID(for: root.id)).name
+            if ClaudeAccounts.isShown {
+                top["claudeAccount"] = ClaudeAccounts.shared.profile(store.claudeAccountID(for: root.id)).name
+            }
         }
         if let phones = phones?() { top["pairedPhones"] = phones }
         let entries = shown.map { report($0, caller: caller) }
@@ -471,8 +473,9 @@ final class BenchCommandRunner {
         guard let home = BenchTarget.home(tabID: call.request.tabID, folder: call.request.folder, among: targets),
               let project = store.project(home.id) else { return "the command line" }
         let place = project.isWorktree ? "the agent “\(label(project))” in \(root(of: home).name)" : "the project \(project.name)"
-        let isAgent = project.tabs.first { $0.id == call.request.tabID }?.kind == .agent
-        return (isAgent ? "the Claude session in " : "a shell tab in ") + place
+        let tab = project.tabs.first { $0.id == call.request.tabID }
+        let name = (tab?.provider ?? Agents.standard).name
+        return (tab?.kind == .agent ? "the \(name) session in " : "a shell tab in ") + place
     }
 
     private func send(_ call: Call) throws -> String {
@@ -802,6 +805,9 @@ final class BenchCommandRunner {
         }
         if call.wantsJSON {
             return json(["claudeAccount": account, "limits": limits, "updated": Self.stamp(usage?.updated) ?? NSNull()] as [String: Any])
+        }
+        guard ClaudeAccounts.isShown || !limits.isEmpty else {
+            return "Workbench reads plan limits from Claude Code, which isn't installed on this Mac. The Usage page (View > Usage) has the tokens your sessions used."
         }
         guard !limits.isEmpty else {
             return "Workbench has no plan limits for the Claude account “\(account)” yet. An account that pays per token has none."

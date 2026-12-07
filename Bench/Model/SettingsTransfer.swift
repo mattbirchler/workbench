@@ -25,7 +25,7 @@ nonisolated enum SettingsTransfer {
             case .shortcuts: "Shortcuts"
             case .appearance: "Appearance"
             case .settings: "Other settings"
-            case .accounts: "Claude accounts"
+            case .accounts: "Accounts"
             case .pairedMacs: "Paired Macs"
             }
         }

@@ -585,7 +585,8 @@ private struct ChatBody: View {
                         .transition(ChatMotion.card)
                 }
                 if commandCard == .help {
-                    ChatHelpCard(commands: source.slashCommands.map(\.inLocalChat)) { command in
+                    ChatHelpCard(commands: source.slashCommands.map(\.inLocalChat),
+                                 product: Agents.all.first { $0.name == session.agentTitle }?.wording.product ?? "Claude Code") { command in
                         commandCard = nil
                         draft = command.completion
                     } close: {

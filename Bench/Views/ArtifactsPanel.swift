@@ -92,7 +92,9 @@ struct ArtifactsPanel: View {
         } else if let links {
             if links.isEmpty {
                 EmptyStateScaffold(title: "No Artifacts Yet",
-                                   message: "Pages Claude publishes for this project, like dashboards and mockups, show up here. So do local servers running in its tabs.",
+                                   message: ClaudeAccounts.isShown
+                                       ? "Pages Claude publishes for this project, like dashboards and mockups, show up here. So do local servers running in its tabs."
+                                       : "Local servers running in this project's tabs show up here.",
                                    size: .compact) {
                     ArtifactsEmptyIllustration(appeared: $0)
                 }
