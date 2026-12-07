@@ -128,10 +128,6 @@ struct SidebarMeters: View {
                        openUsage: {
                            showsCard = false
                            store.showsUsage = true
-                       },
-                       openAccounts: {
-                           showsCard = false
-                           store.settingsSection = .accounts
                        })
             .onHover { overCard = $0; hoverChanged() }
         }
@@ -355,7 +351,6 @@ private struct MetersCard: View {
     let showsPace: Bool
     let accountID: UUID
     let openUsage: () -> Void
-    let openAccounts: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -373,7 +368,7 @@ private struct MetersCard: View {
             }
             if let usage {
                 PlanUsageDetails(usage: usage, showsPace: showsPace, accountID: accountID,
-                                 openUsage: openUsage, openAccounts: openAccounts)
+                                 openUsage: openUsage)
             }
         }
         .padding(16)
