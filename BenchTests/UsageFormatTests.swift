@@ -18,3 +18,43 @@ struct UsageFormatTests {
         #expect(UsageFormat.tokens(value) == expected)
     }
 }
+
+/// What the Usage page says, given which agents the usage came from.
+@MainActor
+struct UsageWordingTests {
+    private func range(_ models: [String], prefersTokens: Bool = false) -> UsageRange {
+        let today = UsageLedger.dayFormatter.string(from: .now)
+        var buckets: [UsageBucket: UsageTally] = [:]
+        for model in models {
+            buckets[UsageBucket(day: today, model: model, folder: "/tmp/x")] =
+                UsageTally(requests: 1, input: 1000, output: 500, cost: ModelPrice.price(for: model) == nil ? 0 : 1.5)
+        }
+        return UsageRange(days: 7, buckets: buckets, prefersTokens: prefersTokens)
+    }
+
+    @Test func claudeAloneReadsAsItAlwaysHas() {
+        let claude = range(["claude-opus-5-5"])
+        #expect(claude.hasPrices && !claude.hasUnpriced && !claude.showsTokens)
+        #expect(UsageView.subtitle(claude) == "at Claude API prices in the last 7 days")
+        #expect(UsageView.footnote(hasPrices: true, unpricedAgents: []).hasPrefix("Estimated from the session logs Claude Code keeps"))
+    }
+
+    @Test func codexAloneIsInTokensWithNoClaudePrices() {
+        let codex = range(["gpt-5.5"])
+        #expect(!codex.hasPrices && codex.hasUnpriced)
+        // Asked for cost, shown tokens: there's nothing to price.
+        #expect(codex.showsTokens)
+        #expect(UsageView.subtitle(codex) == "tokens in the last 7 days")
+        let note = UsageView.footnote(hasPrices: false, unpricedAgents: ["Codex"])
+        #expect(note.hasPrefix("Codex usage comes from") && !note.contains("Claude") && !note.contains("Anthropic"))
+    }
+
+    @Test func bothSayTheCostIsClaudesOnly() {
+        let both = range(["claude-opus-5-5", "gpt-5.5"])
+        #expect(both.hasPrices && both.hasUnpriced && !both.showsTokens)
+        #expect(UsageView.subtitle(both) == "for Claude at API prices in the last 7 days")
+        #expect(UsageView.subtitle(range(["claude-opus-5-5", "gpt-5.5"], prefersTokens: true)).hasSuffix("for Claude at API prices"))
+        let note = UsageView.footnote(hasPrices: true, unpricedAgents: ["Codex"])
+        #expect(note.contains("Claude Code usage") && note.contains("Codex usage"))
+    }
+}
