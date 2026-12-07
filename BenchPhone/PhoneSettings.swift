@@ -641,12 +641,12 @@ private struct MonthSpendPanel: View {
                             Text("\(Int(percent.rounded()))%")
                                 .fontWeight(.semibold)
                                 .monospacedDigit()
-                                .foregroundStyle(UsageColor.color(for: percent))
+                                .foregroundStyle(UsageColor.color(for: limit, at: now))
                         }
                     }
                     if limit.budget != nil {
                         ProgressView(value: percent, total: 100)
-                            .tint(UsageColor.color(for: percent))
+                            .tint(UsageColor.color(for: limit, at: now))
                     }
                     if let reset = limit.resetsAt, reset > now {
                         Text("Starts over \(reset.formatted(.dateTime.month(.wide).day())).\(limit.budget == nil ? " Set a monthly budget in Usage on your Mac." : "")")

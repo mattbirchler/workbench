@@ -32,7 +32,7 @@ struct PlanUsageDetails: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 14) {
                 heading
-                if let hot = usage.limits.first(where: { $0.percent(at: now) >= 81 }) {
+                if let hot = usage.limits.first(where: { UsageColor.level(for: $0, at: now) == .hot }) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(hot.name) is at \(Int(hot.percent(at: now).rounded()))%. A lighter model can stretch what's left.")
                         if !accounts.hasSeveral, let openAccounts {
@@ -75,13 +75,13 @@ struct PlanUsageDetails: View {
                 Text("\(Int(percent.rounded()))%")
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                    .foregroundStyle(UsageColor.color(for: percent))
+                    .foregroundStyle(UsageColor.color(for: limit, at: now))
             }
             .font(.callout)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.primary.opacity(0.1))
-                    Capsule().fill(UsageColor.color(for: percent))
+                    Capsule().fill(UsageColor.color(for: limit, at: now))
                         .frame(width: proxy.size.width * percent / 100)
                     if showsPace, let elapsed = limit.elapsed(at: now) {
                         Capsule().fill(.primary.opacity(0.85))
@@ -129,7 +129,7 @@ struct SpendDetails: View {
             let percent = limit.percent(at: now)
             VStack(alignment: .leading, spacing: 14) {
                 AccountHeading(title: "This month", accountID: accountID)
-                if let budget = limit.budget, percent >= 81 {
+                if let budget = limit.budget, UsageColor.level(for: limit, at: now) == .hot {
                     Text(percent >= 100
                          ? "You've gone past this month's \(PlanLimit.dollarText(budget)) budget."
                          : "You've used \(Int(percent.rounded()))% of this month's budget. A lighter model costs less.")
@@ -150,14 +150,14 @@ struct SpendDetails: View {
                             Text("\(Int(percent.rounded()))%")
                                 .fontWeight(.semibold)
                                 .monospacedDigit()
-                                .foregroundStyle(UsageColor.color(for: percent))
+                                .foregroundStyle(UsageColor.color(for: limit, at: now))
                         }
                     }
                     if limit.budget != nil {
                         GeometryReader { proxy in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(.primary.opacity(0.1))
-                                Capsule().fill(UsageColor.color(for: percent))
+                                Capsule().fill(UsageColor.color(for: limit, at: now))
                                     .frame(width: proxy.size.width * percent / 100)
                                 if showsPace, let elapsed = limit.elapsed(at: now) {
                                     Capsule().fill(.primary.opacity(0.85))
