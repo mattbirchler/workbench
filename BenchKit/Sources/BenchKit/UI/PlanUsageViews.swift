@@ -1,18 +1,64 @@
 import SwiftUI
 
-/// Green under half, yellow to 80%, orange from 81%, as most Claude
-/// status lines color their limits.
+/// Colors for plan limits. A limit is colored by where it's headed: at
+/// your current pace, would you run out before it resets? Green (or a calm
+/// grey in the sidebar) while you'd finish the window with some left,
+/// yellow if you'd run out a little early, orange if well before or
+/// already out. Without a reset time it falls back to fixed thresholds:
+/// green under half, yellow to 80%, orange from 81%.
 public enum UsageColor {
-    public static func color(for percent: Double) -> Color {
-        percent >= 81 ? Color(red: 0.94, green: 0.54, blue: 0.24)
-            : percent >= 50 ? Color(red: 0.90, green: 0.76, blue: 0.29)
-            : Color(red: 0.37, green: 0.76, blue: 0.48)
+    /// How worried a limit's color should look.
+    public enum Level: Sendable, Equatable {
+        case fine, warm, hot
     }
 
-    /// The same scale, but `calm` grey until half used, so that in a quiet
+    /// Below this much used, a limit never warns, so the start of a window
+    /// doesn't overreact to a few busy minutes.
+    public static let quietBelow: Double = 20
+
+    /// Where `limit` lands at `now`. `projected` is the share you'd have
+    /// used by the reset at the pace so far: past 100% is yellow, past
+    /// 125% (or already at 100%) is orange.
+    public static func level(for limit: PlanLimit, at now: Date) -> Level {
+        let percent = limit.percent(at: now)
+        if percent >= 100 { return .hot }
+        if percent < quietBelow { return .fine }
+        guard let elapsed = limit.elapsed(at: now) else { return level(for: percent) }
+        guard elapsed > 0 else { return .hot }
+        let projected = percent / elapsed
+        return projected > 125 ? .hot : projected > 100 ? .warm : .fine
+    }
+
+    /// The fixed scale, for a limit without a known reset, or anything
+    /// else counted in percent.
+    public static func level(for percent: Double) -> Level {
+        percent >= 81 ? .hot : percent >= 50 ? .warm : .fine
+    }
+
+    public static func color(for level: Level) -> Color {
+        switch level {
+        case .hot: Color(red: 0.94, green: 0.54, blue: 0.24)
+        case .warm: Color(red: 0.90, green: 0.76, blue: 0.29)
+        case .fine: Color(red: 0.37, green: 0.76, blue: 0.48)
+        }
+    }
+
+    /// The fixed scale by percent alone: green under half, yellow to 80%,
+    /// orange from 81%.
+    public static func color(for percent: Double) -> Color {
+        color(for: level(for: percent))
+    }
+
+    /// A plan limit's color by its pace.
+    public static func color(for limit: PlanLimit, at now: Date) -> Color {
+        color(for: level(for: limit, at: now))
+    }
+
+    /// The same, but `calm` while the limit is fine, so that in a quiet
     /// sidebar color always means "look here".
-    public static func quiet(for percent: Double, calm: Color) -> Color {
-        percent >= 50 ? color(for: percent) : calm
+    public static func quiet(for limit: PlanLimit, at now: Date, calm: Color) -> Color {
+        let level = level(for: limit, at: now)
+        return level == .fine ? calm : color(for: level)
     }
 }
 
@@ -23,7 +69,7 @@ public struct UsageRing: View {
     let percent: Double
     /// How far through the window, 0 to 1, for the tick. Nil draws none.
     let elapsed: Double?
-    /// Nil follows the usage scale: green, yellow, orange.
+    /// Nil follows the fixed usage scale: green, yellow, orange.
     let tint: Color?
     let label: String
     let value: String
@@ -38,7 +84,9 @@ public struct UsageRing: View {
         // Spending without a budget has no share to show: the ring stays
         // empty and the middle says how much.
         let unbudgeted = limit.isSpend && limit.budget == nil
-        self.init(percent: limit.percent(at: now), elapsed: showsPace && !unbudgeted ? limit.elapsed(at: now) : nil, tint: nil,
+        // Colored by pace whether or not the tick is shown.
+        self.init(percent: limit.percent(at: now), elapsed: showsPace && !unbudgeted ? limit.elapsed(at: now) : nil,
+                  tint: UsageColor.color(for: limit, at: now),
                   size: size, lineWidth: lineWidth, showsPercent: showsPercent,
                   label: limit.name, value: Self.spokenValue(limit, now: now))
         if unbudgeted { center = limit.shortName }
