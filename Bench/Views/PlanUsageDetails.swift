@@ -9,10 +9,6 @@ struct PlanUsageDetails: View {
     /// Whose usage this is. Named in the heading once there's more than one.
     var accountID = ClaudeProfile.mainID
     let openUsage: () -> Void
-    /// Opens Settings > Claude Accounts.
-    var openAccounts: (() -> Void)?
-
-    private var accounts: ClaudeAccounts { .shared }
 
     var body: some View {
         if let spend = usage.limits.first(where: \.isSpend) {
@@ -32,23 +28,6 @@ struct PlanUsageDetails: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 14) {
                 heading
-                if let hot = usage.mostAtRisk(at: now), hot.pace(at: now) == .hot {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(hot.name) is at \(Int(hot.percent(at: now).rounded()))%. A lighter model can stretch what's left.")
-                        if !accounts.hasSeveral, let openAccounts {
-                            // The moment someone wants a second account is
-                            // when they run low on the first.
-                            Button("Have another Claude account? Use it for some projects.", action: openAccounts)
-                                .buttonStyle(.link)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
-                    .font(.callout)
-                    .foregroundStyle(UsageColor.color(for: 100))
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(UsageColor.color(for: 100).opacity(0.12)))
-                }
                 ForEach(usage.limits) { limit in
                     row(limit, now: now)
                 }
