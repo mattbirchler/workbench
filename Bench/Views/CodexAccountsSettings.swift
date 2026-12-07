@@ -194,13 +194,16 @@ struct CodexSignInSheet: View {
         .frame(width: 640)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: CodexAccounts.loginCommand(account)) }
-            let before = CodexAccounts.shared.status(of: account.id)
+            let profile = account
+            let stamp = await Task.detached { CodexAccounts.authStamp(profile) }.value
+            var watch = CodexSignInWatch(status: CodexAccounts.shared.status(of: account.id), stamp: stamp)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                let profile = account
-                let status = await Task.detached { CodexAccounts.readStatus(profile) }.value
+                let (status, stamp) = await Task.detached {
+                    (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+                }.value
                 // A fresh sign-in, not the one that was there before.
-                if let status, status.loggedIn, status != before || before?.loggedIn != true {
+                if watch.isSignedIn(status: status, stamp: stamp) {
                     CodexAccounts.shared.refresh(account.id)
                     withAnimation { signedIn = true }
                     try? await Task.sleep(for: .seconds(1))
@@ -358,10 +361,18 @@ struct AddCodexAccountSheet: View {
 
     private func watch() async {
         guard let profile else { return }
+        // After "Sign In Again" the folder still holds the last sign-in until
+        // `codex logout` clears it, so only a fresh one counts.
+        let (before, stamp) = await Task.detached {
+            (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+        }.value
+        var watch = CodexSignInWatch(status: before, stamp: stamp)
         while !Task.isCancelled, signedIn == nil {
             try? await Task.sleep(for: .seconds(3))
-            let status = await Task.detached { CodexAccounts.readStatus(profile) }.value
-            if let status, status.loggedIn {
+            let (status, stamp) = await Task.detached {
+                (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+            }.value
+            if let status, watch.isSignedIn(status: status, stamp: stamp) {
                 withAnimation { signedIn = status }
             }
         }
