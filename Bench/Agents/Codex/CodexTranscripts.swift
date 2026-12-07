@@ -254,6 +254,12 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
 
 /// How Codex's model ids read in the app: "gpt-6.2-sol" is "GPT-6.2 Sol".
 nonisolated enum CodexModels {
+    /// Whether an id is one of Codex's, going by how it starts.
+    static func owns(_ model: String) -> Bool {
+        let id = model.lowercased()
+        return id.hasPrefix("gpt") || id.hasPrefix("codex")
+    }
+
     static func name(_ model: String) -> String {
         let parts = model.split(separator: "-").map(String.init)
         guard let first = parts.first else { return model }

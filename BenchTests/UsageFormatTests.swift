@@ -57,4 +57,30 @@ struct UsageWordingTests {
         let note = UsageView.footnote(hasPrices: true, unpricedAgents: ["Codex"])
         #expect(note.contains("Claude Code usage") && note.contains("Codex usage"))
     }
+
+    @Test func codexModelsReadTheWayCodexNamesThem() {
+        #expect(ContextUsage.modelName("gpt-6.2-sol") == "GPT-6.2 Sol")
+        #expect(ContextUsage.modelName("claude-opus-5-5") == "Opus 5.5")
+        #expect(ModelFamily(model: "gpt-6.2-sol") == .gpt && ModelFamily(model: "GPT-6 Luna").name == "GPT")
+        #expect(ModelFamily(model: "claude-opus-5-5") == .opus)
+    }
+
+    @Test func aProjectWithNoPricedUsageHasNoCost() {
+        let today = UsageLedger.dayFormatter.string(from: .now)
+        let buckets: [UsageBucket: UsageTally] = [
+            UsageBucket(day: today, model: "claude-opus-5-5", folder: "/a"): UsageTally(requests: 1, input: 1000, cost: 2),
+            UsageBucket(day: today, model: "gpt-6.2-sol", folder: "/b"): UsageTally(requests: 1, input: 3000),
+        ]
+        let cost = UsageRange(days: 7, buckets: buckets)
+        #expect(cost.pricedFolders == ["/a"])
+        // In the cost view only what has a price is drawn and shared out.
+        #expect(cost.chartFamilies == [.opus])
+        #expect(cost.share(cost.byFolder["/a"]!) == 1 && cost.share(cost.byFolder["/b"]!) == 0)
+        #expect(cost.byModel.first?.id == "claude-opus-5-5")
+        // In tokens, everything counts by its tokens.
+        let tokens = UsageRange(days: 7, buckets: buckets, prefersTokens: true)
+        #expect(tokens.chartFamilies == [.opus, .gpt])
+        #expect(tokens.share(tokens.byFolder["/b"]!) == 0.75)
+        #expect(tokens.byModel.first?.id == "gpt-6.2-sol")
+    }
 }

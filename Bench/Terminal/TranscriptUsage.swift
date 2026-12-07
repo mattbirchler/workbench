@@ -56,6 +56,7 @@ nonisolated struct ContextUsage: Equatable, Sendable {
     }
 
     static func modelName(_ model: String) -> String {
+        if CodexModels.owns(model) { return CodexModels.name(model) }
         // "claude-opus-5-5[1m]" names the same model with a bigger window.
         let model = model.replacingOccurrences(of: #"\[[^\]]*\]$"#, with: "", options: .regularExpression)
         let parts: [String] = model.replacingOccurrences(of: "claude-", with: "")

@@ -161,7 +161,7 @@ struct UsageView: View {
     // MARK: Chart
 
     private func chart(_ range: UsageRange) -> some View {
-        let families = range.families
+        let families = range.chartFamilies
         let hovered = hoveredDay.flatMap { day in range.daily.first { Calendar.current.isDate($0.date, inSameDayAs: day) } }
         return Chart {
             ForEach(range.daily) { day in
@@ -217,7 +217,7 @@ struct UsageView: View {
             StatTile(title: "Read from cache", value: UsageFormat.tokens(total.cacheRead),
                      detail: "\(Int((cachedShare * 100).rounded()))% of input")
             StatTile(title: "New input", value: UsageFormat.tokens(total.input + total.cacheWrite),
-                     detail: "\(UsageFormat.tokens(total.cacheWrite)) written to cache")
+                     detail: total.cacheWrite > 0 ? "\(UsageFormat.tokens(total.cacheWrite)) written to cache" : "not read from cache")
             StatTile(title: "Output", value: UsageFormat.tokens(total.output),
                      detail: range.hasUnpriced ? "what the models wrote" : "what Claude wrote")
             if range.hasPrices {
@@ -233,16 +233,22 @@ struct UsageView: View {
         UsageTable(title: "By model", rows: range.byModel.map { model in
             UsageTable.Row(id: model.id, name: ContextUsage.modelName(model.id), color: ModelFamily(model: model.id).color,
                            tally: model.tally, share: range.share(model.tally), priced: ModelPrice.price(for: model.id) != nil)
-        }, showsTokens: range.showsTokens)
+        }, showsCost: range.hasPrices)
     }
 
     private func projectTable(_ range: UsageRange) -> some View {
         var byName: [String: UsageTally] = [:]
-        for (folder, tally) in range.byFolder { byName[projectName(for: folder), default: UsageTally()] += tally }
-        let rows = byName.sorted { $0.value.cost > $1.value.cost }.map { name, tally in
-            UsageTable.Row(id: name, name: name, color: nil, tally: tally, share: range.share(tally), priced: range.hasPrices)
+        var priced = Set<String>()
+        for (folder, tally) in range.byFolder {
+            let name = projectName(for: folder)
+            byName[name, default: UsageTally()] += tally
+            if range.pricedFolders.contains(folder) { priced.insert(name) }
         }
-        return UsageTable(title: "By project", rows: rows, showsTokens: range.showsTokens, limit: 12)
+        // A project that only ran models with no price has no cost to show, not $0.
+        let rows = byName.sorted { range.comesFirst($0.value, $1.value) || (!range.comesFirst($1.value, $0.value) && $0.key < $1.key) }.map { name, tally in
+            UsageTable.Row(id: name, name: name, color: nil, tally: tally, share: range.share(tally), priced: priced.contains(name))
+        }
+        return UsageTable(title: "By project", rows: rows, showsCost: range.hasPrices, limit: 12)
     }
 
     /// The Workbench project a folder belongs to (agent worktrees count
@@ -304,11 +310,12 @@ enum UsagePanel {
 /// Models grouped for the chart, each with a color that stays the same
 /// whatever else is on screen.
 enum ModelFamily: Int, CaseIterable, Hashable {
-    case fable, opus, sonnet, haiku, other
+    case fable, opus, sonnet, haiku, gpt, other
 
     init(model: String) {
         let id = model.lowercased()
-        self = if id.contains("fable") || id.contains("mythos") { .fable }
+        self = if CodexModels.owns(id) { .gpt }
+            else if id.contains("fable") || id.contains("mythos") { .fable }
             else if id.contains("opus") { .opus }
             else if id.contains("sonnet") { .sonnet }
             else if id.contains("haiku") { .haiku }
@@ -321,6 +328,7 @@ enum ModelFamily: Int, CaseIterable, Hashable {
         case .opus: "Opus"
         case .sonnet: "Sonnet"
         case .haiku: "Haiku"
+        case .gpt: "GPT"
         case .other: "Other"
         }
     }
@@ -334,6 +342,7 @@ enum ModelFamily: Int, CaseIterable, Hashable {
         case .opus: 1
         case .sonnet: 2
         case .haiku: 3
+        case .gpt: 6
         case .other: 5
         }
         return TerminalTheme.shared.ansiColor(ansi) ?? defaultColor
@@ -345,6 +354,7 @@ enum ModelFamily: Int, CaseIterable, Hashable {
         case .opus: .dynamic(light: 0xEB6834, dark: 0xD95926)
         case .sonnet: .dynamic(light: 0x1BAF7A, dark: 0x199E70)
         case .haiku: .dynamic(light: 0xEDA100, dark: 0xC98500)
+        case .gpt: .dynamic(light: 0x12A5B5, dark: 0x1FA9B8)
         case .other: .dynamic(light: 0xE87BA4, dark: 0xD55181)
         }
     }
@@ -378,6 +388,8 @@ struct UsageRange {
     var byModel: [(id: String, tally: UsageTally)] = []
     var byFolder: [String: UsageTally] = [:]
     var families: [ModelFamily] = []
+    /// The folders with some usage that has a price.
+    var pricedFolders = Set<String>()
 
     /// Shown in tokens: by choice, or because nothing here has a price.
     var showsTokens = false
@@ -407,21 +419,35 @@ struct UsageRange {
             byDay[date, default: [:]][family, default: UsageTally()] += tally
             models[bucket.model, default: UsageTally()] += tally
             byFolder[bucket.folder, default: UsageTally()] += tally
+            if ModelPrice.price(for: bucket.model) != nil { pricedFolders.insert(bucket.folder) }
             total += tally
             seenFamilies.insert(family)
         }
         daily = dayIndex.values.sorted().map { Day(date: $0, byFamily: byDay[$0] ?? [:]) }
-        byModel = models.sorted { ($0.value.cost, $0.value.totalTokens) > ($1.value.cost, $1.value.totalTokens) }.map { ($0.key, $0.value) }
         families = ModelFamily.allCases.filter(seenFamilies.contains)
-        hasPrices = byModel.contains { ModelPrice.price(for: $0.id) != nil }
-        hasUnpriced = byModel.contains { ModelPrice.price(for: $0.id) == nil }
+        hasPrices = models.keys.contains { ModelPrice.price(for: $0) != nil }
+        hasUnpriced = models.keys.contains { ModelPrice.price(for: $0) == nil }
         showsTokens = prefersTokens || !hasPrices
+        byModel = models.sorted { comesFirst($0.value, $1.value) }.map { ($0.key, $0.value) }
     }
 
     var label: String { "the last \(days) days" }
 
+    /// The families the chart draws. A family with no price has no bar
+    /// in the cost view, so it's left out of the legend there.
+    var chartFamilies: [ModelFamily] {
+        showsTokens ? families : families.filter { family in daily.contains { ($0.byFamily[family]?.cost ?? 0) > 0 } }
+    }
+
+    /// A row's part of the whole, in whatever the page is showing.
     func share(_ tally: UsageTally) -> Double {
-        total.cost > 0 ? tally.cost / total.cost : (total.totalTokens > 0 ? Double(tally.totalTokens) / Double(total.totalTokens) : 0)
+        if showsTokens { return total.totalTokens > 0 ? Double(tally.totalTokens) / Double(total.totalTokens) : 0 }
+        return total.cost > 0 ? tally.cost / total.cost : 0
+    }
+
+    /// Biggest first, in whatever the page is showing.
+    func comesFirst(_ a: UsageTally, _ b: UsageTally) -> Bool {
+        showsTokens ? a.totalTokens > b.totalTokens : (a.cost, a.totalTokens) > (b.cost, b.totalTokens)
     }
 }
 
@@ -525,7 +551,8 @@ private struct UsageTable: View {
 
     let title: String
     let rows: [Row]
-    let showsTokens: Bool
+    /// False when nothing on the page has a price: no cost column at all.
+    let showsCost: Bool
     var limit = 8
 
     var body: some View {
@@ -549,9 +576,12 @@ private struct UsageTable: View {
                     Text(row.share > 0 && row.share < 0.005 ? "<1%" : "\(Int((row.share * 100).rounded()))%")
                         .foregroundStyle(.secondary)
                         .frame(width: 40, alignment: .trailing)
-                    Text(row.priced ? UsageFormat.dollars(row.tally.cost) : "–")
-                        .frame(width: 76, alignment: .trailing)
-                        .help(row.priced ? "" : "No API price known for this model")
+                    if showsCost {
+                        Text(row.priced ? UsageFormat.dollars(row.tally.cost) : "–")
+                            .frame(width: 76, alignment: .trailing)
+                            .help(row.priced ? "" : "Workbench has no API prices for the models used here")
+                            .accessibilityLabel(row.priced ? UsageFormat.dollars(row.tally.cost) : "No price")
+                    }
                 }
                 .font(.ui(size: 12).monospacedDigit())
                 .padding(.vertical, 6)
