@@ -8,31 +8,17 @@ import SwiftUI
 /// green under half, yellow to 80%, orange from 81%.
 public enum UsageColor {
     /// How worried a limit's color should look.
-    public enum Level: Sendable, Equatable {
-        case fine, warm, hot
-    }
+    public typealias Level = PlanLimit.Pace
 
-    /// Below this much used, a limit never warns, so the start of a window
-    /// doesn't overreact to a few busy minutes.
-    public static let quietBelow: Double = 20
-
-    /// Where `limit` lands at `now`. `projected` is the share you'd have
-    /// used by the reset at the pace so far: past 100% is yellow, past
-    /// 125% (or already at 100%) is orange.
+    /// Where `limit` lands at `now`, by `PlanLimit.pace(at:)`.
     public static func level(for limit: PlanLimit, at now: Date) -> Level {
-        let percent = limit.percent(at: now)
-        if percent >= 100 { return .hot }
-        if percent < quietBelow { return .fine }
-        guard let elapsed = limit.elapsed(at: now) else { return level(for: percent) }
-        guard elapsed > 0 else { return .hot }
-        let projected = percent / elapsed
-        return projected > 125 ? .hot : projected > 100 ? .warm : .fine
+        limit.pace(at: now)
     }
 
     /// The fixed scale, for a limit without a known reset, or anything
     /// else counted in percent.
     public static func level(for percent: Double) -> Level {
-        percent >= 81 ? .hot : percent >= 50 ? .warm : .fine
+        PlanLimit.pace(forPercent: percent)
     }
 
     public static func color(for level: Level) -> Color {

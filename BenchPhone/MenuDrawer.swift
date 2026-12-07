@@ -331,14 +331,15 @@ private struct MenuRow: View {
     }
 }
 
-/// The fullest plan limit as a bar, at the foot of the menu.
+/// The plan limit most at risk of running out, as a bar, at the foot of
+/// the menu.
 private struct UsageLine: View {
     let usage: PlanUsage
     let action: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            if let limit = usage.limits.max(by: { $0.percent(at: context.date) < $1.percent(at: context.date) }) {
+            if let limit = usage.mostAtRisk(at: context.date) {
                 let percent = limit.percent(at: context.date)
                 Button(action: action) {
                     VStack(spacing: 9) {

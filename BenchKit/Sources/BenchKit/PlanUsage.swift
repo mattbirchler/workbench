@@ -106,6 +106,43 @@ public struct PlanLimit: Codable, Sendable, Hashable, Identifiable {
         return min(max(1 - resetsAt.timeIntervalSince(now) / window, 0), 1)
     }
 
+    /// How worried a limit should look, by pace.
+    public enum Pace: Int, Sendable, Comparable {
+        case fine, warm, hot
+        public static func < (a: Pace, b: Pace) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// Below this much used, a limit never warns, so the start of a window
+    /// doesn't overreact to a few busy minutes.
+    public static let quietBelow: Double = 20
+
+    /// Where you'd end the window at the pace so far, as a percentage that
+    /// can pass 100. Nil when how far into the window you are isn't known.
+    /// Works from `percent`, `resetsAt`, and `window` alone, so it reads
+    /// the same from a Mac running an older Workbench.
+    public func projected(at now: Date) -> Double? {
+        guard let elapsed = elapsed(at: now) else { return nil }
+        let used = percent(at: now)
+        guard elapsed > 0 else { return used > 0 ? .infinity : 0 }
+        return used / elapsed
+    }
+
+    /// Past 100% projected is warm, past 125% (or already full) is hot.
+    /// Nothing under `quietBelow` used warns. Without a projection it
+    /// falls back to fixed thresholds: warm from 50%, hot from 81%.
+    public func pace(at now: Date) -> Pace {
+        let used = percent(at: now)
+        if used >= 100 { return .hot }
+        if used < Self.quietBelow { return .fine }
+        guard let projected = projected(at: now) else { return Self.pace(forPercent: used) }
+        return projected > 125 ? .hot : projected > 100 ? .warm : .fine
+    }
+
+    /// The fixed scale by percent alone.
+    public static func pace(forPercent percent: Double) -> Pace {
+        percent >= 81 ? .hot : percent >= 50 ? .warm : .fine
+    }
+
     /// "1h 12m", "2d 9h", "38m". Nil when the reset time isn't known.
     public func timeLeft(at now: Date) -> String? {
         guard let resetsAt, resetsAt > now else { return nil }
@@ -118,6 +155,22 @@ public struct PlanLimit: Codable, Sendable, Hashable, Identifiable {
         if days > 0 { return "\(days)d \(hours)h" }
         if hours > 0 { return "\(hours)h \(mins)m" }
         return "\(mins)m"
+    }
+}
+
+extension PlanUsage {
+    /// The one limit to show when there's room for only one: the most at
+    /// risk of running out. Worst color first, then one that's already
+    /// out, then highest projected use
+    /// (percent used where there's no projection, or too little used for
+    /// one to mean much), then highest percent used.
+    public func mostAtRisk(at now: Date) -> PlanLimit? {
+        func rank(_ limit: PlanLimit) -> (PlanLimit.Pace, Int, Double, Double) {
+            let used = limit.percent(at: now)
+            let outlook = used >= PlanLimit.quietBelow ? limit.projected(at: now) ?? used : used
+            return (limit.pace(at: now), used >= 100 ? 1 : 0, outlook, used)
+        }
+        return limits.max { rank($0) < rank($1) }
     }
 }
 

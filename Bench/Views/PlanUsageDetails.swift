@@ -32,7 +32,7 @@ struct PlanUsageDetails: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 14) {
                 heading
-                if let hot = usage.limits.first(where: { UsageColor.level(for: $0, at: now) == .hot }) {
+                if let hot = usage.mostAtRisk(at: now), hot.pace(at: now) == .hot {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(hot.name) is at \(Int(hot.percent(at: now).rounded()))%. A lighter model can stretch what's left.")
                         if !accounts.hasSeveral, let openAccounts {
