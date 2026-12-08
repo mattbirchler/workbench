@@ -164,8 +164,34 @@
     });
   }
 
+  // ---------- Copy buttons ----------
+
+  // Buttons with data-copy put that text on the clipboard and show a check
+  // for a moment. Copying the Homebrew command counts as a download.
+  function wireCopyButtons() {
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+      const use = button.querySelector("use");
+      const done = button.querySelector(".brew-done");
+      let timer = null;
+      button.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(button.dataset.copy); } catch (e) { return; }
+        button.classList.add("copied");
+        if (use) use.setAttribute("href", "#check");
+        if (done) done.textContent = "Copied";
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          button.classList.remove("copied");
+          if (use) use.setAttribute("href", "#copy");
+          if (done) done.textContent = "";
+        }, 1800);
+        if (button.dataset.copy.startsWith("brew ")) track("download_clicked", { platform: "homebrew" });
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     wireHeader();
+    wireCopyButtons();
     wireDownloads();
     wireDownloadClicks();
     sendPageView();

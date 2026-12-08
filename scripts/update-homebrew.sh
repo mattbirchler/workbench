@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Points the Homebrew cask at a Workbench release, so
 #
-#   brew install --cask mattbirchler/tap/workbench
+#   brew install mattbirchler/tap/workbench
 #
 # installs the newest version. The cask lives in Casks/workbench.rb on
 # mattbirchler/homebrew-tap, next to the command line tools' formulas.
