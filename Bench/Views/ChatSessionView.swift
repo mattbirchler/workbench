@@ -2388,6 +2388,9 @@ private struct ModelPicker: View {
     let pickEffort: (EffortLevel) -> Void
     /// The pointer moved onto a row, which takes the highlight.
     let highlight: (Int) -> Void
+    /// The row the pointer last took, so scrolling under it doesn't chase
+    /// the highlight and fight the trackpad.
+    @State private var hovered: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -2397,54 +2400,24 @@ private struct ModelPicker: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 4)
                 .padding(.bottom, 4)
-            ForEach(Array(catalog.models.enumerated()), id: \.element.id) { index, choice in
-                let isCurrent = choice.matches(current)
-                Button { pick(choice) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(index + 1).")
-                            .font(.ui(size: 12).monospacedDigit())
-                            .foregroundStyle(palette.inkMuted)
-                        HStack(spacing: 4) {
-                            Text(isCurrent ? current ?? choice.name : choice.name)
-                                .font(.ui(size: 13, weight: .semibold))
-                                .foregroundStyle(palette.ink)
-                            if choice.isEconomy {
-                                Image(systemName: "leaf.fill")
-                                    .font(.ui(size: 10, weight: .semibold))
-                                    .foregroundStyle(palette.done)
-                                    .accessibilityHidden(true)
-                            }
-                            if isCurrent {
-                                Image(systemName: "checkmark")
-                                    .font(.ui(size: 10, weight: .bold))
-                                    .foregroundStyle(palette.accent)
-                            }
-                        }
-                        .frame(minWidth: 96, alignment: .leading)
-                        Text(choice.summary)
-                            .font(.ui(size: 12))
-                            .foregroundStyle(palette.inkMuted)
-                            .lineLimit(1)
-                        if choice.usesLimitsFaster {
-                            Label(ModelChoice.usesLimitsFasterNote, systemImage: "flame.fill")
-                                .font(.ui(size: 11, weight: .medium))
-                                .foregroundStyle(ModelChoice.costlyColor)
-                                .lineLimit(1)
-                                .help(ModelChoice.usesLimitsFasterHelp)
-                        }
-                        Spacer(minLength: 6)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
-                    .contentShape(Rectangle())
+            // A long catalog (OpenRouter lists hundreds) scrolls in a capped
+            // box rather than running off the top of the window, and keeps
+            // the highlighted row in sight as the arrow keys move it.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) { rows }
                 }
-                .buttonStyle(ListRowPress())
-                .onHover { if $0, canSwitch { highlight(index) } }
-                .disabled(!canSwitch)
-                .opacity(canSwitch ? 1 : 0.6)
-                .accessibilityLabel(isCurrent ? "\(choice.name), current model" : choice.name)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: Self.maxListHeight)
+                .onAppear { scroll(proxy, anchor: .center) }
+                .onChange(of: highlighted) { _, row in
+                    // A keyboard move ends pointer tracking: clear the
+                    // remembered row so arrowing back to it scrolls again.
+                    if row != hovered {
+                        hovered = nil
+                        scroll(proxy, anchor: nil)
+                    }
+                }
             }
             effortRow
             Text(canSwitch ? "↑↓ model · ←→ effort · Return to switch · Esc to cancel"
@@ -2458,6 +2431,67 @@ private struct ModelPicker: View {
         .padding(5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// Taller than this and the list scrolls: about a dozen rows.
+    private static let maxListHeight: CGFloat = 360
+
+    private var rows: some View {
+        ForEach(Array(catalog.models.enumerated()), id: \.element.id) { index, choice in
+            let isCurrent = choice.matches(current)
+            Button { pick(choice) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1).")
+                        .font(.ui(size: 12).monospacedDigit())
+                        .foregroundStyle(palette.inkMuted)
+                    HStack(spacing: 4) {
+                        Text(isCurrent ? current ?? choice.name : choice.name)
+                            .font(.ui(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                        if choice.isEconomy {
+                            Image(systemName: "leaf.fill")
+                                .font(.ui(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.done)
+                                .accessibilityHidden(true)
+                        }
+                        if isCurrent {
+                            Image(systemName: "checkmark")
+                                .font(.ui(size: 10, weight: .bold))
+                                .foregroundStyle(palette.accent)
+                        }
+                    }
+                    .frame(minWidth: 96, alignment: .leading)
+                    Text(choice.summary)
+                        .font(.ui(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                        .lineLimit(1)
+                    if choice.usesLimitsFaster {
+                        Label(ModelChoice.usesLimitsFasterNote, systemImage: "flame.fill")
+                            .font(.ui(size: 11, weight: .medium))
+                            .foregroundStyle(ModelChoice.costlyColor)
+                            .lineLimit(1)
+                            .help(ModelChoice.usesLimitsFasterHelp)
+                    }
+                    Spacer(minLength: 6)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ListRowPress())
+            .onHover { if $0, canSwitch { hovered = index; highlight(index) } }
+            .disabled(!canSwitch)
+            .opacity(canSwitch ? 1 : 0.6)
+            .accessibilityLabel(isCurrent ? "\(choice.name), current model" : choice.name)
+        }
+    }
+
+    /// Brings the highlighted row into view; a nil anchor scrolls only as far as it takes.
+    private func scroll(_ proxy: ScrollViewProxy, anchor: UnitPoint?) {
+        guard catalog.models.indices.contains(highlighted) else { return }
+        proxy.scrollTo(catalog.models[highlighted].id, anchor: anchor)
     }
 
     /// Effort, as five steps to click, like the dots in Claude Code's list.
