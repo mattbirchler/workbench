@@ -790,7 +790,7 @@ private struct ActionItem: Identifiable {
 
 /// Every action, two to a row so they line up whatever their names. An
 /// odd one out at the end takes the whole row. The suggested one is filled
-/// with the accent.
+/// with the app's neutral accent.
 private struct ActionsGrid: View {
     let items: [ActionItem]
     let suggested: String?
@@ -811,16 +811,19 @@ private struct ActionsGrid: View {
 
     @ViewBuilder
     private func button(_ item: ActionItem) -> some View {
+        let isSuggested = item.id == suggested && !item.disabled
         let label = Button(action: item.perform) {
             Label(item.title, systemImage: item.symbol)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
+                // The filled style pads its label itself; this keeps it as
+                // tall as the small bordered buttons beside it.
+                .frame(maxWidth: .infinity, maxHeight: isSuggested ? 14 : nil)
         }
         .controlSize(.small)
         .disabled(item.disabled)
         .help(item.help)
-        if item.id == suggested && !item.disabled {
-            label.buttonStyle(.borderedProminent)
+        if isSuggested {
+            label.buttonStyle(.prominent)
         } else {
             label.buttonStyle(.bordered)
         }
