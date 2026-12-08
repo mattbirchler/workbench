@@ -15,7 +15,7 @@ endif
 endif
 XCODEBUILD = $(MAC_XCODE) xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIVED) CLANG_COVERAGE_MAPPING=NO ENABLE_CODE_COVERAGE=NO
 
-.PHONY: ghostty generate build test run install install-codex release dmg notarize publish website dsyms phone phone-install clean
+.PHONY: ghostty generate build test run install install-codex release dmg notarize publish website homebrew dsyms phone phone-install clean
 
 # Build libghostty from source into vendor/. Needed once before `make build`.
 ghostty:
@@ -132,6 +132,11 @@ publish:
 # new version of the app. publish does this on its own.
 website:
 	@scripts/publish-website.sh
+
+# Points the Homebrew cask (mattbirchler/tap/workbench) at the latest
+# release. publish does this on its own; this is for when that step failed.
+homebrew:
+	@scripts/update-homebrew.sh
 
 # Uploads the last notarized build's debug symbols to PostHog, for when
 # `make publish` ran with SKIP_DSYMS=1. publish does this on its own.
