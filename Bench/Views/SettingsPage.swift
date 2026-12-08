@@ -670,6 +670,10 @@ private struct SidebarSettings: View {
             if store.grouping == .activity {
                 SidebarTimesRows()
             }
+            SettingsRow("Hide inactive branches and worktrees",
+                        detail: "Branches with open tabs stay with a project in Active; the rest show with it under Inactive.",
+                        more: "Each agent works in its own branch, listed under its project in the sidebar. With this on, a project in Active lists only the branches you have a tab open in, so finished agents stop crowding it. When the project moves to Inactive, the branches with no tabs open show there instead. The branch on screen always shows.",
+                        isOn: Binding(get: { store.hidesInactiveWorktrees }, set: { store.hidesInactiveWorktrees = $0 }))
         }
         SettingsGroup(title: "Mac Activity") {
             SettingsRow("Show CPU and memory in the sidebar",
