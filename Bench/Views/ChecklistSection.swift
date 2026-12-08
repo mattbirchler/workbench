@@ -64,13 +64,20 @@ struct LocalInspector: View {
 
     private var isRepository: Bool { monitors.monitor(for: project).snapshot?.isRepository ?? true }
 
+    /// Files with uncommitted changes, for the count beside Changes.
+    private var changeCount: Int {
+        guard let snapshot = monitors.monitor(for: project).snapshot else { return 0 }
+        return Set((snapshot.staged + snapshot.unstaged).map(\.path)).count
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             InspectorBand {
                 // Servers count too, so the switch shows when one is running.
                 InspectorModePicker(mode: $mode,
                                     artifactCount: library.links(for: project).count + scanner.ports(for: project).count,
-                                    hasChanges: isRepository)
+                                    hasChanges: isRepository,
+                                    changeCount: changeCount)
             }
             Divider()
             if let items = terminals.checklist(for: project) {
@@ -143,15 +150,21 @@ struct RemoteInspector: View {
 
     private var isRepository: Bool { macs.client(for: host)?.changes[projectID]?.isRepository ?? true }
 
+    private var remoteChangeCount: Int {
+        guard let changes = macs.client(for: host)?.changes[projectID] else { return 0 }
+        return Set((changes.staged + changes.unstaged).map(\.path)).count
+    }
+
     var body: some View {
         let client = macs.client(for: host)
         VStack(spacing: 0) {
             InspectorBand {
                 if client?.canListArtifacts == true {
-                    InspectorModePicker(mode: $mode, artifactCount: client?.artifacts[projectID]?.count ?? 0, hasChanges: isRepository)
+                    InspectorModePicker(mode: $mode, artifactCount: client?.artifacts[projectID]?.count ?? 0, hasChanges: isRepository,
+                                        changeCount: remoteChangeCount)
                 } else if isRepository {
                     InspectorModePicker(mode: Binding(get: { mode == .files ? .files : .changes }, set: { mode = $0 }),
-                                        artifactCount: 0)
+                                        artifactCount: 0, changeCount: remoteChangeCount)
                 }
             }
             Divider()
