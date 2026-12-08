@@ -215,19 +215,29 @@ struct ChangesList<FileMenu: View>: View {
     // MARK: Header
 
     /// Branch, how it stands against the base and the remote, and what
-    /// Claude can do next. Laid out as aligned rows: the branch with its
-    /// freshness and refresh, a Base and a Remote row that share a label
-    /// column, then one row of actions that spills into a menu.
+    /// Claude can do next. Each status row starts with an icon in the same
+    /// column, so every name lines up: the branch and the base it merges
+    /// into, then the remote, then any pull request. Under them, every
+    /// action as a button in a two-column grid, with the likely next step
+    /// filled in.
     private var header: some View {
         // Re-render every 30s so "4m ago" stays current.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 branchRow(now: context.date)
-                statusGrid
+                // A Mac on an older Bench doesn't send upstream details,
+                // so don't claim the branch isn't pushed.
+                if snapshot.branches != nil {
+                    remoteRow(now: context.date)
+                }
+                if let pullRequest {
+                    pullRequestRow(pullRequest)
+                }
                 if let runAction, !actions.isEmpty {
                     let items = actionItems(run: runAction)
                     if !items.isEmpty {
-                        ActionsRow(items: items)
+                        ActionsGrid(items: items, suggested: suggestedAction(in: items))
+                            .padding(.top, 3)
                     }
                     if isWaitingToMerge, let pullRequest {
                         Text(Self.waitingText(pullRequest))
@@ -250,92 +260,96 @@ struct ChangesList<FileMenu: View>: View {
         }
     }
 
+    /// "⑂ feature → main ▾ … 2 ahead": the branch, the base it's compared
+    /// against (a menu to change it), and how far apart they are.
     private func branchRow(now: Date) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-                .foregroundStyle(Theme.accent)
+        HStack(spacing: 5) {
+            RowIcon("arrow.triangle.branch", tint: Theme.accent)
             Text(snapshot.branch ?? "No branch")
                 .font(.ui(size: 12, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .layoutPriority(1)
                 .help(snapshot.branch ?? "")
+            Image(systemName: "arrow.right")
+                .font(.ui(size: 8, weight: .semibold))
+                .foregroundStyle(.tertiary)
+            BasePicker(current: snapshot.baseRef, shortName: shortBase, chosen: snapshot.chosenBase,
+                       branches: snapshot.branches ?? [], choose: chooseBase)
             Spacer(minLength: 6)
-            if let reviewLatestTurn {
-                Button("Latest Turn", action: reviewLatestTurn)
-                    .buttonStyle(.link)
-                    .font(.ui(size: 11))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .help("What the agent's most recent turn changed, on one page")
-            }
-            let ago = shortFreshness(now: now)
-            if let refresh {
-                Button(action: refresh) {
-                    HStack(spacing: 4) {
-                        if let ago { Text(ago) }
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .font(.ui(size: Theme.TypeScale.meta))
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .help(freshnessHelp(now: now, refreshable: true))
-                .accessibilityLabel("Refresh")
-            } else if let ago {
-                Text(ago)
-                    .font(.ui(size: Theme.TypeScale.meta))
-                    .foregroundStyle(.secondary)
-                    .help(freshnessHelp(now: now, refreshable: false))
+            baseStatus
+                .fixedSize()
+            if snapshot.branches == nil {
+                freshness(now: now)
             }
         }
+        .lineLimit(1)
     }
 
-    /// Base and Remote, each a label, a name, and how it stands.
-    private var statusGrid: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 5) {
-            GridRow {
-                RowLabel("Base")
-                BasePicker(current: snapshot.baseRef, shortName: shortBase, chosen: snapshot.chosenBase,
-                           branches: snapshot.branches ?? [], choose: chooseBase)
+    /// "☁ origin in sync … 20h ago ↻": the remote, how the branch stands
+    /// against it, and when it was last fetched.
+    private func remoteRow(now: Date) -> some View {
+        HStack(spacing: 5) {
+            RowIcon("cloud")
+            if let remote = snapshot.remoteName {
+                Text(remote)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                remoteStatus
+                    .fixedSize()
+            } else {
+                Text("Not pushed yet").foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            freshness(now: now)
+        }
+        .help(snapshot.upstream.map { "Tracking \($0)" } ?? "This branch has no upstream yet")
+    }
+
+    /// The pull request's number, a link to it, and where its checks stand.
+    private func pullRequestRow(_ pr: PullRequestInfo) -> some View {
+        HStack(spacing: 5) {
+            RowIcon("arrow.triangle.pull")
+            Button { NSWorkspace.shared.open(pr.url) } label: {
+                HStack(spacing: 3) {
+                    Text(verbatim: "#\(pr.number)").fontWeight(.medium)
+                    Image(systemName: "arrow.up.right").font(.ui(size: 8, weight: .semibold))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.link)
+            .accessibilityLabel("Open pull request \(pr.number) on GitHub")
+            pullRequestStatus(pr)
+            Spacer(minLength: 0)
+        }
+        .help("#\(pr.number) \(pr.title). Click the number to open it on GitHub.")
+    }
+
+    /// "20h ago ↻": when the remote was last fetched, and a button to
+    /// refresh, or just the time on a Mac you're only watching.
+    @ViewBuilder
+    private func freshness(now: Date) -> some View {
+        let ago = shortFreshness(now: now)
+        if let refresh {
+            Button(action: refresh) {
                 HStack(spacing: 4) {
-                    baseStatus
-                    Spacer(minLength: 4)
-                    TotalsLabel(files: snapshot.staged + snapshot.unstaged + snapshot.againstBase)
-                        .font(.ui(size: Theme.TypeScale.meta))
+                    if let ago { Text(ago) }
+                    Image(systemName: "arrow.clockwise")
                 }
+                .font(.ui(size: Theme.TypeScale.meta))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .contentShape(Rectangle())
             }
-            // A Mac on an older Bench doesn't send upstream details,
-            // so don't claim the branch isn't pushed.
-            if snapshot.branches != nil {
-                GridRow {
-                    RowLabel("Remote")
-                    Text(snapshot.remoteName ?? "none")
-                        .fontWeight(snapshot.remoteName == nil ? .regular : .medium)
-                        .foregroundStyle(snapshot.remoteName == nil ? .secondary : .primary)
-                        .lineLimit(1)
-                    remoteStatus
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .help(snapshot.upstream.map { "Tracking \($0)" } ?? "This branch has no upstream yet")
-            }
-            if let pr = pullRequest {
-                GridRow {
-                    RowLabel("PR")
-                    Button { NSWorkspace.shared.open(pr.url) } label: {
-                        HStack(spacing: 3) {
-                            Text(verbatim: "#\(pr.number)").fontWeight(.medium)
-                            Image(systemName: "arrow.up.right").font(.ui(size: 8, weight: .semibold))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.link)
-                    .accessibilityLabel("Open pull request \(pr.number) on GitHub")
-                    pullRequestStatus(pr)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .help("#\(pr.number) \(pr.title). Click the number to open it on GitHub.")
-            }
+            .buttonStyle(.borderless)
+            .help(freshnessHelp(now: now, refreshable: true))
+            .accessibilityLabel("Refresh")
+        } else if let ago {
+            Text(ago)
+                .font(.ui(size: Theme.TypeScale.meta))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help(freshnessHelp(now: now, refreshable: false))
         }
     }
 
@@ -508,6 +522,25 @@ struct ChangesList<FileMenu: View>: View {
         }
     }
 
+    /// The button worth filling in: the step the branch is waiting on.
+    /// Commit while there are uncommitted changes, then Push, then Open PR,
+    /// then Merge or Fix Checks. Custom actions are never picked, since
+    /// only you know when they're due.
+    private func suggestedAction(in items: [ActionItem]) -> String? {
+        let available = Set(items.filter { !$0.disabled }.map(\.id))
+        let byRole = { (role: ClaudeAction.Role) in
+            actions.first { $0.role == role }.map(\.id.uuidString).flatMap { available.contains($0) ? $0 : nil }
+        }
+        if !(snapshot.staged.isEmpty && snapshot.unstaged.isEmpty) { return byRole(.commit) }
+        let unpushed = snapshot.upstream == nil ? (snapshot.aheadOfBase ?? 0) : (snapshot.unpushed ?? 0)
+        if unpushed > 0, let push = byRole(.push) { return push }
+        if let pr = byRole(.pullRequest), (snapshot.aheadOfBase ?? 0) > 0 { return pr }
+        if let pullRequest, pullRequest.state == .open, pullRequest.checks != .pending || isWaitingToMerge {
+            return byRole(.merge)
+        }
+        return nil
+    }
+
     /// The base without its remote: "main" for "origin/main". The full
     /// name stays in the picker's menu and tooltip.
     private var shortBase: String? {
@@ -659,19 +692,6 @@ struct ChangesList<FileMenu: View>: View {
 
 // MARK: - Pieces
 
-/// "Base", "Remote": the quiet label column of the header's status rows.
-private struct RowLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.ui(size: Theme.TypeScale.meta))
-            .foregroundStyle(.secondary)
-            .gridColumnAlignment(.leading)
-    }
-}
-
 /// One Claude action, ready to show as a button or a menu item.
 private struct ActionItem: Identifiable {
     let id: String
@@ -682,53 +702,57 @@ private struct ActionItem: Identifiable {
     let perform: () -> Void
 }
 
-/// The actions on one line: as many buttons as fit, the rest in a ⋯ menu.
-private struct ActionsRow: View {
+/// Every action, two to a row so they line up whatever their names. An
+/// odd one out at the end takes the whole row. The suggested one is filled
+/// with the accent.
+private struct ActionsGrid: View {
     let items: [ActionItem]
+    let suggested: String?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: items.count, through: 0, by: -1)), id: \.self) { shown in
-                row(showing: shown)
+        Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { start in
+                GridRow {
+                    button(items[start])
+                        .gridCellColumns(start + 1 < items.count ? 1 : 2)
+                    if start + 1 < items.count {
+                        button(items[start + 1])
+                    }
+                }
             }
         }
     }
 
-    private func row(showing shown: Int) -> some View {
-        HStack(spacing: 6) {
-            ForEach(items.prefix(shown)) { item in
-                Button(action: item.perform) {
-                    Label(item.title, systemImage: item.symbol)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(item.disabled)
-                .help(item.help)
-            }
-            if shown < items.count {
-                Menu {
-                    ForEach(items.dropFirst(shown)) { item in
-                        Button(action: item.perform) {
-                            Label(item.title, systemImage: item.symbol)
-                        }
-                        .disabled(item.disabled)
-                    }
-                } label: {
-                    // As tall as the labelled buttons beside it.
-                    Label("More", systemImage: "ellipsis")
-                        .labelStyle(.iconOnly)
-                        .frame(height: 16)
-                }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .fixedSize()
-                .help("More actions")
-                .accessibilityLabel("More actions")
-            }
+    @ViewBuilder
+    private func button(_ item: ActionItem) -> some View {
+        let label = Button(action: item.perform) {
+            Label(item.title, systemImage: item.symbol)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
         }
-        .fixedSize()
+        .controlSize(.small)
+        .disabled(item.disabled)
+        .help(item.help)
+        if item.id == suggested && !item.disabled {
+            label.buttonStyle(.borderedProminent)
+        } else {
+            label.buttonStyle(.bordered)
+        }
+    }
+}
+
+/// A status row's leading icon, in a fixed-width column so the names
+/// after it line up from row to row.
+private struct RowIcon: View {
+    let name: String
+    var tint: Color?
+    init(_ name: String, tint: Color? = nil) { self.name = name; self.tint = tint }
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.ui(size: 10.5))
+            .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            .frame(width: 15)
     }
 }
 
@@ -1060,6 +1084,10 @@ enum ChangesListPreview {
         let old = ChangesSnapshot(branch: full.branch, baseRef: full.baseRef, unstaged: full.unstaged,
                                   againstBase: full.againstBase, commits: full.commits)
         draw(old, name: "changes-older-mac", folder: folder)
+        let clean = ChangesSnapshot(branch: "main", baseRef: "origin/main", aheadOfBase: 0, behindBase: 0,
+                                    upstream: "origin/main", unpushed: 0, unpulled: 0,
+                                    lastFetch: .now.addingTimeInterval(-20 * 3600), branches: ["main", "origin/main"], chosenBase: nil)
+        draw(clean, name: "changes-clean", folder: folder)
     }
 
     private static func draw(_ snapshot: ChangesSnapshot, name: String, folder: URL) {
