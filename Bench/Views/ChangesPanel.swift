@@ -35,7 +35,8 @@ struct ChangesPanel: View {
                         actions: actions.all,
                         pullRequest: pullRequests.info[project.id],
                         isWaitingToMerge: pullRequests.mergeWhenReady[project.id] != nil,
-                        otherProjects: otherProjects(elsewhere)
+                        otherProjects: otherProjects(elsewhere),
+                        lastTurn: lastTurn
                     ) { file in
                         menu(for: file)
                     } keepDiff: { file in
@@ -79,6 +80,27 @@ struct ChangesPanel: View {
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+    }
+
+    /// The files the agent edited here in its latest turn: the agent tab
+    /// whose prompt came last, and the files it edited since that prompt.
+    /// nil when no agent has edited anything in this project yet.
+    private var lastTurn: LastTurnFiles? {
+        let latest = project.tabs.filter { $0.kind == .agent }
+            .compactMap { terminals.existingSession($0.id) }
+            .compactMap { session in session.details?.promptAt.map { (session, $0) } }
+            .max { $0.1 < $1.1 }
+        guard let (session, prompt) = latest else { return nil }
+        let root = (project.path as NSString).standardizingPath
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        // A second of slack, since the prompt's time comes from a hook
+        // file and the edits' from the transcript.
+        let since = prompt.addingTimeInterval(-1)
+        let paths = session.editedFiles.compactMap { path, at -> String? in
+            guard at >= since, path.hasPrefix(prefix) else { return nil }
+            return String(path.dropFirst(prefix.count))
+        }
+        return paths.isEmpty ? nil : LastTurnFiles(paths: Set(paths), startedAt: prompt)
     }
 
     private struct EditsKey: Equatable {
@@ -158,6 +180,9 @@ struct ChangesList<FileMenu: View>: View {
     /// Other projects this project's Claude edited, with changes still
     /// there. Shown under this project's own changes.
     var otherProjects: [OtherProjectChanges] = []
+    /// What the agent edited in its latest turn. With it, chips over the
+    /// list switch between every change and just that turn's.
+    var lastTurn: LastTurnFiles?
     @ViewBuilder let fileMenu: (FileChange) -> FileMenu
     /// Double-clicking a file keeps its diff open in its own tab.
     var keepDiff: ((FileChange) -> Void)?
@@ -168,8 +193,8 @@ struct ChangesList<FileMenu: View>: View {
     var openCommit: ((Commit) -> Void)?
     /// "Review All" on the base section opens the branch's whole change set.
     var reviewBranch: (() -> Void)?
-    /// "Latest Turn" beside the branch opens what Claude's most recent
-    /// turn changed. nil hides it.
+    /// "Review" beside the Last turn chip opens what the agent's most
+    /// recent turn changed, on one page. nil hides it.
     var reviewLatestTurn: (() -> Void)?
     /// Sends an action's filled-in prompt to Claude; returns why it
     /// couldn't. nil (a Mac you're only watching) hides the buttons.
@@ -180,6 +205,8 @@ struct ChangesList<FileMenu: View>: View {
     var cancelMerge: (() -> Void)?
 
     @State private var collapsed: Set<String> = []
+    /// Whether the list shows every change or only the latest turn's.
+    @State private var showsLastTurn = false
     /// Why the last action didn't reach Claude, shown under the buttons.
     @State private var actionProblem: String?
 
@@ -187,6 +214,9 @@ struct ChangesList<FileMenu: View>: View {
         VStack(spacing: 0) {
             header
             Divider()
+            if let lastTurn {
+                scopeChips(lastTurn)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     if let error = snapshot.error {
@@ -201,9 +231,9 @@ struct ChangesList<FileMenu: View>: View {
                         .environment(\.companionPalette, TerminalTheme.shared.chatPalette)
                         .padding(.vertical, 28)
                     }
-                    fileSection("Staged", key: "staged", files: snapshot.staged)
-                    fileSection("Unstaged", key: "unstaged", files: snapshot.unstaged)
-                    fileSection("Against \(snapshot.baseRef ?? "base")", key: "base", files: snapshot.againstBase)
+                    fileSection("Staged", key: "staged", files: scoped(snapshot.staged))
+                    fileSection("Unstaged", key: "unstaged", files: scoped(snapshot.unstaged))
+                    fileSection("Against \(snapshot.baseRef ?? "base")", key: "base", files: scoped(snapshot.againstBase))
                     otherProjectsSection
                     commitsSection
                 }
@@ -551,6 +581,62 @@ struct ChangesList<FileMenu: View>: View {
         return base
     }
 
+    // MARK: Scope
+
+    /// Every changed file, counted once even when it's in two sections.
+    private var allChangedPaths: Set<String> {
+        Set((snapshot.staged + snapshot.unstaged + snapshot.againstBase).map(\.path))
+    }
+
+    /// The latest turn's files that are still changed.
+    private func turnFilesStillChanged(_ turn: LastTurnFiles) -> Int {
+        allChangedPaths.intersection(turn.paths).count
+    }
+
+    /// True while the list is narrowed to the latest turn, which it only
+    /// is while that turn has files still changed.
+    private var isShowingLastTurn: Bool {
+        guard showsLastTurn, let lastTurn else { return false }
+        return turnFilesStillChanged(lastTurn) > 0
+    }
+
+    private func scoped(_ files: [FileChange]) -> [FileChange] {
+        guard isShowingLastTurn, let lastTurn else { return files }
+        return files.filter { lastTurn.paths.contains($0.path) }
+    }
+
+    /// "All changes 7 · Last turn 2 · 3m ago … Review": switches the list
+    /// between everything and what the agent's latest turn touched.
+    private func scopeChips(_ turn: LastTurnFiles) -> some View {
+        let still = turnFilesStillChanged(turn)
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: 6) {
+                ScopeChip(title: "All changes", count: allChangedPaths.count, isSelected: !isShowingLastTurn) {
+                    showsLastTurn = false
+                }
+                ScopeChip(title: "Last turn", count: still, detail: CommitRow.relative(turn.startedAt, now: context.date),
+                          isSelected: isShowingLastTurn) {
+                    showsLastTurn = true
+                }
+                .disabled(still == 0)
+                .help(still == 0 ? "The files the agent's latest turn edited are all committed or unchanged"
+                                 : "Only the files the agent edited in its latest turn")
+                Spacer(minLength: 4)
+                if let reviewLatestTurn {
+                    Button("Review", action: reviewLatestTurn)
+                        .buttonStyle(.link)
+                        .font(.ui(size: 11))
+                        .fixedSize()
+                        .help("What the agent's latest turn changed, on one page")
+                }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+        }
+    }
+
     // MARK: Files
 
     @ViewBuilder
@@ -738,6 +824,47 @@ private struct ActionsGrid: View {
         } else {
             label.buttonStyle(.bordered)
         }
+    }
+}
+
+/// The files the agent edited in a project during its latest turn,
+/// relative to the project's folder, and when that turn began.
+struct LastTurnFiles: Equatable {
+    var paths: Set<String>
+    var startedAt: Date
+}
+
+/// One of the chips over the file list that pick what it shows.
+private struct ScopeChip: View {
+    let title: String
+    let count: Int
+    var detail: String?
+    let isSelected: Bool
+    let select: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 4) {
+                Text(title).fontWeight(isSelected ? .semibold : .regular)
+                Text(verbatim: "\(count)").monospacedDigit().foregroundStyle(.secondary)
+                if let detail {
+                    Text(verbatim: "· \(detail)").foregroundStyle(.tertiary)
+                }
+            }
+            .font(.ui(size: 11))
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(isSelected ? Theme.accent.opacity(0.22)
+                                       : isHovering && isEnabled ? Theme.Fill.hover : Theme.Fill.hover.opacity(0.6)))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -1095,6 +1222,10 @@ enum ChangesListPreview {
         view.actions = ClaudeAction.defaults + [ClaudeAction(name: "Pull", prompt: "Pull", symbol: "arrow.down.circle"),
                                                 ClaudeAction(name: "Make merge", prompt: "Merge")]
         view.runAction = { _ in nil }
+        view.reviewLatestTurn = {}
+        if !snapshot.unstaged.isEmpty {
+            view.lastTurn = LastTurnFiles(paths: Set(snapshot.unstaged.map(\.path)), startedAt: .now.addingTimeInterval(-180))
+        }
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let host = NSHostingView(rootView: view.frame(width: 300, height: 520).background(Color(nsColor: .windowBackgroundColor)))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
