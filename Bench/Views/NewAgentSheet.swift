@@ -8,7 +8,9 @@ struct NewAgentSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(TerminalManager.self) private var terminals
     @Environment(\.dismiss) private var dismiss
-    let parent: Project
+    /// The repo the agent works in: the one the sheet was opened from,
+    /// until you pick another in the Repo row.
+    @State private var parent: Project
 
     @State private var prompt = ""
     @State private var branch = ""
@@ -48,7 +50,7 @@ struct NewAgentSheet: View {
 
     /// The words and pictures are only passed in to draw the sheet filled in.
     init(parent: Project, prompt: String = "", attachments: [RemoteAttachment] = []) {
-        self.parent = parent
+        _parent = State(initialValue: parent)
         _prompt = State(initialValue: prompt)
         _branch = State(initialValue: prompt.isEmpty ? "" : Worktrees.suggestBranch(from: prompt))
         _attachments = State(initialValue: attachments)
@@ -142,8 +144,13 @@ struct NewAgentSheet: View {
         .onAppear(perform: watchForPaste)
         .onDisappear(perform: stopWatchingForPaste)
         .task {
+            // The repo the sheet opened with; a repo changed while `gh` was
+            // asked is left to changeRepo(to:).
+            let opened = parent.id
             issues = GitHubIssues.cached(repo: parent.url)
-            issues = await GitHubIssues.load(repo: parent.url)
+            let loaded = await GitHubIssues.load(repo: parent.url)
+            guard parent.id == opened else { return }
+            issues = loaded
         }
         .task {
             guard LinearAccount.shared.isConnected else { return }
@@ -156,13 +163,22 @@ struct NewAgentSheet: View {
         }
         .task {
             promptFocused = true
+            // Changing the repo below reloads its own answers; this only
+            // fills in the one the sheet opened with. A repo changed while
+            // git was asked is left to changeRepo(to:), which answers again.
+            let opened = parent.id
             setupFiles = (parent.setupFiles ?? Worktrees.suggestedSetupFiles(repo: parent.url)).joined(separator: ", ")
             setupCommand = parent.setupCommand ?? ""
             let git = GitClient(root: parent.url)
-            branches = await git.branches()
+            let list = await git.branches()
+            guard parent.id == opened else { return }
+            branches = list
             taken = await Worktrees.takenBranches(repo: parent.url)
+            guard parent.id == opened else { return }
             if !branchEdited, ticket == nil, !branch.isEmpty { branch = BranchNames.unused(branch, taken: taken) }
-            base = await AgentLauncher.preferredBase(repo: parent.url) ?? ""
+            let preferred = await AgentLauncher.preferredBase(repo: parent.url) ?? ""
+            guard parent.id == opened else { return }
+            base = preferred
             if !base.isEmpty, !branches.contains(base) { branches.insert(base, at: 0) }
         }
     }
@@ -324,6 +340,40 @@ struct NewAgentSheet: View {
                 .textFieldStyle(.plain)
                 .font(.ui(size: 12, design: .monospaced))
                 .accessibilityLabel("Branch")
+            }
+            Self.hairline.frame(height: 1)
+            row("Repo", symbol: "externaldrive") {
+                Menu {
+                    Picker("Repo", selection: Binding(
+                        get: { parent.id },
+                        set: { if let picked = store.project($0) { changeRepo(to: picked) } }
+                    )) {
+                        // Real repos only: a worktree is a branch of one.
+                        ForEach(store.projects.filter { !$0.isWorktree }, id: \.id) { project in
+                            Text(project.name).tag(project.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 5) {
+                        ProjectIcon(project: parent, image: icons.image(for: parent), size: 14)
+                        Text(parent.name)
+                            .font(.ui(size: 12))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.ui(size: 8, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("The repo the agent works in")
+                .accessibilityLabel("Repo")
+                Spacer(minLength: 0)
             }
             Self.hairline.frame(height: 1)
             row("Starts from", symbol: "arrow.turn.down.right") {
@@ -581,6 +631,49 @@ struct NewAgentSheet: View {
     /// added if it would be.
     private func suggestedBranch(from text: String) -> String {
         text.isEmpty ? "" : BranchNames.unused(Worktrees.suggestBranch(from: text), taken: taken)
+    }
+
+    /// Works in another repo: everything that repo answers is asked again
+    /// below, and the branch starts over, named from the prompt or ticket.
+    private func changeRepo(to picked: Project) {
+        guard picked.id != parent.id else { return }
+        let own = ownWords
+        parent = picked
+        branchEdited = false
+        // A GitHub issue belongs to the repo, so it starts over. A Linear
+        // ticket goes with the account, so it stays and keeps its branch.
+        issue = nil
+        if let ticket {
+            branch = ticket.branchName
+        } else {
+            prompt = own
+            branch = suggestedBranch(from: own)
+        }
+        setupFiles = (picked.setupFiles ?? Worktrees.suggestedSetupFiles(repo: picked.url)).joined(separator: ", ")
+        setupCommand = picked.setupCommand ?? ""
+        issues = []
+        base = ""
+        branches = []
+        Task {
+            let git = GitClient(root: picked.url)
+            let list = await git.branches()
+            guard parent.id == picked.id else { return }
+            branches = list
+            taken = await Worktrees.takenBranches(repo: picked.url)
+            guard parent.id == picked.id else { return }
+            if !branchEdited, ticket == nil, !branch.isEmpty { branch = BranchNames.unused(branch, taken: taken) }
+            let preferred = await AgentLauncher.preferredBase(repo: picked.url) ?? ""
+            guard parent.id == picked.id else { return }
+            base = preferred
+            if !base.isEmpty, !branches.contains(base) { branches.insert(base, at: 0) }
+        }
+        Task {
+            let cached = GitHubIssues.cached(repo: picked.url)
+            let loaded = await GitHubIssues.load(repo: picked.url)
+            guard parent.id == picked.id else { return }
+            issues = cached
+            issues = loaded
+        }
     }
 
     private var fileList: [String] {
