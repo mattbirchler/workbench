@@ -207,11 +207,20 @@ struct TrafficLightsPlacement: NSViewRepresentable {
                 for view in [close, close.superview?.superview].compactMap({ $0 }) {
                     view.postsFrameChangedNotifications = true
                     observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.placeSoon() }
+                        MainActor.assumeIsolated {
+                            // AppKit moves them mid-layout: put them back in the same pass.
+                            self?.needsLayout = true
+                            self?.placeSoon()
+                        }
                     })
                 }
             }
             DispatchQueue.main.async { self.place() }
+        }
+
+        override func layout() {
+            super.layout()
+            place()
         }
 
         private var placeScheduled = false
