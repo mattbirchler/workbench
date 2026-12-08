@@ -15,7 +15,7 @@ If you just want to use the app, grab it from
 [workbenchapp.dev](https://workbenchapp.dev), or install it with Homebrew:
 
 ```sh
-brew install --cask mattbirchler/tap/workbench
+brew install mattbirchler/tap/workbench
 ```
 
 Either way, it keeps itself up to date. The rest of this README covers
