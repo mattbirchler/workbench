@@ -30,6 +30,43 @@
   gap: 16px 22px;
   margin-top: 36px;
 }
+/* The Homebrew command, on its own row under the download buttons. */
+.brew {
+  display: flex; align-items: center;
+  max-width: 100%; width: fit-content;
+  border: 1px solid var(--line-strong); border-radius: 12px;
+  background: var(--surface);
+  transition: background-color var(--theme-ease), border-color var(--theme-ease);
+}
+.hero-cta .brew-break { flex-basis: 100%; height: 0; }
+.hero-cta .brew { margin-top: -4px; }
+.install .brew { margin-top: 16px; }
+.brew code {
+  padding: 12px 4px 12px 16px;
+  font-size: 14px; color: var(--fg);
+  white-space: nowrap; overflow-x: auto; min-width: 0;
+  scrollbar-width: none;
+}
+.brew code span { color: var(--accent); user-select: none; }
+.brew button {
+  flex: none; display: grid; place-items: center;
+  width: 44px; height: 44px; margin-right: 2px;
+  border: 0; border-radius: 10px; background: transparent;
+  color: var(--text-2); cursor: pointer;
+  transition: color 150ms, background-color 150ms;
+}
+.brew button:hover { color: var(--fg); background: var(--surface-2); }
+.brew button:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+.brew button svg { width: 17px; height: 17px; }
+.brew button.copied { color: var(--accent); }
+/* Phones: the whole command on one line, without the prompt. */
+@media (max-width: 480px) {
+  .brew code { padding-left: 12px; font-size: min(14px, 3.2vw); }
+  .brew code span { display: none; }
+  .brew button { width: 40px; height: 40px; }
+}
+.brew-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 .hero-meta { margin: 0; color: var(--text-3); font-size: 15px; max-width: 30em; line-height: 1.45; }
 
 /* ---------- The floating icon ----------
