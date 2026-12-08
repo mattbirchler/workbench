@@ -24,7 +24,11 @@ struct InspectorModePicker: View {
             tab(.files, "Files", symbol: "folder", count: 0)
             tab(.artifacts, "Artifacts", symbol: "doc.richtext", count: artifactCount)
         }
-        .fixedSize()
+        // Only sideways: the tabs fill the band's row top to bottom, so the
+        // underline sits on the line under the band, as it does under the
+        // main view's tabs.
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Show")
     }
