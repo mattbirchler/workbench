@@ -12,7 +12,13 @@ Workbench picks up your existing Ghostty config: font, theme, keybindings, all
 of it.
 
 If you just want to use the app, grab it from
-[workbenchapp.dev](https://workbenchapp.dev). The rest of this README covers
+[workbenchapp.dev](https://workbenchapp.dev), or install it with Homebrew:
+
+```sh
+brew install --cask mattbirchler/tap/workbench
+```
+
+Either way, it keeps itself up to date. The rest of this README covers
 building it yourself and a few features that are easier to explain in text.
 
 ## Building

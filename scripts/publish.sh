@@ -22,6 +22,8 @@
 #    Pages serves both at workbenchapp.dev, the feed address every copy of
 #    Workbench has built in. Entries from before releases moved here keep
 #    pointing at their zips in mattbirchler/bench-releases.
+# 8. Points the Homebrew cask (mattbirchler/tap/workbench) at the new zip
+#    (scripts/update-homebrew.sh), so new installs through brew get it.
 #
 # The feed changes last, so no Mac is ever told about a zip that isn't
 # there yet.
@@ -126,6 +128,7 @@ python3 scripts/appcast.py "$WORK/site/appcast.xml" "$VERSION" "$BUILD" "$ZIP_UR
 
 if [[ "$DRY_RUN" == 1 ]]; then
     cp "$WORK/site/appcast.xml" "$WORK/appcast.xml"
+    DRY_RUN=1 scripts/update-homebrew.sh "$VERSION" "$BUILD" "$ZIP"
     echo "Dry run done. Zip: $ZIP  Disk image: $WORK/Workbench.dmg  Feed: $WORK/appcast.xml"
     exit 0
 fi
@@ -145,5 +148,10 @@ scripts/sync-website.sh "$WORK/site"
 git -C "$WORK/site" add -A
 git -C "$WORK/site" commit -q -m "Workbench $VERSION build $BUILD"
 git -C "$WORK/site" push -q origin "$FEED_BRANCH"
+
+# The release is out by now, so a failure here only leaves new brew
+# installs a version behind until it's run again.
+scripts/update-homebrew.sh "$VERSION" "$BUILD" "$ZIP" \
+    || echo "The release is out, but the Homebrew cask didn't update. Run: make homebrew" >&2
 
 echo "Published Workbench $VERSION build $BUILD. Macs pick it up within four hours, or right away with Check for Updates."
