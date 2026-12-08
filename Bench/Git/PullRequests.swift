@@ -231,7 +231,7 @@ final class PullRequests {
         }
     }
 
-    private nonisolated static let fields = "number,title,url,state,isDraft,statusCheckRollup,headRefOid,mergeCommit,mergedAt"
+    private nonisolated static let fields = "number,title,url,state,isDraft,statusCheckRollup,headRefOid,headRepositoryOwner,mergeCommit,mergedAt"
 
     private nonisolated static func load(gh: String, root: URL, branch: String) -> PullRequestInfo? {
         // Fork pull requests aren't the branch's PR in the repo `gh` picks:
@@ -239,21 +239,67 @@ final class PullRequests {
         // doesn't match, so ask the list for the branch's pull requests.
         let list = run(gh, ["pr", "list", "--head", branch, "--state", "all", "--json", fields, "--limit", "10"], root: root)
         guard let json = try? JSONSerialization.jsonObject(with: list) as? [[String: Any]] else { return nil }
-        return pick(from: json)
+        return pick(from: json, owner: pushOwner(root: root, branch: branch))
     }
 
-    /// A branch usually has one pull request; pick the open one, falling
-    /// back to the first of any state (a merged branch's last PR).
-    nonisolated static func pick(from json: [[String: Any]]) -> PullRequestInfo? {
-        let parsed = json.compactMap(parse)
+    /// The GitHub login of the repo the branch is pushed to: the branch's
+    /// push remote, falling back through the tracking remote to `origin`.
+    private nonisolated static func pushOwner(root: URL, branch: String) -> String? {
+        guard let git = Tools.git else { return nil }
+        let remote = gitValue(git, ["config", "--get", "branch.\(branch).pushRemote"], root: root)
+            ?? gitValue(git, ["config", "--get", "remote.pushDefault"], root: root)
+            ?? gitValue(git, ["config", "--get", "branch.\(branch).remote"], root: root)
+            ?? "origin"
+        let url = gitValue(git, ["config", "--get", "remote.\(remote).pushurl"], root: root)
+            ?? gitValue(git, ["config", "--get", "remote.\(remote).url"], root: root)
+        return url.flatMap(Self.remoteOwner(from:))
+    }
+
+    private nonisolated static func gitValue(_ git: String, _ arguments: [String], root: URL) -> String? {
+        let data = run(git, arguments, root: root)
+        guard let text = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// The GitHub owner in a remote URL: `https://github.com/o/r.git`,
+    /// `ssh://git@github.com/o/r.git`, or `git@github.com:o/r.git`.
+    nonisolated static func remoteOwner(from url: String) -> String? {
+        var rest = url[...]
+        if let scheme = rest.range(of: "://") {
+            rest = rest[scheme.upperBound...]
+            if let at = rest.firstIndex(of: "@") { rest = rest[rest.index(after: at)...] }
+            guard let slash = rest.firstIndex(of: "/") else { return nil }
+            rest = rest[rest.index(after: slash)...]
+        } else if let colon = rest.firstIndex(of: ":") {
+            rest = rest[rest.index(after: colon)...]
+            if rest.hasPrefix("/") { rest = rest.dropFirst() }
+        }
+        let owner = rest.prefix(while: { $0 != "/" })
+        return owner.isEmpty ? nil : String(owner)
+    }
+
+    /// A branch usually has one pull request; pick the open one that
+    /// belongs to the repo the branch is pushed to, falling back to the
+    /// first of any state (a merged branch's last PR). A branch name alone
+    /// matches pull requests from any fork, so without a matching owner —
+    /// or when git can't say who owns the push remote — show nothing.
+    nonisolated static func pick(from json: [[String: Any]], owner: String?) -> PullRequestInfo? {
+        guard let wanted = owner?.lowercased() else { return nil }
+        let mine = json.filter { entry in
+            guard let head = entry["headRepositoryOwner"] as? [String: Any],
+                  let login = head["login"] as? String else { return false }
+            return login.lowercased() == wanted
+        }
+        let parsed = mine.compactMap(parse)
         return parsed.first { $0.state == .open } ?? parsed.first
     }
 
-    /// Runs gh and returns its output; exits non-zero when there's no PR,
-    /// no GitHub remote, or no login.
-    private nonisolated static func run(_ gh: String, _ arguments: [String], root: URL) -> Data {
+    /// Runs gh or git and returns its output; exits non-zero when there's
+    /// no PR, no GitHub remote, or no login.
+    private nonisolated static func run(_ path: String, _ arguments: [String], root: URL) -> Data {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: gh)
+        process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.currentDirectoryURL = root
         process.environment = Tools.environment
