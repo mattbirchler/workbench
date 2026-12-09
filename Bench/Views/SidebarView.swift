@@ -1431,10 +1431,15 @@ struct FinishedDetail: View {
     static func ago(_ date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
         if seconds < 60 { return "just now" }
+        return agoFormatter.localizedString(for: date, relativeTo: now)
+    }
+
+    /// Made once: every row asks for its time, and each refresh asks again.
+    private static let agoFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: now)
-    }
+        return formatter
+    }()
 }
 
 /// A whole number that can count its way to a new value: it animates
