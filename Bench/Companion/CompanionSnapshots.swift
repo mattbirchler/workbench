@@ -17,7 +17,6 @@ struct CompanionSnapshots {
     let ports: PortScanner
     /// Each project's dev command, read from disk at most every 10 seconds
     /// rather than on every snapshot.
-    private let devCommands = DevCommandCache()
     /// Which projects were working at the last snapshot, to read a repo
     /// again when its agent stops.
     private let finishes = FinishTracker()
@@ -271,7 +270,7 @@ struct CompanionSnapshots {
     /// server first, then your own.
     func companionShortcuts(for project: Project) -> [CompanionShortcut] {
         var found: [(id: String, name: String, symbol: String, command: String, inTabBar: Bool)] = []
-        if shortcuts.showsDevButton, let dev = devCommands.command(in: project.url) {
+        if shortcuts.showsDevButton, let dev = PackageManager.cachedDevCommand(in: project.url) {
             found.append(("dev", dev, "play.fill", dev, true))
         }
         for shortcut in shortcuts.shortcuts(for: project) {
@@ -293,7 +292,7 @@ struct CompanionSnapshots {
     /// it reuses a running tab.
     private func shortcut(_ id: String, in project: Project) -> (command: String, reuses: Bool)? {
         if id == "dev" {
-            return shortcuts.showsDevButton ? PackageManager.devCommand(in: project.url).map { ($0, true) } : nil
+            return shortcuts.showsDevButton ? PackageManager.cachedDevCommand(in: project.url).map { ($0, true) } : nil
         }
         return shortcuts.shortcuts(for: project).first { $0.id.uuidString == id }.map { ($0.command, $0.reusesRunningTab) }
     }
@@ -531,17 +530,5 @@ struct CompanionSnapshots {
         guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
         pngCache[id] = (ObjectIdentifier(image), data)
         return data
-    }
-}
-
-/// `PackageManager.devCommand`, remembered for a few seconds per folder.
-private final class DevCommandCache {
-    private var cache: [URL: (read: Date, command: String?)] = [:]
-
-    func command(in folder: URL) -> String? {
-        if let hit = cache[folder], Date().timeIntervalSince(hit.read) < 10 { return hit.command }
-        let command = PackageManager.devCommand(in: folder)
-        cache[folder] = (Date(), command)
-        return command
     }
 }

@@ -43,6 +43,49 @@ enum SidebarShortcuts {
             .map { .remote(host: host, projectID: $0.id) }
     }
 
+    /// The first nine rows' names, for the ⌘1 to ⌘9 menu items. Worked out
+    /// once per change and shared: each of the nine items used to work out
+    /// the whole list itself every time any project or agent changed.
+    /// Items only redraw when a name actually changes.
+    @Observable
+    final class Titles {
+        private(set) var titles: [String] = []
+        @ObservationIgnored private let store: AppStore
+        @ObservationIgnored private let macs: RemoteMacs
+        @ObservationIgnored private var pending = false
+        @ObservationIgnored private static var instance: Titles?
+
+        static func shared(store: AppStore, macs: RemoteMacs) -> Titles {
+            if let instance, instance.store === store, instance.macs === macs { return instance }
+            let made = Titles(store: store, macs: macs)
+            instance = made
+            return made
+        }
+
+        private init(store: AppStore, macs: RemoteMacs) {
+            self.store = store
+            self.macs = macs
+            update()
+        }
+
+        private func update() {
+            pending = false
+            let next = withObservationTracking {
+                SidebarShortcuts.targets(store: store, macs: macs).prefix(9)
+                    .map { SidebarShortcuts.title(of: $0, store: store, macs: macs) }
+            } onChange: { [weak self] in
+                Task { @MainActor in self?.updateSoon() }
+            }
+            if next != titles { titles = next }
+        }
+
+        private func updateSoon() {
+            guard !pending else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in self?.update() }
+        }
+    }
+
     /// Each of the first nine rows and its number, for the hints shown
     /// while Command is held.
     static func numbers(store: AppStore, macs: RemoteMacs) -> [Target: Int] {

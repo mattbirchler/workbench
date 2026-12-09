@@ -781,12 +781,8 @@ private struct SidebarRowTitle: View {
     let index: Int
 
     var body: some View {
-        let targets = SidebarShortcuts.targets(store: store, macs: macs)
-        if targets.indices.contains(index) {
-            Text(SidebarShortcuts.title(of: targets[index], store: store, macs: macs))
-        } else {
-            Text("Project \(index + 1)")
-        }
+        let titles = SidebarShortcuts.Titles.shared(store: store, macs: macs).titles
+        Text(titles.indices.contains(index) ? titles[index] : "Project \(index + 1)")
     }
 }
 

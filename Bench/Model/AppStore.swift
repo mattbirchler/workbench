@@ -6,7 +6,14 @@ import Observation
 /// The app's saved state: projects, their tabs, and what is selected.
 @Observable
 final class AppStore {
-    private(set) var projects: [Project] = []
+    private(set) var projects: [Project] = [] {
+        didSet { indexByID = Dictionary(projects.indices.map { (projects[$0].id, $0) }, uniquingKeysWith: { first, _ in first }) }
+    }
+    /// Where each project is in `projects`. The sidebar looks projects up by
+    /// id thousands of times a draw (sections, pins, worktrees), and going
+    /// through the list each time made one agent's state change cost a
+    /// long frame.
+    @ObservationIgnored private var indexByID: [UUID: Int] = [:]
     var selectedProjectID: UUID? {
         didSet {
             // Both the project you left and the one you opened are seen as of now.
@@ -822,7 +829,14 @@ final class AppStore {
     }
 
     func project(_ id: UUID) -> Project? {
-        projects.first { $0.id == id }
+        index(of: id).map { projects[$0] }
+    }
+
+    /// Reads `projects`, so a view that looks a project up still follows it.
+    private func index(of id: UUID) -> Int? {
+        let list = projects
+        if let index = indexByID[id], list.indices.contains(index), list[index].id == id { return index }
+        return list.firstIndex { $0.id == id }
     }
 
     /// The name of a project, or for an agent's worktree, its project's.
@@ -832,7 +846,8 @@ final class AppStore {
 
     /// The top-level project for a project or one of its worktrees.
     func rootID(of projectID: UUID) -> UUID {
-        project(projectID)?.parentID ?? projectID
+        // Just the one field: copying the whole project here showed up too.
+        index(of: projectID).flatMap { projects[$0].parentID } ?? projectID
     }
 
     var allTabIDs: Set<UUID> {
@@ -1610,12 +1625,18 @@ final class AppStore {
     // MARK: Persistence
 
     private func update(_ projectID: UUID, _ change: (inout Project) -> Void) {
-        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
-        let hadTabs = !projects[index].tabs.isEmpty
-        change(&projects[index])
-        projects[index].pruneSplits()
+        guard let index = index(of: projectID) else { return }
+        // Changed on a copy, and written back only if it's different: any
+        // write to `projects` redraws every view that reads it, and many
+        // callers set what's already there (the selected tab, a title).
+        var project = projects[index]
+        let hadTabs = !project.tabs.isEmpty
+        change(&project)
+        project.pruneSplits()
+        guard project != projects[index] else { return }
+        projects[index] = project
         // Closing the last tab, or opening the first, moves it within Active.
-        if hadTabs == projects[index].tabs.isEmpty { syncProjectOrder() }
+        if hadTabs == project.tabs.isEmpty { syncProjectOrder() }
         save()
     }
 

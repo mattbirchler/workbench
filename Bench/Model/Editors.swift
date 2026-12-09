@@ -39,9 +39,16 @@ enum Editors {
     /// The editor to open with: the one you picked while it's still
     /// installed, or else the first known one that is.
     static var current: Editor? {
-        if let chosen = UserDefaults.standard.string(forKey: chosenKey).flatMap(editor) { return chosen }
-        return known.lazy.compactMap(editor).first
+        let chosen = UserDefaults.standard.string(forKey: chosenKey)
+        // Every sidebar row's menu asks for this each time the row draws,
+        // and each ask went to Launch Services. A few seconds is fresh
+        // enough to notice an editor being installed or removed.
+        if let cached, cached.chosen == chosen, Date.now.timeIntervalSince(cached.at) < 5 { return cached.editor }
+        let found = chosen.flatMap(editor) ?? known.lazy.compactMap(editor).first
+        cached = (chosen, found, .now)
+        return found
     }
+    private static var cached: (chosen: String?, editor: Editor?, at: Date)?
 
     /// What Settings lists: the known editors on this Mac, and the one
     /// you picked when it's some other app.

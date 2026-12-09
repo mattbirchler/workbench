@@ -34,6 +34,10 @@ import QuartzCore
 ///   project with a tab open, as a click on its row does. Frame times go
 ///   to `scroll-results.txt` under the label `switch`, and the chat timing
 ///   log gets a "project selected" line before each, to measure from.
+/// - `activity-request`: a number of steps. Each one flips an agent tab in
+///   a project that isn't selected between working and done, the way a
+///   background agent's hooks do. Frame times go to `scroll-results.txt`
+///   under the label `activity`.
 @MainActor
 final class LoadTestHooks: NSObject {
     private static let shared = LoadTestHooks()
@@ -105,6 +109,7 @@ final class LoadTestHooks: NSObject {
         if take("layout-request") != nil { dumpLayout() }
         if link == nil, let steps = take("reorder-request").flatMap(Int.init) { startReorder(steps: steps) }
         if link == nil, let steps = take("switch-request").flatMap(Int.init) { startSwitch(steps: steps) }
+        if link == nil, let steps = take("activity-request").flatMap(Int.init) { startActivity(steps: steps) }
     }
 
     // MARK: Steps on a timer
@@ -123,6 +128,19 @@ final class LoadTestHooks: NSObject {
             } else {
                 store.move(entry, toGroup: group.id)
             }
+        }
+    }
+
+    private func startActivity(steps: Int) {
+        guard let store, let terminals = AppDelegate.terminals else { return }
+        let sessions = store.projects.filter { $0.id != store.selectedProjectID }
+            .flatMap(\.tabs).compactMap { terminals.existingSession($0.id) }.filter(\.isAgent)
+        guard !sessions.isEmpty else { return write("activity\tneeds an agent tab outside the selected project") }
+        var index = 0
+        startSteps("activity", count: steps, every: 0.5) {
+            let session = sessions[index % sessions.count]
+            index += 1
+            session.setClaudeState(session.claudeState == .working ? .done : .working)
         }
     }
 
