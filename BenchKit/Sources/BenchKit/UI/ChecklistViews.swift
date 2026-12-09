@@ -43,19 +43,16 @@ public struct ChecklistRows: View {
             ForEach(shown) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     mark(item.status)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.label)
-                            .font(.system(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
-                            .strikethrough(item.status == .completed, color: muted)
-                            .foregroundStyle(item.status == .completed ? muted : ink)
-                            .lineLimit(wraps ? nil : 1)
-                            .truncationMode(.tail)
-                            .help(item.label)
-                        if item.status == .inProgress, let started = item.startedAt {
-                            ActiveTimer(since: started, activity: .working)
-                                .font(.system(size: textSize - 1))
-                        }
-                    }
+                    // No clock on the step under way: the session's own
+                    // clock is always nearby, and a second one counting
+                    // from a different moment read as a contradiction.
+                    Text(item.label)
+                        .font(.system(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
+                        .strikethrough(item.status == .completed, color: muted)
+                        .foregroundStyle(item.status == .completed ? muted : ink)
+                        .lineLimit(wraps ? nil : 1)
+                        .truncationMode(.tail)
+                        .help(item.label)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(item.label), \(Self.spoken(item.status))")
