@@ -140,7 +140,7 @@ final class RepoMonitor {
         let client = client
         Task { [weak self] in
             let list = await client.branches()
-            self?.branches = list
+            if let self, self.branches != list { self.branches = list }
         }
     }
 
