@@ -133,7 +133,7 @@ struct TicketsPage: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -171,7 +171,7 @@ struct TicketsPage: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -212,8 +212,8 @@ struct TicketsPage: View {
         }
         .padding(.horizontal, 8)
         .frame(width: 230, height: 26)
-        .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+        .background(Theme.Fill.subtle, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .strokeBorder(Color.primary.opacity(searchFocused ? 0.3 : 0.08)))
         .disabled(model.step == .matching)
     }
@@ -337,11 +337,11 @@ struct TicketsPage: View {
             .padding(.trailing, 10)
             .frame(height: 40)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
                     .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
             }
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
             .padding(.bottom, 20)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
@@ -486,12 +486,12 @@ private struct TicketRow: View {
     private var tick: some View {
         ZStack {
             if isChosen {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.accent)
+                RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(Theme.accent)
                 Image(systemName: "checkmark")
                     .font(.system(size: 8.5, weight: .heavy))
                     .foregroundStyle(Theme.onAccent)
             } else {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.35), lineWidth: 1.2)
                     .opacity(isHovering && !isRunning ? 1 : 0)
             }

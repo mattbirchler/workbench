@@ -180,8 +180,8 @@ struct SettingsSidebar: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .strokeBorder(searchFocused ? Theme.accent.opacity(0.6) : Color.primary.opacity(0.07)))
         .padding(.horizontal, 2)
         .padding(.bottom, 4)
@@ -243,7 +243,7 @@ private struct SearchResultRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(Color.primary.opacity(isCurrent ? 0.08 : (isHovering ? 0.05 : 0)))
             }
             .contentShape(Rectangle())
@@ -275,7 +275,7 @@ private struct SidebarNavRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(isSelected ? TerminalTheme.shared.selectedRow ?? Color(nsColor: .controlBackgroundColor)
                                      : Color.primary.opacity(isHovering ? 0.05 : 0))
                     .shadow(color: .black.opacity(isSelected ? 0.12 : 0), radius: 3, y: 1)
@@ -448,8 +448,8 @@ struct SettingsGroup<Content: View>: View {
                     }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                 .strokeBorder(isHighlighted ? Theme.accent.opacity(0.8) : Color.primary.opacity(0.07), lineWidth: isHighlighted ? 1.5 : 1))
             if let footer {
                 Text(footer)
@@ -501,9 +501,9 @@ struct SettingsAdvanced<Content: View>: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.05 : 0)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
@@ -564,7 +564,7 @@ struct SettingsRow<Accessory: View>: View {
         // A wash behind the row a search result asked for, reaching into
         // the group's padding so it reads as the whole row.
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(Theme.accent.opacity(highlight == title ? 0.16 : 0))
                 .padding(.horizontal, -8)
                 .padding(.vertical, -6)
@@ -1436,7 +1436,7 @@ private struct CompanionSettings: View {
                     .resizable()
                     .frame(width: 168, height: 168)
                     .padding(6)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 8))
+                    .background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Open Workbench on your iPhone and scan this code.")
                         .font(.ui(size: 13, weight: .medium))

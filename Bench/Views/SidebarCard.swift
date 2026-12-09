@@ -44,7 +44,7 @@ struct SidebarCard: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .transition(.opacity)

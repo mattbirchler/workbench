@@ -236,7 +236,7 @@ private struct MenuBarRow: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.08 : 0))
             )
             .contentShape(Rectangle())

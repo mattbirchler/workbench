@@ -212,9 +212,9 @@ struct ProjectStartView<Icon: View>: View {
         .foregroundStyle(palette.ink.opacity(0.85))
         .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.ink.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.hairline))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.ink.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(palette.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
     private func recentList(_ recents: [Recent]) -> some View {
@@ -235,9 +235,9 @@ struct ProjectStartView<Icon: View>: View {
                     RecentRow(recent: recent, palette: palette) { resume(recent) }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surface.opacity(0.7)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.surface.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(palette.hairline))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         }
     }
 }

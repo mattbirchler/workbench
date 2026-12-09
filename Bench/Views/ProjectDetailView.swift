@@ -436,11 +436,11 @@ private struct StoppedByRestartBanner: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(.regularMaterial)
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
             }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.accent.opacity(0.35)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.accent.opacity(0.35)))
             .frame(maxWidth: 520)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
@@ -550,7 +550,7 @@ private struct LocalChatView: View {
 /// The terminal sits in the window like a card, inset from the edges with
 /// rounded corners, rather than running into them.
 enum TerminalCard {
-    static let radius: CGFloat = 10
+    static let radius: CGFloat = Theme.Radius.card
     static let margin: CGFloat = 6
     static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
     /// The light catching the card's top edge in a dark window, strongest

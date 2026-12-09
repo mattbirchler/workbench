@@ -130,7 +130,7 @@ private struct HelpRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4.5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(hovering ? palette.accent.opacity(0.16) : .clear))
             .contentShape(Rectangle())
         }

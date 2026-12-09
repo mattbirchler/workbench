@@ -1178,7 +1178,7 @@ private struct KindBadge: View {
             .font(.ui(size: 9, weight: .bold, design: .monospaced))
             .foregroundStyle(kind.color)
             .frame(width: 14, height: 14)
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(kind.color, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(kind.color, lineWidth: 1))
             .help(label)
     }
 

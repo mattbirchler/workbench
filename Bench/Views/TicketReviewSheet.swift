@@ -144,8 +144,8 @@ private struct TicketCard: View {
             .contentShape(Rectangle())
             .onTapGesture { focus = .more }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .strokeBorder(needsProject ? ActivityBackground.waiting.opacity(0.5)
                           : focus != nil ? Color.primary.opacity(0.4) : Color.primary.opacity(0.12),
                           lineWidth: focus != nil ? 1.5 : 1))

@@ -90,7 +90,7 @@ final class ChatTypography {
     }
 
     /// The corner radius of everything floating at the foot of the chat.
-    static let dockRadius: CGFloat = 18
+    static let dockRadius: CGFloat = Theme.Radius.dock
 
     /// Headings step up from the 13.5pt body (17, 15, then the body's size
     /// in semibold), and code blocks and tables sit just under it, close

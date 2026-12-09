@@ -435,8 +435,8 @@ private struct PreviewWindow: View {
     let colors: PreviewColors
     @Binding var focusesTerminal: Bool
 
-    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-    private static let pane = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    private static let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+    private static let pane = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -526,7 +526,7 @@ private struct PreviewProjectRow: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .background {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(isSelected ? colors.selectedRow : isWorking ? colors.working.opacity(0.12) : .clear)
                 .shadow(color: .black.opacity(isSelected ? 0.1 : 0), radius: 2, y: 1)
         }
@@ -557,7 +557,7 @@ private struct PreviewChat: View {
                     .foregroundStyle(palette.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             }
             HStack(alignment: .top, spacing: 8) {
                 ClaudeMark(size: 13 * scale)

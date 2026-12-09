@@ -100,7 +100,7 @@ struct TabChip<Badges: View>: View {
                         .font(.ui(size: 8.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 16, height: 16)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                             .fill(isHovering ? Theme.Fill.hover : Color.clear))
                         .contentShape(Rectangle())
                 }
@@ -335,7 +335,7 @@ struct SplitTabPair<First: View, Second: View>: View {
                     .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(isOpen ? Color.primary.opacity(0.7) : Color.secondary)
                     .frame(width: 22, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                         .fill(isHovering ? Theme.Fill.pressed : Color.clear))
                     .contentShape(Rectangle())
             }

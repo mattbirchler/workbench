@@ -30,8 +30,8 @@ struct ClaudeSignInSheet: View {
                 }
             }
                 .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             HStack {
                 if signedIn {
                     Label("Signed in", systemImage: "checkmark.circle.fill")

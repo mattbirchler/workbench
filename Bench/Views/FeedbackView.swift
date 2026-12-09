@@ -102,7 +102,7 @@ struct FeedbackView: View {
         }
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent, lineWidth: 2).padding(-8)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-8)
                     .allowsHitTesting(false)
             }
         }
@@ -228,7 +228,7 @@ private struct ScreenshotThumbnail: View {
     let remove: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         Group {
             if let thumbnail = screenshot.thumbnail {
                 Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)

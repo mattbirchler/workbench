@@ -17,7 +17,7 @@ struct FinishHighlight: NSViewRepresentable {
     /// plays nothing, so a row that shows up already done stays quiet.
     let plays: Int
     let color: Color
-    var cornerRadius: CGFloat = 9
+    var cornerRadius: CGFloat = Theme.Radius.row
 
     /// How long the flash and the band take. `ActivityBackground` runs its
     /// own flash and band on the same clock.

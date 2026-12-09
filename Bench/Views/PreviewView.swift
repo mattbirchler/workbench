@@ -284,10 +284,10 @@ struct PreviewView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 24)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(editingAddress ? 0.04 : 0.06)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Color.primary.opacity(editingAddress ? 0.04 : 0.06)))
         .overlay {
             if editingAddress {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())

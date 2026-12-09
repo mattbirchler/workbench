@@ -235,7 +235,7 @@ struct ReviewView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
-                        .background(RoundedRectangle(cornerRadius: 5)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                             .fill(currentFile == file.path ? Color.primary.opacity(0.09) : .clear))
                     }
                     .buttonStyle(.pressable)

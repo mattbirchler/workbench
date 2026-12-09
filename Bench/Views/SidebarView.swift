@@ -43,7 +43,7 @@ struct SidebarView: View {
         // Says the sidebar will take the folder, the way onboarding's drop zone does.
         .overlay {
             if folderOver || FolderDropHover.shared.target != nil {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(Theme.accent.opacity(0.08))
                     .strokeBorder(Theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
                     .overlay(alignment: .bottom) {
@@ -488,7 +488,7 @@ private struct MergedWorktreesLine: View {
         .font(.ui(size: compact ? 11 : 12))
         .padding(.horizontal, 8)
         .padding(.vertical, compact ? 3 : 5)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .fill(Color.primary.opacity(isHovering ? 0.05 : 0)))
         .contentShape(Rectangle())
         .onTapGesture { toggle() }
@@ -659,9 +659,9 @@ extension View {
         padding(4)
             .padding(.bottom, 2)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(Color.primary.opacity(0.045))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.07)))
             }
             .padding(.horizontal, 6)
@@ -1359,7 +1359,7 @@ struct WaitingDetail: View {
         .font(.ui(size: 11))
         .padding(7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(Color.black.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
         .padding(.top, 5)
     }
 }
@@ -1428,7 +1428,7 @@ struct FinishedDetail: View {
         .font(.ui(size: 10, weight: .medium).monospacedDigit())
         .padding(.horizontal, 6)
         .padding(.vertical, 1.5)
-        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
         .help("Uncommitted changes")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(files == 1 ? "1 file" : "\(files) files"), \(added) added, \(removed) removed, uncommitted")
@@ -1563,7 +1563,7 @@ enum StepsBarPreview {
             let view = VStack(spacing: 4) {
                 ForEach(rows, id: \.0) { row in
                     HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 7).fill(row.4.gradient).frame(width: 28, height: 28)
+                        RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(row.4.gradient).frame(width: 28, height: 28)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.0).font(.ui(size: 13, weight: .medium))
                             ActiveTimerLine(since: Date().addingTimeInterval(-252), action: row.1,
@@ -1608,7 +1608,7 @@ enum StepsBarPreview {
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let view = VStack(spacing: 4) {
                 HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 7).fill(Color.orange.gradient).frame(width: 28, height: 28)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.orange.gradient).frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Bench").font(.ui(size: 13, weight: .medium))
                         ActiveTimerLine(since: now.addingTimeInterval(-252), action: "Building the standard row",
@@ -1622,7 +1622,7 @@ enum StepsBarPreview {
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .background { ActivityBackground(activity: .working, showsOutline: false) }
                 HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 7).fill(Color.purple.gradient).frame(width: 28, height: 28)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.purple.gradient).frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Nonogame").font(.ui(size: 13, weight: .medium))
                         FinishedDetail(recap: "Added the Rolling dice reveal and put it in the reveal picker. Dice settle on the solved image, and the unit tests pass.",
@@ -1635,7 +1635,7 @@ enum StepsBarPreview {
                 .background { ActivityBackground(activity: .done, showsOutline: false) }
                 // Three Claude tabs: one finished, described in full, and a line for each of the others.
                 HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 7).fill(Color.pink.gradient).frame(width: 28, height: 28)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.pink.gradient).frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("newspring-atlas").font(.ui(size: 13, weight: .medium))
                         FinishedDetail(recap: "Started ATL-351 on a new branch off origin/main; reviewed divisions.yaml and the lakehouse writer.",

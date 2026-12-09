@@ -148,8 +148,8 @@ struct ClaudeActionEditor: View {
                         .scrollContentBackground(.hidden)
                         .padding(6)
                         .frame(height: 120)
-                        .background(TerminalTheme.shared.sheetField, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.12)))
+                        .background(TerminalTheme.shared.sheetField, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
                 }
             }
             .formStyle(.columns)

@@ -103,7 +103,7 @@ struct SendTasksSheet: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.04)))
 
         if model.tasks.isEmpty {
             Text("No tasks found. Change your message and split again, or add a task.")
@@ -243,8 +243,8 @@ private struct TaskCard: View {
             .contentShape(Rectangle())
             .onTapGesture { focus = .prompt }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .strokeBorder(needsProject ? ActivityBackground.waiting.opacity(0.5)
                           : focus != nil ? Color.primary.opacity(0.4) : Color.primary.opacity(0.12),
                           lineWidth: focus != nil ? 1.5 : 1))

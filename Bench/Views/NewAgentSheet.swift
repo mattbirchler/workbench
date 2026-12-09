@@ -645,7 +645,7 @@ private struct PictureThumbnail: View {
     let remove: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         Group {
             if let thumbnail = attachment.thumbnail {
                 Image(nsImage: thumbnail)

@@ -383,9 +383,9 @@ private struct ChatBody: View {
         }
         .overlay {
             if let dropTargeted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                     .strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
                     .overlay {
                         Label(dropTargeted.label, systemImage: dropTargeted.symbol)
                             .font(.ui(size: 14, weight: .semibold))
@@ -931,7 +931,7 @@ private struct ComposerStatus: View {
                     .font(ChatTypography.shared.text(10.5, weight: .medium))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.inkMuted.opacity(0.45)))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).strokeBorder(palette.inkMuted.opacity(0.45)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
@@ -1095,7 +1095,7 @@ private struct DockButtonStyle: ButtonStyle {
             .foregroundStyle(ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -1582,7 +1582,7 @@ private struct Composer: View {
                         .foregroundStyle(shellTint)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(shellTint.opacity(0.2)))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(shellTint.opacity(0.2)))
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                         .accessibilityLabel("Shell command")
                 } else if isSideQuestion {
@@ -1596,7 +1596,7 @@ private struct Composer: View {
                     .foregroundStyle(palette.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.accent.opacity(0.18)))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.accent.opacity(0.18)))
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     .accessibilityLabel("Side question")
                 }
@@ -1729,11 +1729,11 @@ private struct Composer: View {
         // glass, the shell color never showed.
         .overlay {
             if isShellCommand {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(shellTint.opacity(0.55))
+                RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(shellTint.opacity(0.55))
             } else if isSideQuestion {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.accent.opacity(0.55))
+                RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.accent.opacity(0.55))
             } else if focused {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.ink.opacity(0.18))
+                RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.ink.opacity(0.18))
             }
         }
         // Light runs around the box while Claude starts. It's a thin line
@@ -1742,12 +1742,12 @@ private struct Composer: View {
         // Claude works.
         .overlay {
             if isStarting, showsStartingBeam, motionLevel != .still {
-                LayerMotion(kind: .beam(NSColor(palette.accent)), cornerRadius: 18)
+                LayerMotion(kind: .beam(NSColor(palette.accent)), cornerRadius: Theme.Radius.dock)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
         }
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: isStarting)
         .animation(.easeOut(duration: 0.5), value: showsStartingBeam)
         .overlay(alignment: .top) {
@@ -2173,7 +2173,7 @@ private struct AttachmentThumbnail: View {
     private let side: CGFloat = 56
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         Group {
             if let thumbnail = attachment.thumbnail {
                 Image(nsImage: thumbnail)
@@ -2467,7 +2467,7 @@ private struct ModelPicker: View {
         }
         .padding(5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
     }
 
     /// Taller than this and the list scrolls: about a dozen rows.
@@ -2513,7 +2513,7 @@ private struct ModelPicker: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
                 .contentShape(Rectangle())
             }
@@ -2772,7 +2772,7 @@ private struct FileSuggestions: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
                     .contentShape(Rectangle())
                 }
@@ -2789,7 +2789,7 @@ private struct FileSuggestions: View {
         }
         .padding(5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
     }
 }
 
@@ -2837,7 +2837,7 @@ private struct CommandSuggestions: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
                     .contentShape(Rectangle())
                 }
@@ -2855,7 +2855,7 @@ private struct CommandSuggestions: View {
         }
         .padding(5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
     }
 
     private func tag(_ command: SlashCommand) -> String? {

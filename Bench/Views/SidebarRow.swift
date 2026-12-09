@@ -573,7 +573,7 @@ struct SidebarRowChrome: ViewModifier {
 /// row's edge, with whatever fills the row drawn `inset` inside it.
 struct SelectionRing: View {
     let isOn: Bool
-    static let radius: CGFloat = 9
+    static let radius: CGFloat = Theme.Radius.row
     static let width: CGFloat = 2
     /// The ring and a 2pt gap inside it.
     static let inset: CGFloat = width + 2

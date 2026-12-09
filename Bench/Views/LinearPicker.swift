@@ -100,7 +100,7 @@ struct LinearIssueRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.07 : 0))
             )
             .contentShape(Rectangle())

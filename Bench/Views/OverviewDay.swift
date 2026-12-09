@@ -433,7 +433,7 @@ private struct DayTimelinePanel: View {
             let width = geo.size.width
             let x = { (date: Date) in width * min(1, max(0, date.timeIntervalSince(range.start) / length)) }
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.045))
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Color.primary.opacity(0.045))
                 ForEach(day.work, id: \.self) { span in
                     bar(span, color: ActivityBackground.working, x: x)
                 }
@@ -466,7 +466,7 @@ private struct DayTimelinePanel: View {
         let left = x(span.start)
         let time = "\(span.start.formatted(date: .omitted, time: .shortened)) to \(span.end.formatted(date: .omitted, time: .shortened))"
         let what = span.kind == .working ? "Worked" : "Waited on you"
-        return RoundedRectangle(cornerRadius: 4, style: .continuous)
+        return RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
             .fill(color)
             .frame(width: max(3, x(span.end) - left), height: 16)
             .offset(x: left)
@@ -492,11 +492,11 @@ private struct DayTimelinePanel: View {
 
     @ViewBuilder private var legendItems: some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 3).fill(ActivityBackground.working).frame(width: 14, height: 8)
+            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ActivityBackground.working).frame(width: 14, height: 8)
             Text("Working")
         }
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 3).fill(Theme.Status.waiting).frame(width: 14, height: 8)
+            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Theme.Status.waiting).frame(width: 14, height: 8)
             Text("Waiting on you")
         }
         HStack(spacing: 6) {
@@ -523,9 +523,9 @@ private struct DayTimelinePanel: View {
 /// The card behind each part of the day.
 private struct DayPanel: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
             .fill(UsagePanel.fill)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
     }
 }
 

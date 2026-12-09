@@ -268,8 +268,8 @@ private struct Panel<Content: View>: View {
 
     var body: some View {
         content
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface.opacity(0.8)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).fill(palette.surface.opacity(0.8)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .strokeBorder(selected ? palette.accent : palette.hairline, lineWidth: selected ? 2 : 1))
     }
 }
@@ -494,7 +494,7 @@ private struct SetupStep: View {
                             .font(.ui(size: compact ? 14 : 17, weight: .semibold))
                             .foregroundStyle(tint)
                             .frame(width: compact ? 30 : 40, height: compact ? 30 : 40)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.14)))
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(tint.opacity(0.14)))
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(item.name).font(.ui(size: 14, weight: .semibold))
@@ -654,7 +654,7 @@ private struct StyleStep: View {
                 VStack(alignment: .leading, spacing: 12) {
                     preview()
                         .frame(height: 150)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                     HStack(alignment: .firstTextBaseline) {
                         Text(title).font(.ui(size: 15, weight: .semibold))
                         if !chat {
@@ -673,7 +673,7 @@ private struct StyleStep: View {
                 .padding(14)
             }
             .scaleEffect(selected ? 1 : 0.98)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -718,7 +718,7 @@ private struct ChatPreview: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accent))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.accent))
             }
             Text("I'll add a ShoppingList model and a button on each recipe.")
                 .font(.ui(size: 10))
@@ -732,7 +732,7 @@ private struct ChatPreview: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.raised))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.raised))
             Spacer(minLength: 0)
             HStack {
                 Text("Message \(agentName)").font(.ui(size: 9)).foregroundStyle(palette.inkMuted)
@@ -819,11 +819,11 @@ private struct WindowPreview: View {
                 .padding(.bottom, 8)
                 ForEach(0..<5) { row in
                     HStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 4).fill(rowColor(row)).frame(width: 16, height: 16)
-                        RoundedRectangle(cornerRadius: 2).fill(palette.ink.opacity(row == 1 ? 0.7 : 0.3)).frame(width: CGFloat(54 - row * 6), height: 5)
+                        RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(rowColor(row)).frame(width: 16, height: 16)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(palette.ink.opacity(row == 1 ? 0.7 : 0.3)).frame(width: CGFloat(54 - row * 6), height: 5)
                     }
                     .padding(5)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(row == 1 ? palette.ink.opacity(0.1) : .clear))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(row == 1 ? palette.ink.opacity(0.1) : .clear))
                 }
                 Spacer()
             }
@@ -832,12 +832,12 @@ private struct WindowPreview: View {
             .frame(maxHeight: .infinity)
             .background(panel ?? Color(nsColor: .windowBackgroundColor))
             ChatPreview(palette: palette)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 .padding(8)
                 .background(panel ?? Color(nsColor: .windowBackgroundColor))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.hairline))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.hairline))
         .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
     }
 
@@ -914,11 +914,11 @@ private struct ProjectsStep: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .fill(isTargeted ? palette.accent.opacity(0.12) : palette.ink.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .strokeBorder(isTargeted ? palette.accent : palette.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         }
         .buttonStyle(.pressable)
         .dropDestination(for: URL.self) { urls, _ in
@@ -1003,7 +1003,7 @@ private struct SuggestionRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         if let url = suggestion.icon, let image = NSImage(contentsOf: url) {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                 .frame(width: 32, height: 32).clipShape(shape)
@@ -1082,7 +1082,7 @@ private struct PhoneStep: View {
                         .resizable()
                         .frame(width: 128, height: 128)
                         .padding(7)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                         .transition(.scale.combined(with: .opacity))
                     Text("Open Workbench on your iPhone and scan this code. Keep it to yourself: it lets a device see your sessions.")
                         .font(.ui(size: 12))
@@ -1163,7 +1163,7 @@ private struct PhoneDrawing: View {
         VStack(alignment: .leading, spacing: 9) {
             Capsule().fill(.black).frame(width: 52, height: 15).frame(maxWidth: .infinity).padding(.top, 8)
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 5).fill(palette.accent.gradient).frame(width: 20, height: 20)
+                RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(palette.accent.gradient).frame(width: 20, height: 20)
                     .overlay(Image(systemName: "sparkle").font(.ui(size: 9, weight: .bold)).foregroundStyle(.white))
                 Text("Recipes").font(.ui(size: 11, weight: .semibold))
             }
@@ -1174,7 +1174,7 @@ private struct PhoneDrawing: View {
                     .font(.ui(size: 9.5, weight: .medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accent))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.accent))
             }
             Text("Done. Every recipe has an Add to List button now.")
                 .font(.ui(size: 9.5))
@@ -1194,8 +1194,8 @@ private struct PhoneDrawing: View {
                 .font(.ui(size: 9, weight: .semibold))
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.raised))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.waiting.opacity(0.5)))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.raised))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(palette.waiting.opacity(0.5)))
             Spacer(minLength: 0)
             HStack {
                 Text("Message \(agentName)").font(.ui(size: 9)).foregroundStyle(palette.inkMuted)
@@ -1257,8 +1257,8 @@ private struct DoneStep: View {
                 tip("⌘/", "See every keyboard shortcut")
             }
             .padding(20)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface.opacity(0.7)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.hairline))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).fill(palette.surface.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.hairline))
             .padding(.top, 22)
             .staggered(3, unhurried: true)
             Text("Workbench shares anonymous counts of what you use to help improve it. Never your code, prompts, or project names. You can turn this off in Settings > General.")
@@ -1295,7 +1295,7 @@ private struct DoneStep: View {
                 .font(.ui(size: 12, weight: .semibold, design: .rounded))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(palette.ink.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(palette.ink.opacity(0.08)))
                 .gridColumnAlignment(.trailing)
             Text(text)
                 .font(.ui(size: 13))

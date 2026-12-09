@@ -174,8 +174,8 @@ struct CodexSignInSheet: View {
                 if let terminal { SignInTerminalView(terminal: terminal) } else { Color.clear }
             }
             .frame(height: 320)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             HStack {
                 if signedIn {
                     Label("Signed in", systemImage: "checkmark.circle.fill")
@@ -322,8 +322,8 @@ struct AddCodexAccountSheet: View {
                 if let terminal { SignInTerminalView(terminal: terminal) } else { Color.clear }
             }
             .frame(height: 280)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             if let same = sameAsExisting {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("That's the same account as \(same.name). Sign out in your browser, then sign in again with the other account.")

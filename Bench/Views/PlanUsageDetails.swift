@@ -116,7 +116,7 @@ struct SpendDetails: View {
                         .foregroundStyle(UsageColor.color(for: 100))
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(UsageColor.color(for: 100).opacity(0.12)))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(UsageColor.color(for: 100).opacity(0.12)))
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {

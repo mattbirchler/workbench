@@ -72,14 +72,14 @@ private struct RailProjectButton: View {
         ProjectIcon(project: project, image: icons.image(for: project), size: size)
             .frame(width: 38, height: project.isWorktree ? 28 : 38)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(isSelected ? Color(nsColor: .controlBackgroundColor)
                           : Color.primary.opacity(isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(isSelected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .strokeBorder(Theme.accent, lineWidth: 2)
                 }
             }
@@ -119,13 +119,13 @@ private struct RailOverviewButton: View {
             .font(.ui(size: 14, weight: .medium))
             .frame(width: 38, height: 32)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(selected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .strokeBorder(Theme.accent, lineWidth: 2)
                 }
             }

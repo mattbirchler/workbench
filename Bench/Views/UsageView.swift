@@ -250,9 +250,9 @@ struct UsageView: View {
     }
 
     private var panel: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
             .fill(UsagePanel.fill)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
     }
 }
 
@@ -414,7 +414,7 @@ private struct DayTooltip: View {
             ForEach(families.reversed(), id: \.self) { family in
                 if let tally = day.byFamily[family], tally.requests > 0 {
                     HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2).fill(family.color).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(family.color).frame(width: 8, height: 8)
                         Text(family.name)
                         Spacer(minLength: 12)
                         Text(value(tally)).monospacedDigit()
@@ -432,8 +432,8 @@ private struct DayTooltip: View {
         .font(.ui(size: 11))
         .padding(10)
         .frame(width: 180)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
     }
 
     private func value(_ tally: UsageTally) -> String {
@@ -461,7 +461,7 @@ private struct StatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(UsagePanel.fill))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
     }
 }
 
@@ -489,7 +489,7 @@ private struct UsageTable: View {
             ForEach(rows.prefix(limit)) { row in
                 HStack(spacing: 8) {
                     if let color = row.color {
-                        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8)
                     }
                     Text(row.name)
                         .lineLimit(1)
@@ -518,7 +518,7 @@ private struct UsageTable: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
     }
 }
 
@@ -552,7 +552,7 @@ private struct PlanCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
         }
     }
 }
@@ -620,7 +620,7 @@ private struct SpendCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
         }
         .onAppear { draft = Self.text(budget) }
         .onChange(of: editing) { _, now in if !now { save() } }

@@ -230,7 +230,7 @@ private struct ServerRow: View {
                     .font(.ui(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Status.done)
                     .frame(width: 28, height: 28)
-                    .background(Theme.Status.done.opacity(0.15), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(Theme.Status.done.opacity(0.15), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: "localhost:\(server.port.port)")
                         .font(.ui(size: Theme.TypeScale.ui, weight: .semibold, design: .monospaced))
@@ -333,7 +333,7 @@ private struct ArtifactRow: View {
                     .font(.ui(size: 12, weight: .semibold))
                     .foregroundStyle(palette.accent)
                     .frame(width: 28, height: 28)
-                    .background(palette.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(palette.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(link.title)
                         .font(.ui(size: Theme.TypeScale.ui, weight: .semibold))

@@ -302,12 +302,12 @@ private struct OverviewCard: View {
             ZStack {
                 // The theme's own panel color, as in Settings, so the cards
                 // belong to the window rather than sitting on it in gray.
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                     .fill(UsagePanel.fill)
                     .shadow(color: .black.opacity(isHovering ? 0.12 : 0.05), radius: isHovering ? 6 : 2, y: 1)
-                ActivityBackground(activity: item.activity, cornerRadius: 12)
+                ActivityBackground(activity: item.activity, cornerRadius: Theme.Radius.card)
                 if item.activity == .idle {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                         .strokeBorder(Color.primary.opacity(isHovering ? 0.2 : 0.1))
                 }
             }
@@ -426,7 +426,7 @@ private struct OverviewCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.05)))
         case .working:
             if let action = details?.plainAction ?? details?.action {
                 monospacedBox("› \(action)")
@@ -443,7 +443,7 @@ private struct OverviewCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.05)))
             }
             if item.session?.claudeState == .done {
                 replyField
@@ -489,7 +489,7 @@ private struct OverviewCard: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.05)))
             .help(text)
     }
 

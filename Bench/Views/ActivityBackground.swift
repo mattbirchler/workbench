@@ -17,7 +17,7 @@ import SwiftUI
 /// frame, which cost about a third of a core with a row working.
 struct ActivityBackground: View {
     let activity: TabActivity
-    var cornerRadius: CGFloat = 9
+    var cornerRadius: CGFloat = Theme.Radius.row
     /// A thin outline in the state's color, for a card that stands alone
     /// (the Overview's). Off in the sidebar, where the only outline is the
     /// selected row's ring.
