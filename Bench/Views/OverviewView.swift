@@ -158,13 +158,7 @@ struct OverviewView: View {
                 }
                 .controlSize(.small)
             }
-            Picker("Day", selection: $daysBack) {
-                Text("Today").tag(0)
-                Text("Yesterday").tag(1)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            DayTabs(daysBack: $daysBack)
         }
     }
 
@@ -187,6 +181,49 @@ struct OverviewView: View {
                 .help(showsLiveActivity ? "Take these sessions out of the menu bar (⌥⌘L)" : "Keep these sessions in the menu bar as a Live Activity (⌥⌘L)")
             }
         }
+    }
+}
+
+/// Today and Yesterday as plain text tabs with the open one underlined,
+/// like the tabs over the main view and in the right sidebar.
+private struct DayTabs: View {
+    @Binding var daysBack: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tab("Today", 0)
+            tab("Yesterday", 1)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Day")
+    }
+
+    private func tab(_ title: String, _ value: Int) -> some View {
+        DayTab(title: title, isSelected: daysBack == value) { daysBack = value }
+    }
+}
+
+private struct DayTab: View {
+    let title: String
+    let isSelected: Bool
+    let select: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: select) {
+            Text(title)
+                .font(.ui(size: Theme.TypeScale.ui, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { TabUnderline(isOpen: isSelected) }
+        .onHover { isHovering = $0 }
+        .animation(Theme.Motion.hover, value: isHovering)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -263,8 +300,10 @@ private struct OverviewCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
             ZStack {
+                // The theme's own panel color, as in Settings, so the cards
+                // belong to the window rather than sitting on it in gray.
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(UsagePanel.fill)
                     .shadow(color: .black.opacity(isHovering ? 0.12 : 0.05), radius: isHovering ? 6 : 2, y: 1)
                 ActivityBackground(activity: item.activity, cornerRadius: 12)
                 if item.activity == .idle {
@@ -334,17 +373,17 @@ private struct OverviewCard: View {
     private var stateLabel: some View {
         switch item.activity {
         case .waiting:
-            StateLabel(symbol: "exclamationmark.circle", text: "NEEDS YOU", color: Theme.Status.waiting)
+            StateLabel(symbol: "exclamationmark.circle", text: "Needs you", color: Theme.Status.waiting)
         case .working:
-            StateLabel(symbol: "sparkle", text: "WORKING", color: Theme.Status.working)
+            StateLabel(symbol: "sparkle", text: "Working", color: Theme.Status.working)
         case .remoteWorking:
-            StateLabel(symbol: "network", text: "ON \((item.session?.remoteHost ?? "REMOTE").uppercased())", color: Theme.Status.remote)
+            StateLabel(symbol: "network", text: "On \(item.session?.remoteHost ?? "another machine")", color: Theme.Status.remote)
         case .done:
-            StateLabel(symbol: "checkmark.circle", text: "DONE", color: Theme.Status.done)
+            StateLabel(symbol: "checkmark.circle", text: "Done", color: Theme.Status.done)
         case .attention:
-            StateLabel(symbol: "bell", text: "ATTENTION", color: ActivityBackground.attention)
+            StateLabel(symbol: "bell", text: "Attention", color: ActivityBackground.attention)
         case .idle:
-            StateLabel(symbol: nil, text: "IDLE", color: .secondary)
+            StateLabel(symbol: nil, text: "Idle", color: .secondary)
         }
     }
 
@@ -387,7 +426,7 @@ private struct OverviewCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
         case .working:
             if let action = details?.plainAction ?? details?.action {
                 monospacedBox("› \(action)")
@@ -404,7 +443,7 @@ private struct OverviewCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
             }
             if item.session?.claudeState == .done {
                 replyField
@@ -528,8 +567,7 @@ private struct StateLabel: View {
                     .font(.ui(size: 10, weight: .bold))
             }
             Text(text)
-                .font(.ui(size: 11, weight: .bold))
-                .kerning(0.4)
+                .font(.ui(size: Theme.TypeScale.bodySmall, weight: .semibold))
         }
         .foregroundStyle(color)
         .fixedSize()

@@ -194,7 +194,7 @@ struct OverviewDay: View {
             "Latest"
         }
         return VStack(alignment: .leading, spacing: 10) {
-            DayHeading(title)
+            DayHeading(title, count: fresh.isEmpty ? nil : fresh.count)
             VStack(spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, event in
                     if index > 0 { Divider().opacity(0.6) }
@@ -442,7 +442,7 @@ private struct DayTimelinePanel: View {
                     Circle()
                         .fill(Theme.Status.done)
                         .frame(width: 9, height: 9)
-                        .overlay(Circle().strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(UsagePanel.fill, lineWidth: 1.5))
                         .offset(x: x(finish.at) - 4.5)
                         .help("Finished at \(finish.at.formatted(date: .omitted, time: .shortened))" + (finish.summary.map { "\n\($0)" } ?? ""))
                 }
@@ -520,15 +520,10 @@ private struct DayTimelinePanel: View {
 
 /// The card behind each part of the day.
 private struct DayPanel: View {
-    var tint: Color?
-
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color(nsColor: .controlBackgroundColor))
-            .overlay {
-                if let tint { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.opacity(0.1)) }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint?.opacity(0.5) ?? Color.primary.opacity(0.08)))
+            .fill(UsagePanel.fill)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
     }
 }
 
@@ -553,21 +548,36 @@ private struct DayTile<Value: View>: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 66, alignment: .topLeading)
-        .background(DayPanel(tint: tint))
+        // A long wait shows in the figure's color alone. An amber box
+        // around it too made it the loudest thing on the page.
+        .background(DayPanel())
         .accessibilityElement(children: .combine)
     }
 }
 
+/// A section's name in sentence case, with an optional count after it,
+/// the way the right sidebar heads its sections.
 struct DayHeading: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    var count: Int?
+    init(_ text: String, count: Int? = nil) {
+        self.text = text
+        self.count = count
+    }
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.ui(size: 11, weight: .bold))
-            .kerning(0.5)
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(text)
+                .fontWeight(.semibold)
+            if let count {
+                Text(verbatim: "\(count)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.ui(size: Theme.TypeScale.ui))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
