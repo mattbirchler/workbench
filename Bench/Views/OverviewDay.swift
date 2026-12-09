@@ -228,9 +228,11 @@ struct OverviewDay: View {
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if event.kind == .needsYou {
+                    // An action, so the accent. The amber dot beside the
+                    // project already says it's waiting.
                     Text("Answer")
                         .font(.ui(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Status.waiting)
+                        .foregroundStyle(Theme.accent)
                 }
             }
             .padding(.vertical, 9)
