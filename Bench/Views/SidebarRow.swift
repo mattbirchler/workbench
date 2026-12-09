@@ -537,10 +537,10 @@ private struct SidebarRowNameField: View {
 }
 
 /// A row's background and outline: a tint for its activity, a fill while
-/// the pointer is over it, and for the selected project a raised card with
-/// an accent wash and a thick accent ring. Activity is a tint with no
-/// outline here, so the ring is the only line in the sidebar and the
-/// project you're in is easy to find with many agents working.
+/// the pointer is over it, and for the selected project a soft fill and an
+/// accent ring set apart from the tint. Activity is a tint with no outline
+/// here, so the ring is the only line in the sidebar and the project
+/// you're in is easy to find with many agents working.
 struct SidebarRowChrome: ViewModifier {
     let activity: TabActivity
     let isSelected: Bool
@@ -549,33 +549,40 @@ struct SidebarRowChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
+                // Selected, the row's fill and activity tint draw inset, so
+                // the ring sits apart from them with a gap, like a focus
+                // ring. The tint keeps its true color and stays easy to
+                // read, and the ring never merges into it.
+                let inset = isSelected ? SelectionRing.inset : 0
+                let radius = SelectionRing.radius - inset
                 ZStack {
-                    // The selected project sits on a raised card, so it stands out
-                    // even when other rows are tinted by their activity.
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color(nsColor: .controlBackgroundColor))
-                            .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
-                    }
-                    ActivityBackground(activity: activity, showsOutline: false)
-                    // A wash of the accent on top, so the selected card stays
-                    // lighter (or darker) than its neighbors even where the
-                    // theme makes the raised card nearly match the sidebar.
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isSelected ? Theme.accent.opacity(0.14) : Color.primary.opacity(isHovering ? 0.05 : 0))
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(isSelected ? Theme.Fill.selected : Color.primary.opacity(isHovering ? 0.05 : 0))
+                    ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
                 }
+                .padding(inset)
             }
-            .overlay {
-                // A solid accent ring marks the selection. No other row has an
-                // outline, so nothing competes with it.
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Theme.accent, lineWidth: 3)
-                        .transition(.opacity)
-                }
-            }
+            .overlay { SelectionRing(isOn: isSelected) }
             .animation(.easeOut(duration: 0.15), value: isSelected)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+}
+
+/// The selected row's mark in the sidebar lists: a 2pt accent ring on the
+/// row's edge, with whatever fills the row drawn `inset` inside it.
+struct SelectionRing: View {
+    let isOn: Bool
+    static let radius: CGFloat = 9
+    static let width: CGFloat = 2
+    /// The ring and a 2pt gap inside it.
+    static let inset: CGFloat = width + 2
+
+    var body: some View {
+        if isOn {
+            RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                .strokeBorder(Theme.accent, lineWidth: Self.width)
+                .transition(.opacity)
+        }
     }
 }

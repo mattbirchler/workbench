@@ -611,17 +611,13 @@ struct OverviewRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
+        // The same selection as the project rows below it.
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isHovering ? 0.05 : 0))
-                .shadow(color: .black.opacity(selected ? 0.14 : 0), radius: 3, y: 1)
+            RoundedRectangle(cornerRadius: selected ? SelectionRing.radius - SelectionRing.inset : SelectionRing.radius, style: .continuous)
+                .fill(selected ? Theme.Fill.selected : Color.primary.opacity(isHovering ? 0.05 : 0))
+                .padding(selected ? SelectionRing.inset : 0)
         }
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Theme.accent, lineWidth: 2)
-            }
-        }
+        .overlay { SelectionRing(isOn: selected) }
         .contentShape(Rectangle())
         .onTapGesture { store.showOverview(from: .sidebar) }
         .onHover { isHovering = $0 }
