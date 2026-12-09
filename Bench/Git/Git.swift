@@ -86,6 +86,13 @@ nonisolated struct GitClient: Sendable {
         }
     }
 
+    /// Which of these folders (relative, ending in "/") git ignores.
+    nonisolated func ignoredFolders(_ folders: [String]) async -> Set<String> {
+        guard !folders.isEmpty,
+              let data = try? await run(["check-ignore", "--"] + folders, okExitCodes: [0, 1]) else { return [] }
+        return Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+    }
+
     nonisolated func string(_ args: [String]) async throws -> String {
         String(decoding: try await run(args), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }

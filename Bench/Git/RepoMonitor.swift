@@ -8,8 +8,13 @@ final class RepoMonitor {
     let projectID: UUID
     let client: GitClient
     private(set) var snapshot: GitSnapshot?
-    private(set) var isRefreshing = false
-    private(set) var lastRefresh: Date?
+    /// Goes up when something shown may have changed: the snapshot did, or
+    /// a changed file was written to again (its diff can change while its
+    /// line counts don't). Views that reload diffs key on this. A refresh
+    /// that finds nothing new leaves it alone, so they don't run git again.
+    private(set) var revision = 0
+    @ObservationIgnored private(set) var isRefreshing = false
+    @ObservationIgnored private(set) var lastRefresh: Date?
     /// Local and remote branches, most recently committed first, for the base picker.
     private(set) var branches: [String] = []
 
@@ -22,6 +27,11 @@ final class RepoMonitor {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAnotherRefresh = false
+    /// Paths the file watch reported since the last refresh.
+    @ObservationIgnored private var touched: Set<String> = []
+    /// Folders (relative, ending in "/") and whether git ignores them, so
+    /// build output and installs don't each start a round of git commands.
+    @ObservationIgnored private var ignoredFolders: [String: Bool] = [:]
 
     init(project: Project) {
         projectID = project.id
@@ -53,18 +63,75 @@ final class RepoMonitor {
         isRefreshing = true
         let client = client
         let base = baseOverride
+        let touched = touched
+        self.touched = []
         refreshTask = Task { [weak self] in
+            defer {
+                if let self {
+                    self.isRefreshing = false
+                    self.refreshTask = nil
+                    if self.needsAnotherRefresh {
+                        self.needsAnotherRefresh = false
+                        self.refresh()
+                    }
+                }
+            }
+            let files = await self?.filesThatMatter(touched) ?? []
+            // Only ignored files changed (build output, node_modules): git
+            // wouldn't show anything new.
+            if !touched.isEmpty, files.isEmpty { return }
             let result = await client.snapshot(baseOverride: base)
             guard let self else { return }
-            if self.snapshot != result { self.snapshot = result }
-            self.lastRefresh = .now
-            self.isRefreshing = false
-            self.refreshTask = nil
-            if self.needsAnotherRefresh {
-                self.needsAnotherRefresh = false
-                self.refresh()
+            let changedFiles = (result.staged + result.unstaged).map(\.path)
+            let rewritten = files.contains { file in changedFiles.contains { file.hasSuffix("/" + $0) } }
+            if self.snapshot != result {
+                self.snapshot = result
+                self.revision += 1
+            } else if rewritten {
+                self.revision += 1
             }
+            self.lastRefresh = .now
         }
+    }
+
+    /// The project folder as the file watch may spell it: as given, and
+    /// with symlinks resolved (/var is really /private/var).
+    @ObservationIgnored private lazy var rootPaths: [String] = {
+        let given = client.root.standardizedFileURL.path
+        let real = realpath(given, nil).map { pointer in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        }
+        return Array(Set([given, real].compactMap { $0 })).map { $0 + "/" }
+    }()
+
+    /// The touched paths worth a refresh: anything in git's own folder,
+    /// and working files outside folders git ignores. A `.gitignore`
+    /// change forgets what was learned about folders.
+    private func filesThatMatter(_ touched: Set<String>) async -> Set<String> {
+        var working: [String: String] = [:]
+        var matter: Set<String> = []
+        for path in touched {
+            if path.hasSuffix("/.gitignore") { ignoredFolders = [:] }
+            guard let root = rootPaths.first(where: { path.hasPrefix($0) }),
+                  !path.contains("/.git/"), !path.hasSuffix("/.git") else {
+                matter.insert(path)
+                continue
+            }
+            let relative = String(path.dropFirst(root.count))
+            guard let slash = relative.lastIndex(of: "/") else {
+                matter.insert(path)
+                continue
+            }
+            working[path] = String(relative[...slash])
+        }
+        let unknown = Set(working.values).filter { ignoredFolders[$0] == nil }
+        if !unknown.isEmpty {
+            let ignored = await client.ignoredFolders(Array(unknown))
+            for folder in unknown { ignoredFolders[folder] = ignored.contains(folder) }
+        }
+        for (path, folder) in working where ignoredFolders[folder] != true { matter.insert(path) }
+        return matter
     }
 
     // MARK: Watching
@@ -92,9 +159,12 @@ final class RepoMonitor {
             let monitor = Unmanaged<RepoMonitor>.fromOpaque(info).takeUnretainedValue()
             let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
             // Object database churn (fetch, gc) doesn't change anything we show.
-            let relevant = list.prefix(count).contains { !$0.contains("/.git/objects/") && !$0.contains("/.git/logs/") }
-            guard relevant else { return }
-            MainActor.assumeIsolated { monitor.refreshSoon() }
+            let relevant = list.prefix(count).filter { !$0.contains("/.git/objects/") && !$0.contains("/.git/logs/") }
+            guard !relevant.isEmpty else { return }
+            MainActor.assumeIsolated {
+                monitor.touched.formUnion(relevant)
+                monitor.refreshSoon()
+            }
         }
         // A worktree's index and HEAD live in the main repo's .git folder,
         // so watch that too, or commits there wouldn't refresh the panel.

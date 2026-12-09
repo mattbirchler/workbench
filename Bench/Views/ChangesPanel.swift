@@ -73,7 +73,7 @@ struct ChangesPanel: View {
         }
         .onAppear { monitors.focus(on: project.id) }
         .onChange(of: project.id) { _, id in monitors.focus(on: id) }
-        .task(id: EditsKey(project: project.id, edits: elsewhere, refreshed: monitor.lastRefresh)) {
+        .task(id: EditsKey(project: project.id, edits: elsewhere, refreshed: monitor.revision)) {
             // Again now and then, since a commit over there changes nothing here.
             while !Task.isCancelled {
                 await Attention.shared.untilOnScreen()
@@ -107,7 +107,7 @@ struct ChangesPanel: View {
     private struct EditsKey: Equatable {
         let project: UUID
         let edits: [UUID: [String: Date]]
-        let refreshed: Date?
+        let refreshed: Int
     }
 
     /// The other projects Claude edited from here, with what's still changed.

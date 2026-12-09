@@ -37,12 +37,12 @@ struct DiffView: View {
             content
         }
         .background(TerminalTheme.shared.canvas)
-        .task(id: TaskKey(change: change, refresh: monitor.lastRefresh)) { await load() }
+        .task(id: TaskKey(change: change, refresh: monitor.revision)) { await load() }
     }
 
     private struct TaskKey: Equatable {
         var change: FileChange
-        var refresh: Date?
+        var refresh: Int
     }
 
     /// The latest version of this file's entry, so counts stay live while it changes.

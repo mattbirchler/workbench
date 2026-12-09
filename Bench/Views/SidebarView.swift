@@ -886,7 +886,7 @@ private struct ProjectRow: View {
             .accessibilityLabel(title(branch: monitor.snapshot?.branch))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { store.selectedProjectID = project.id }
-        .task(id: monitor.lastRefresh) {
+        .task(id: monitor.revision) {
             if monitor.snapshot == nil { monitor.refresh() }
             icons.reload(project)
             pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef)
