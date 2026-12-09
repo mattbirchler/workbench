@@ -891,7 +891,9 @@ private struct ProjectRow: View {
             icons.reload(project)
             pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef)
         }
-        .contextMenu { menu }
+        // Its own view, so it's only worked out again when what it reads
+        // changes, not on every redraw of the row.
+        .contextMenu { ProjectRowMenu(project: project) }
     }
 
     /// What the row says, from the terminals, the repo and the stores.
@@ -997,6 +999,20 @@ private struct ProjectRow: View {
     private var notifiesPhone: Bool {
         companion.isEnabled && store.notifiesPhone(project.id)
     }
+
+}
+
+/// A project row's right-click menu.
+private struct ProjectRowMenu: View {
+    @Environment(AppStore.self) private var store
+    @Environment(TerminalManager.self) private var terminals
+    @Environment(ProjectIcons.self) private var icons
+    @Environment(PullRequests.self) private var pullRequests
+    @Environment(WorktreeCleaner.self) private var cleaner
+    @Environment(Companion.self) private var companion
+    let project: Project
+
+    var body: some View { menu }
 
     /// Turns phone notifications on for the project and its worktrees,
     /// for when you step away while Claude works.
