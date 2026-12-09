@@ -641,7 +641,8 @@ private struct ChatBody: View {
                          runChatCommand: source.showTerminal == nil ? nil : { run($0) },
                          sentMessages: turns.sentTexts,
                          setPermissionMode: source.setPermissionMode,
-                         showsStartingBeam: !startsSlowly)
+                         showsStartingBeam: !startsSlowly,
+                         liveStep: LiveStep.current(in: source.messages, for: session))
                     .transition(ChatMotion.card)
                 }
             }
@@ -872,9 +873,27 @@ private struct LiveRow: View {
 /// working on something or waiting on you, for how long, and how to stop
 /// it. It's part of the box, so the status, the typing and the stopping
 /// are one object.
+/// The step under way: its words and when it began, as its row in the
+/// conversation shows them.
+struct LiveStep: Equatable {
+    let text: String
+    let since: Date
+
+    /// The last line of the conversation, while it's a step with no result
+    /// yet. Between steps, while Claude thinks, there's none.
+    static func current(in messages: [TranscriptMessage]?, for session: CompanionSession) -> LiveStep? {
+        guard session.activity == .working,
+              let last = messages?.last, last.role == .tool, last.resultOf == nil, last.toolUseID != nil,
+              let since = last.at, !last.text.isEmpty else { return nil }
+        return LiveStep(text: last.text, since: since)
+    }
+}
+
 private struct ComposerStatus: View {
     @Environment(\.companionPalette) private var palette
     let session: CompanionSession
+    /// The running step, whose name and clock match its row above.
+    var liveStep: LiveStep? = nil
     let interrupt: (() -> Void)?
     /// With something typed, Escape belongs to the message, so the
     /// control says Stop instead of naming the key.
@@ -894,7 +913,7 @@ private struct ComposerStatus: View {
                 .foregroundStyle(palette.ink(for: session.activity))
                 .lineLimit(1)
                 .help(text)
-            if let since = session.since {
+            if let since = liveStep?.since ?? session.since {
                 ActiveTimer(since: since, activity: session.activity)
                     .fontWeight(.regular)
                     .opacity(0.75)
@@ -932,7 +951,7 @@ private struct ComposerStatus: View {
         case .remoteWorking:
             return (session.actionText ?? "Working") + (session.remoteHost.map { " on \($0)" } ?? "")
         default:
-            return session.actionText ?? "Working"
+            return liveStep?.text ?? session.actionText ?? "Working"
         }
     }
 }
@@ -1283,6 +1302,9 @@ private struct Composer: View {
     /// False once Claude has been starting for a while, when the light
     /// around the box stops and the chat points at the terminal instead.
     var showsStartingBeam = true
+    /// The step running now, as the conversation shows it, so the line on
+    /// the box names it and times it the same way.
+    var liveStep: LiveStep? = nil
     @Environment(\.motionLevel) private var motionLevel
     /// Claude Code is starting in the tab, so there's nothing to type to yet.
     private var isStarting: Bool { session.isStarting && !session.canReply }
@@ -1455,6 +1477,7 @@ private struct Composer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ComposerStatus(session: ComposerStatus.shows(for: session) ? session : lastStatus ?? session,
+                               liveStep: ComposerStatus.shows(for: session) ? liveStep : nil,
                                interrupt: interrupt, hasDraft: !draft.isEmpty)
             }
             // Edge to edge, past the box's padding.
