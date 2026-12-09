@@ -547,6 +547,7 @@ final class TerminalManager {
         let interruptCheck = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkForInterrupts() }
         }
+        interruptCheck.tolerance = interruptCheck.timeInterval * Timer.toleranceShare
         RunLoop.main.add(interruptCheck, forMode: .common)
     }
 

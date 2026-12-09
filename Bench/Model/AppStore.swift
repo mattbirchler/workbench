@@ -740,6 +740,7 @@ final class AppStore {
                 self.readHistory()
             }
         }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
     }

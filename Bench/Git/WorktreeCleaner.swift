@@ -30,7 +30,7 @@ final class WorktreeCleaner {
         self.pullRequests = pullRequests
         // PR status updates itself; this also catches Claude going idle
         // after the merge, and new commits made since.
-        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 20) { [weak self] _ in
             MainActor.assumeIsolated { self?.sweep() }
         }
     }

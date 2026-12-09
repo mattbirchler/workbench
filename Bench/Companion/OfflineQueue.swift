@@ -104,7 +104,7 @@ final class OfflineQueue {
     func start() {
         guard relayURL != nil, timer == nil else { return }
         Task { await check() }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: Self.interval) { [weak self] _ in
             Task { @MainActor in await self?.check() }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(

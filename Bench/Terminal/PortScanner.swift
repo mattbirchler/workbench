@@ -42,7 +42,7 @@ final class PortScanner {
     nonisolated static let environmentKey = "BENCH_TAB_ID"
 
     init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 3) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, NSApp.isActive || self.scansInBackground() else { return }
                 self.scan()

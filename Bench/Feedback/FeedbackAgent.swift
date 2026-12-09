@@ -82,7 +82,7 @@ final class FeedbackAgent {
         secret = defaults.string(forKey: Self.secretKey) ?? ""
         starts = (defaults.array(forKey: Self.startsKey) as? [Date]) ?? []
         worktrees = Set((defaults.stringArray(forKey: Self.worktreesKey) ?? []).compactMap(UUID.init))
-        timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: Self.tick) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIfDue() }
         }
         if isEnabled { checkSoon() }

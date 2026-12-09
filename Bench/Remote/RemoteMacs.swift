@@ -76,6 +76,7 @@ final class RemoteMacs {
                 self?.checkTailnetIfStuck()
             }
         }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         nameTimer = timer
     }

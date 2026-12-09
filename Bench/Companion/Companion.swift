@@ -261,6 +261,7 @@ final class Companion {
             MainActor.assumeIsolated { self?.sweep() }
         }
         // In the common modes, so a long scroll or resize doesn't pause it.
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         activityTimer = timer
     }

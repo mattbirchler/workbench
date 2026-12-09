@@ -66,7 +66,7 @@ final class MenuBarActivity {
         enqueue {
             for old in leftovers { await old.end() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 60) { [weak self] _ in
             MainActor.assumeIsolated { self?.queueRefresh() }
         }
         // The system only lets an app start an activity while it's in
