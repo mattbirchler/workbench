@@ -6,6 +6,23 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.11.5</title>
+      <pubDate>Wed, 09 Dec 2026 23:27:06 GMT</pubDate>
+      <sparkle:version>77</sparkle:version>
+      <sparkle:shortVersionString>0.11.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.11.5 is mostly about making the app lighter on your Mac, plus a nicer Changes panel and some fixes.</p>
+<p><strong>Less work when you&#x27;re not looking.</strong> When Workbench is hidden or your Mac is locked, it pauses the checks nobody can see and catches up when you come back. Animations, chat scrolling, and the sidebar are all snappier too.</p>
+<p><strong>A better Changes panel.</strong> It lines up your branch and pull request, suggests the next step, and can show your files as a folder tree.</p>
+<p><strong>Usage colors follow your pace.</strong> 60% early in the week now looks scarier than 60% the day before it resets.</p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Code blocks in chat show their language.</li><li>When Claude asks several questions at once, the chat shows the right one.</li><li>The Tickets page no longer blanks the window when nothing is assigned to you.</li><li>Thanks to Setu Shah and Brendan Donohoe for fixes to the model picker and window buttons!</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.11.5-77/Workbench-0.11.5-77.zip" type="application/octet-stream" sparkle:edSignature="cb+mjbz0Lsn8gmBiwUOLcY5nhr1BIBGegAfoO4EzBGOSZ4MuTtjkQQRlvgCIPgWvzUPHxWxmRypj34L5syyCCQ==" length="38741762"/>
+    </item>
+    <item>
       <title>Workbench 0.11.4</title>
       <pubDate>Sun, 06 Dec 2026 14:12:42 GMT</pubDate>
       <sparkle:version>76</sparkle:version>
