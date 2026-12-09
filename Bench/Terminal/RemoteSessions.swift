@@ -151,7 +151,7 @@ final class RemoteSessionScanner {
     init(hasTabs: @escaping () -> Bool = { true }, onChange: @escaping ([UUID: String], Set<UUID>) -> Void) {
         self.hasTabs = hasTabs
         self.onChange = onChange
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 3) { [weak self] _ in
             MainActor.assumeIsolated { self?.scan() }
         }
         scan()

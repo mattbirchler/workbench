@@ -123,7 +123,7 @@ final class CodexAccounts {
         guard !started else { return }
         started = true
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: Self.interval) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
         scan()

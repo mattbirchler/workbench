@@ -4,7 +4,7 @@ import SwiftUI
 /// while everything above it glides up to make room.
 public enum ChatMotion {
     /// The glide. A little settle at the end, nothing bouncy.
-    public static let arrive = Animation.spring(duration: 0.42, bounce: 0.12)
+    public static let arrive = Animation.spring(duration: 0.32, bounce: 0.1)
 
     /// A new row rises into place and fades in. Leaving, it just fades.
     public static var row: AnyTransition { .asymmetric(

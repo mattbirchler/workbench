@@ -121,7 +121,7 @@ public struct ChecklistProgressBar: View {
             }
             .frame(height: height)
             .frame(maxWidth: .infinity)
-        .animation(.snappy, value: progress)
+        .animation(.snappy(duration: 0.3), value: progress)
         .accessibilityElement()
         .accessibilityLabel("Checklist progress")
         .accessibilityValue("\(Int((progress * 100).rounded())) percent")
@@ -171,7 +171,7 @@ public struct ChecklistStepsBar: View {
                 .foregroundStyle(tint)
                 .fixedSize()
         }
-        .animation(.snappy, value: items.map(\.status))
+        .animation(.snappy(duration: 0.2), value: items.map(\.status))
         .accessibilityElement()
         .accessibilityLabel("Checklist")
         .accessibilityValue("\(items.doneCount) of \(items.count) steps done")

@@ -68,7 +68,7 @@ struct ClaudeSignInSheet: View {
             }.value
             if result == true, !signedIn {
                 Analytics.capture(.claudeSignInCompleted, ["from": from])
-                withAnimation { signedIn = true }
+                withAnimation(Theme.Motion.state) { signedIn = true }
                 try? await Task.sleep(for: .seconds(1))
                 close()
                 return

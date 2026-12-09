@@ -740,6 +740,7 @@ final class AppStore {
                 self.readHistory()
             }
         }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
     }
@@ -1618,7 +1619,7 @@ final class AppStore {
         save()
     }
 
-    private struct Saved: Codable {
+    nonisolated private struct Saved: Codable, Sendable {
         var projects: [Project]
         var selectedProjectID: UUID?
         /// The Active list from before Active filled itself from recent
@@ -1682,18 +1683,39 @@ final class AppStore {
 
     @ObservationIgnored private var isLoading = false
 
+    /// A save is waiting to go out. Changes often come in bursts (a
+    /// project switch alone writes several things), so they share one.
+    @ObservationIgnored private var savePending = false
+    /// Saves write here, off the main thread, one at a time and in order.
+    private static let saveQueue = DispatchQueue(label: "Bench.state-save", qos: .utility)
+
     private func save() {
-        guard !isLoading else { return }
+        guard !isLoading, !savePending else { return }
+        savePending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.saveNow() }
+    }
+
+    /// Writes any waiting save before returning, as at quit.
+    func flushSave() {
+        if savePending { saveNow() }
+        Self.saveQueue.sync {}
+    }
+
+    private func saveNow() {
+        savePending = false
         let saved = Saved(projects: projects, selectedProjectID: selectedProjectID, pins: pins,
                           lastUsed: lastUsed, dismissed: dismissed, activeSince: activeSince, groups: groups,
                           closedWorktrees: closedWorktrees)
-        do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(saved).write(to: fileURL, options: .atomic)
-        } catch {
-            NSLog("Bench: failed to save state: \(error)")
+        let url = fileURL
+        Self.saveQueue.async {
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(saved).write(to: url, options: .atomic)
+            } catch {
+                NSLog("Bench: failed to save state: \(error)")
+            }
         }
     }
 }

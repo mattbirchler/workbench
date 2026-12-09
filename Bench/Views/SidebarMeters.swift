@@ -134,7 +134,7 @@ struct SidebarMeters: View {
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .animation(.smooth(duration: 0.22), value: expanded)
-        .animation(.easeOut(duration: 0.3), value: summary)
+        .animation(.easeOut(duration: 0.2), value: summary)
         .animation(.smooth(duration: 0.22), value: simulators.count)
         .help(help(summary: summary, usage: usage, simulators: simulators))
     }

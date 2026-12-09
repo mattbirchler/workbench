@@ -205,7 +205,7 @@ struct CodexSignInSheet: View {
                 // A fresh sign-in, not the one that was there before.
                 if watch.isSignedIn(status: status, stamp: stamp) {
                     CodexAccounts.shared.refresh(account.id)
-                    withAnimation { signedIn = true }
+                    withAnimation(Theme.Motion.state) { signedIn = true }
                     try? await Task.sleep(for: .seconds(1))
                     close()
                     return
@@ -309,7 +309,7 @@ struct AddCodexAccountSheet: View {
         self.profile = profile
         terminal = SignInTerminal(command: CodexAccounts.loginCommand(profile))
         problem = nil
-        withAnimation { step = .signIn }
+        withAnimation(Theme.Motion.state) { step = .signIn }
     }
 
     // MARK: 2. Sign in
@@ -373,7 +373,7 @@ struct AddCodexAccountSheet: View {
                 (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
             }.value
             if let status, watch.isSignedIn(status: status, stamp: stamp) {
-                withAnimation { signedIn = status }
+                withAnimation(Theme.Motion.state) { signedIn = status }
             }
         }
     }
@@ -389,7 +389,7 @@ struct AddCodexAccountSheet: View {
         terminal?.close()
         profile = accounts.add(name: trimmedName, folder: folder, madeByWorkbench: true)
         if let id = store.selectedProjectID.map(store.rootID(of:)) { chosen = [id] }
-        withAnimation { step = .projects }
+        withAnimation(Theme.Motion.state) { step = .projects }
     }
 
     // MARK: 3. Projects

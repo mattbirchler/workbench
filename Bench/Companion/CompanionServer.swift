@@ -1130,6 +1130,7 @@ final class CompanionServer {
         }
         // In the common modes, so the phone keeps hearing from the Mac
         // through a long scroll or window resize.
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

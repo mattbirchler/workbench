@@ -68,7 +68,7 @@ final class Deployments {
     private static let failedRecheck: TimeInterval = 60
 
     init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 15) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
     }

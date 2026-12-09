@@ -87,7 +87,7 @@ final class PullRequests {
     nonisolated static var ghPath: String? { Tools.path("gh") }
 
     init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 15) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshStale() }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in

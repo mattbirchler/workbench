@@ -18,7 +18,7 @@ final class WorktreeScanner {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scan() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 30) { [weak self] _ in
             MainActor.assumeIsolated { self?.scan() }
         }
         scan()
