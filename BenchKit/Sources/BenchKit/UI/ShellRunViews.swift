@@ -62,7 +62,7 @@ struct ShellRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,7 +146,7 @@ struct CommandRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 } else {
                     Text((isCut ? Array(lines.prefix(Self.ceiling)) : lines).joined(separator: "\n"))
@@ -160,7 +160,7 @@ struct CommandRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 }
             }

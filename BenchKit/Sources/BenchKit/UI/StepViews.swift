@@ -349,6 +349,7 @@ private struct StepThread: View {
 /// after a few.
 private struct QuietRows: View {
     @Environment(\.stepFonts) private var fonts
+    @Environment(\.companionPalette) private var palette
     let steps: [TranscriptMessage]
     let results: [String: TranscriptMessage]
     let liveID: String?
@@ -367,7 +368,7 @@ private struct QuietRows: View {
                 }
                 .buttonStyle(.pressable)
                 .font(fonts.text)
-                .foregroundStyle(StepColors.link)
+                .foregroundStyle(palette.accent)
                 .padding(.vertical, 3)
             }
             ForEach(shown) { step in
@@ -421,7 +422,7 @@ private struct TimelineRow: View {
                     Button(target) { openFile(path) }
                         .buttonStyle(.pressable)
                         .font(fonts.monoSmall)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.code)
                         .help("Open \(path)")
                 } else {
                     Text(target)
@@ -621,7 +622,7 @@ private struct EditRow: View {
                     Button(name) { openFile(path) }
                         .buttonStyle(.pressable)
                         .font(fonts.mono)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.code)
                         .help("Open \(path)")
                 } else {
                     Text(name).font(fonts.mono).foregroundStyle(palette.ink)
@@ -704,7 +705,7 @@ private struct EditLines: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.monoSmall)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                         .padding(.horizontal, 10)
                         .padding(.top, 3)
                     } else {
@@ -906,7 +907,7 @@ private struct CommandRow: View {
                                     .rotationEffect(.degrees(showsAll ? 90 : 0))
                                 Text(showsAll ? "Show less" : "Show all \(output.count) lines")
                             }
-                            .foregroundStyle(StepColors.link)
+                            .foregroundStyle(palette.accent)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
@@ -1136,7 +1137,7 @@ private struct PlanCard: View {
                 }
                 .buttonStyle(.pressable)
                 .font(fonts.text.weight(.medium))
-                .foregroundStyle(StepColors.link)
+                .foregroundStyle(palette.accent)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
                 .padding(.top, 2)

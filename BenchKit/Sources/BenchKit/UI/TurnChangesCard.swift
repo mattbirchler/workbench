@@ -59,7 +59,7 @@ public struct TurnChangesCard: View {
                     }
                     .buttonStyle(.pressable)
                     .font(fonts.text)
-                    .foregroundStyle(StepColors.link)
+                    .foregroundStyle(palette.accent)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                 }
@@ -160,7 +160,7 @@ private struct TurnFileRow: View {
                     .accessibilityHidden(true)
                 Text(file.fileName)
                     .font(fonts.mono)
-                    .foregroundStyle(StepColors.link)
+                    .foregroundStyle(palette.code)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
