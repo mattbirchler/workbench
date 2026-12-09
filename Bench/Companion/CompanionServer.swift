@@ -73,6 +73,8 @@ final class CompanionServer {
     /// Counts of what went through the relay, for the daily usage total.
     @ObservationIgnored var onRelayUsage: ((RelayUsage) -> Void)?
     @ObservationIgnored var onNotificationPrefs: ((_ token: String, _ muted: [CompanionNotificationKind]) -> Void)?
+    /// Called each time a phone says hello with the right pairing code.
+    @ObservationIgnored var onPhoneConnected: (() -> Void)?
     /// The usage and summary last sent, and when usage was last re-read.
     @ObservationIgnored private var lastUsage: CompanionUsage?
     @ObservationIgnored private var usageRefreshed = Date.distantPast
@@ -508,6 +510,7 @@ final class CompanionServer {
             let snapshot = snapshots.build()
             lastSnapshot = snapshot
             send(.projects(snapshot), to: client)
+            onPhoneConnected?()
         case .ping:
             guard client.isAuthorized else { return }
             send(.pong, to: client)

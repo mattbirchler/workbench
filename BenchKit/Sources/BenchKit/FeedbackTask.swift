@@ -48,6 +48,21 @@ public enum FeedbackTask {
         return since >= checkInterval || since < 0
     }
 
+    /// How long to wait after `failures` checks in a row have failed:
+    /// an hour, then twice as long each time, up to a day.
+    public static func retryDelay(failures: Int) -> TimeInterval {
+        let hours = pow(2, Double(max(0, min(failures, 6) - 1)))
+        return min(hours * 60 * 60, checkInterval)
+    }
+
+    /// Whether to try again after failed checks: the delay for that many
+    /// failures has passed, or the clock moved back past the last one. A
+    /// few minutes early counts, since the hourly tick isn't exact.
+    public static func isRetryDue(lastFailure: Date, failures: Int, now: Date) -> Bool {
+        let since = now.timeIntervalSince(lastFailure)
+        return since >= retryDelay(failures: failures) - 5 * 60 || since < 0
+    }
+
     /// The folder in the worktree the feedback is saved in. Git ignores
     /// it, through a .gitignore inside it, so it's never committed.
     public static let folder = ".workbench-feedback"

@@ -23,6 +23,8 @@ final class FeedbackAgent {
     private static let startsKey = "feedbackAgentStarts"
     private static let worktreesKey = "feedbackAgentWorktrees"
     private static let lastCheckKey = "feedbackAgentLastCheck"
+    private static let failuresKey = "feedbackAgentFailures"
+    private static let lastFailureKey = "feedbackAgentLastFailure"
 
     static let dailyLimit = 5
     static var queueURL: URL {
@@ -35,7 +37,8 @@ final class FeedbackAgent {
     /// How often to see whether a day has gone by since the queue last
     /// answered. Only that daily check reaches the relay: every request
     /// there counts against the queue database's monthly allowance. A
-    /// check that failed is tried again on the next tick.
+    /// failed check is tried again after an hour, then less often, up to
+    /// once a day, so an outage doesn't mean a request every hour.
     private static let tick: TimeInterval = 60 * 60
 
     var isEnabled: Bool {
@@ -106,11 +109,31 @@ final class FeedbackAgent {
     }
 
     /// The daily check: does nothing until a day has passed since the
-    /// queue last answered, so relaunching doesn't ask again.
+    /// queue last answered, so relaunching doesn't ask again. After a
+    /// failure, waits out the backoff instead.
     private func checkIfDue() {
-        let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date
-        guard FeedbackTask.isCheckDue(lastCheck: last, now: Date()) else { return }
+        let defaults = UserDefaults.standard
+        let failures = defaults.integer(forKey: Self.failuresKey)
+        if failures > 0, let lastFailure = defaults.object(forKey: Self.lastFailureKey) as? Date {
+            guard FeedbackTask.isRetryDue(lastFailure: lastFailure, failures: failures, now: Date()) else { return }
+        } else {
+            let last = defaults.object(forKey: Self.lastCheckKey) as? Date
+            guard FeedbackTask.isCheckDue(lastCheck: last, now: Date()) else { return }
+        }
         check()
+    }
+
+    private func noteFailure() {
+        let defaults = UserDefaults.standard
+        defaults.set(defaults.integer(forKey: Self.failuresKey) + 1, forKey: Self.failuresKey)
+        defaults.set(Date(), forKey: Self.lastFailureKey)
+    }
+
+    private func noteSuccess() {
+        let defaults = UserDefaults.standard
+        defaults.set(Date(), forKey: Self.lastCheckKey)
+        defaults.removeObject(forKey: Self.failuresKey)
+        defaults.removeObject(forKey: Self.lastFailureKey)
     }
 
     // MARK: Checking
@@ -133,10 +156,11 @@ final class FeedbackAgent {
                 do {
                     answer = try await takeOldest()
                 } catch {
+                    noteFailure()
                     report(error.localizedDescription, problem: true)
                     return
                 }
-                UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
+                noteSuccess()
                 guard let item = answer.item else {
                     // Keep the last thing that happened on screen, unless it was a problem.
                     if status == nil || isProblem { report("No feedback waiting.", problem: false) }
@@ -161,7 +185,7 @@ final class FeedbackAgent {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw Failure(message: "Couldn't reach the feedback queue. Workbench tries again in an hour.")
+            throw Failure(message: "Couldn't reach the feedback queue. Workbench will try again later.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
