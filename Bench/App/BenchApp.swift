@@ -232,8 +232,6 @@ struct BenchApp: App {
             store: store, terminals: terminals, pullRequests: pullRequests, deployments: deployments, monitors: monitors, files: files, icons: icons,
             cleaner: cleaner, shortcuts: shortcuts, ports: ports)
         let companion = Companion(snapshots: snapshots)
-        // Another device sees ports too, while this Mac is in the background.
-        ports.scansInBackground = { [weak companion] in !(companion?.server.connectedDevices.isEmpty ?? true) }
         _companion = State(initialValue: companion)
         let feedbackAgent = FeedbackAgent(store: store, terminals: terminals, cleaner: cleaner)
         feedbackAgent.notifyPhone = { [weak companion] title, body, projectID, tabID in

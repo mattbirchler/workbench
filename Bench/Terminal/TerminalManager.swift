@@ -445,6 +445,8 @@ final class TerminalManager {
     @ObservationIgnored private var cachedProjectIndex: CrossProjectEdits.Index<UUID>?
     @ObservationIgnored let notifier = AgentNotifier()
     @ObservationIgnored private var stateWatcher: AgentStateWatcher?
+    /// Tabs whose transcript has been read since they opened.
+    @ObservationIgnored private var transcriptsRead: Set<UUID> = []
     @ObservationIgnored private var remoteScanner: RemoteSessionScanner?
     @ObservationIgnored private let usageReader = TranscriptUsageReader()
     /// One per agent that has subagents, made the first time it's needed.
@@ -471,7 +473,7 @@ final class TerminalManager {
             self?.store?.showOverview(from: .notification)
             NSApp.activate()
         }
-        stateWatcher = AgentStateWatcher { [weak self] all in
+        stateWatcher = AgentStateWatcher { [weak self] all, changed in
             guard let self else { return }
             for (id, session) in sessions {
                 // Claude has started: its first prompt is in the conversation now.
@@ -498,7 +500,11 @@ final class TerminalManager {
                 // only names the new model once Claude replies on it.
                 let switchedModel = all[id]?.switchedModel.map(ContextUsage.modelName)
                 if let switchedModel, session.model != switchedModel { session.model = switchedModel }
-                if let path = all[id]?.transcriptPath ?? AgentSessions.transcriptPath(tabID: id) {
+                // Only tabs whose hooks wrote something (or not read yet):
+                // one tab's tool call used to re-read every tab's transcript.
+                let fresh = changed.contains(id) || !transcriptsRead.contains(id)
+                if fresh, let path = all[id]?.transcriptPath ?? AgentSessions.transcriptPath(tabID: id) {
+                    transcriptsRead.insert(id)
                     usageReader.update(path: path) { [weak self, weak session] info in
                         guard let session else { return }
                         if session.usage != info.usage { session.usage = info.usage }

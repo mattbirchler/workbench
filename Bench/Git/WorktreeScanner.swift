@@ -10,16 +10,15 @@ final class WorktreeScanner {
     private weak var store: AppStore?
     private var isScanning = false
     private var scanAgain = false
-    private var timer: Timer?
+    private var timer: PacedTimer?
 
     init(store: AppStore) {
         self.store = store
         store.onWorktreeLookNeeded = { [weak self] in self?.scan() }
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
-        }
-        timer = Timer.repeating(every: 30) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
+        // Runs git in every project, so only while someone could see the
+        // result. Coming back to the app looks straight away.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 30, glance: 60, away: nil, remote: 120) }) { [weak self] in
+            self?.scan()
         }
         scan()
     }

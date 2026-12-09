@@ -63,6 +63,7 @@ struct OverviewDay: View {
         .task(id: daysBack) {
             UsageLedger.shared.refresh()
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 await activity.refresh(day: dayStart, sources: DayActivity.sources(store.dayProjects(since: dayStart)), live: daysBack == 0 ? DayActivity.live(store: store, terminals: terminals) : [:])
                 try? await Task.sleep(for: .seconds(15))
             }

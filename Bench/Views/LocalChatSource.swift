@@ -23,7 +23,7 @@ final class LocalChatSource: ChatSource {
     /// reads what was added since rather than the whole file again.
     @ObservationIgnored private static let streamer = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true, keepsPatches: true))
     private var streamer: TranscriptStreamer { Self.streamer }
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var timer: PacedTimer?
     @ObservationIgnored private var path: String?
     /// True while a read is under way, so a slow one isn't started twice.
     @ObservationIgnored private var isReading = false
@@ -107,12 +107,16 @@ final class LocalChatSource: ChatSource {
         ChatTiming.begin(tab: tab.id, details: "session=\(session == nil ? "no" : "yes")")
         lastRefresh = nil
         refresh()
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        // Rests while Workbench is off screen, and looks again the moment
+        // it's back.
+        timer = PacedTimer(pace: { [weak self] in
+            let pace = Attention.shared.pace(focused: 0.5, glance: 0.5, away: nil)
+            // A rest isn't the main thread being held up.
+            if pace == nil { self?.lastRefresh = nil }
+            return pace
+        }) { [weak self] in
+            self?.refresh()
         }
-        timer.tolerance = timer.timeInterval * Timer.toleranceShare
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
     func close() {

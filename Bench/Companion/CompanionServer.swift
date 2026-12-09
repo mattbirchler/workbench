@@ -21,7 +21,10 @@ final class CompanionServer {
     nonisolated static let port: UInt16 = testPort ?? 48800
 
     private(set) var isRunning = false
-    private(set) var connectedDevices: [String] = []
+    private(set) var connectedDevices: [String] = [] {
+        // Background work keeps a livelier pace while a device shows this Mac.
+        didSet { Attention.shared.setRemoteWatching(!connectedDevices.isEmpty) }
+    }
     private(set) var lastError: String?
     /// Where the home network listener ended up, once it's ready.
     private(set) var localPort: UInt16?

@@ -124,7 +124,7 @@ nonisolated struct TerminalSnapshot {
 /// carries a `bench-tab=<id>` marker (see `shellCommand(for:)`), which gives
 /// each tab's terminal device. An ssh login on that device belongs to that tab.
 final class RemoteSessionScanner {
-    private var timer: Timer?
+    private var timer: PacedTimer?
     private var scanning = false
     private let onChange: ([UUID: String], Set<UUID>) -> Void
     /// Whether there's any tab to look for. With none, there's no point
@@ -151,8 +151,9 @@ final class RemoteSessionScanner {
     init(hasTabs: @escaping () -> Bool = { true }, onChange: @escaping ([UUID: String], Set<UUID>) -> Void) {
         self.hasTabs = hasTabs
         self.onChange = onChange
-        timer = Timer.repeating(every: 3) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
+        // Each scan runs ps, so it slows down while nobody's looking.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 3, glance: 5, away: 20, remote: 3) }) { [weak self] in
+            self?.scan()
         }
         scan()
     }
