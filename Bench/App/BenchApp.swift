@@ -503,6 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Self.store?.flushSave()
         if let terminals = Self.terminals { RestartRecovery.shared.recordQuit(terminals: terminals) }
         // Keep Working was turned off while some tabs were kept.
         SessionKeeper.endForQuit()

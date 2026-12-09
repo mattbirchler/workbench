@@ -53,6 +53,7 @@ struct ClosedAgentsTests {
         let project = try project(in: store)
         let closed = agent("fix-menu", at: try folder().path, under: project, in: store)
         store.removeProject(closed)
+        store.flushSave()
         #expect(AppStore(fileURL: file).dayProjects(since: today).map(\.id) == [project.id, closed])
     }
 
