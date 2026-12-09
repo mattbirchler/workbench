@@ -330,11 +330,12 @@ private struct LocalProjectStart: View {
             agentName: Agents.standard.name,
             agentSymbol: Agents.standard.symbol,
             actions: Agents.offered.filter { $0.id != Agents.standard.id }.map { agent in
-                .init(title: "New \(agent.name) Tab", symbol: agent.symbol) { store.addTab(.agent, to: project.id, agent: agent.id) }
+                .init(title: agent.name, symbol: agent.symbol, help: "New \(agent.name) Tab") { store.addTab(.agent, to: project.id, agent: agent.id) }
             } + [
-                .init(title: "New Shell Tab", symbol: "terminal", shortcut: "⇧⌘T") { store.addTab(.shell, to: project.id) },
-                .init(title: "New Browser Tab", symbol: "globe", shortcut: "⌃⌘T") { store.openBrowserTab(in: project.id) },
-                .init(title: "New Agent on a Branch…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N") {
+                .init(title: "Shell", symbol: "terminal", shortcut: "⇧⌘T", help: "New Shell Tab") { store.addTab(.shell, to: project.id) },
+                .init(title: "Browser", symbol: "globe", shortcut: "⌃⌘T", help: "New Browser Tab") { store.openBrowserTab(in: project.id) },
+                .init(title: "Agent on a Branch…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N",
+                      help: "New Agent on a Branch: its own branch and worktree") {
                     store.startNewAgent(from: project.id)
                 },
             ],
