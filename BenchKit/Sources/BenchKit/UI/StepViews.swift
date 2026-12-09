@@ -1082,8 +1082,11 @@ private struct PlanCard: View {
 
     /// In the colors meant for small text: the palette's amber and green
     /// are for fills, and too light to read at this size.
-    private var status: (text: String, color: Color) {
-        guard let result else { return ("Waiting for you", palette.waitingInk) }
+    /// Nil while it waits for an answer: the question card below already
+    /// says so, and saying it here too made the plan read as a second
+    /// thing to deal with.
+    private var status: (text: String, color: Color)? {
+        guard let result else { return nil }
         if result.isError == true || result.wasDeclined { return ("Not approved", palette.inkMuted) }
         return ("Approved", StepColors.added)
     }
@@ -1100,9 +1103,11 @@ private struct PlanCard: View {
                     .font(fonts.text.weight(.semibold))
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 8)
-                Text(status.text)
-                    .font(fonts.caption.weight(.medium))
-                    .foregroundStyle(status.color)
+                if let status {
+                    Text(status.text)
+                        .font(fonts.caption.weight(.medium))
+                        .foregroundStyle(status.color)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -1140,6 +1145,6 @@ private struct PlanCard: View {
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan, \(status.text)")
+        .accessibilityLabel("Plan, \(status?.text ?? "waiting for your answer")")
     }
 }
