@@ -34,6 +34,9 @@ import QuartzCore
 ///   project with a tab open, as a click on its row does. Frame times go
 ///   to `scroll-results.txt` under the label `switch`, and the chat timing
 ///   log gets a "project selected" line before each, to measure from.
+/// - `tabs-request`: a number of steps. Each one selects the next tab in
+///   the open project, as a click on it does. Frame times go to
+///   `scroll-results.txt` under the label `tabs`.
 /// - `activity-request`: a number of steps. Each one flips an agent tab in
 ///   a project that isn't selected between working and done, the way a
 ///   background agent's hooks do. Frame times go to `scroll-results.txt`
@@ -110,6 +113,11 @@ final class LoadTestHooks: NSObject {
         if link == nil, let steps = take("reorder-request").flatMap(Int.init) { startReorder(steps: steps) }
         if link == nil, let steps = take("switch-request").flatMap(Int.init) { startSwitch(steps: steps) }
         if link == nil, let steps = take("activity-request").flatMap(Int.init) { startActivity(steps: steps) }
+        if link == nil, let steps = take("tabs-request").flatMap(Int.init) { startTabs(steps: steps) }
+        if let text = take("tab-request"), let index = Int(text), let store, let project = store.selectedProject,
+           project.tabs.indices.contains(index) {
+            store.selectTab(project.tabs[index].id, in: project.id)
+        }
     }
 
     // MARK: Steps on a timer
@@ -128,6 +136,19 @@ final class LoadTestHooks: NSObject {
             } else {
                 store.move(entry, toGroup: group.id)
             }
+        }
+    }
+
+    private func startTabs(steps: Int) {
+        guard let store, let project = store.selectedProject, project.tabs.count > 1 else {
+            return write("tabs\tneeds a project with two tabs or more")
+        }
+        let ids = project.tabs.map(\.id)
+        var index = ids.firstIndex { $0 == project.selectedTabID } ?? 0
+        startSteps("tabs", count: steps, every: 0.8) {
+            index = (index + 1) % ids.count
+            ChatTiming.note("tab selected")
+            store.selectTab(ids[index], in: project.id)
         }
     }
 
@@ -327,7 +348,8 @@ final class LoadTestHooks: NSObject {
         if position <= 0, direction < 0 { position = 0; direction = 1; trips += 1 }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: position))
         scroll.reflectScrolledClipView(scroll.contentView)
-        if trips >= 4 { finish() }
+        // A long chat would take minutes to cross four times.
+        if trips >= 4 || CACurrentMediaTime() - started > 8 { finish() }
     }
 
     /// Writes frames, mean, percentiles and worst gap in ms, gaps longer

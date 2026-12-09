@@ -501,15 +501,22 @@ final class ProseNSTextView: NSTextView {
     override func resetCursorRects() {
         super.resetCursorRects()
         guard let layout = layoutManager, let container = textContainer, let storage = textStorage else { return }
-        storage.enumerateAttribute(.benchCode, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard value != nil else { return }
-            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layout.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                                           in: container) { rect, _ in
-                self.addCursorRect(rect, cursor: .pointingHand)
+        // AppKit asks again for every reply on screen each time the chat
+        // scrolls, so the rects are worked out once per text and width.
+        let text = shown.map(ObjectIdentifier.init), width = container.size.width
+        if codeRects?.text != text || codeRects?.width != width {
+            var rects: [CGRect] = []
+            storage.enumerateAttribute(.benchCode, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                guard value != nil else { return }
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                layout.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                               in: container) { rect, _ in rects.append(rect) }
             }
+            codeRects = (text, width, rects)
         }
+        for rect in codeRects?.rects ?? [] { addCursorRect(rect, cursor: .pointingHand) }
     }
+    private var codeRects: (text: ObjectIdentifier?, width: CGFloat, rects: [CGRect])?
 
     /// The code span under a point and its rect, in this view's space.
     private func code(at point: NSPoint) -> (String, CGRect)? {

@@ -2877,18 +2877,27 @@ private struct ScrollEdgesWatcher: NSViewRepresentable {
 
         /// The text field drawn over this view.
         private var field: NSTextField? {
-            guard let root = window?.contentView else { return nil }
-            let frame = convert(bounds, to: nil)
+            guard let window, let root = window.contentView else { return nil }
+            let frame = convert(bounds, to: nil).insetBy(dx: 2, dy: 2)
+            func covers(_ field: NSTextField) -> Bool {
+                field.isEditable && field.convert(field.bounds, to: nil).intersects(frame)
+            }
+            // Found once and kept while it's still over this view: the
+            // search goes through every view in the window, kept chats
+            // included, and this runs on every update of the message box.
+            if let found = foundField, found.window === window, covers(found) { return found }
             func search(_ view: NSView) -> NSTextField? {
-                if let field = view as? NSTextField, field.isEditable,
-                   field.convert(field.bounds, to: nil).intersects(frame.insetBy(dx: 2, dy: 2)) { return field }
+                if view.isHidden { return nil }
+                if let field = view as? NSTextField, covers(field) { return field }
                 for child in view.subviews {
                     if let found = search(child) { return found }
                 }
                 return nil
             }
-            return search(root)
+            foundField = search(root)
+            return foundField
         }
+        private weak var foundField: NSTextField?
 
         func check() {
             guard let field else { return }
