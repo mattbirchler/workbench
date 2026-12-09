@@ -89,19 +89,42 @@ nonisolated struct AgentDetails: Equatable, Sendable {
 /// so one folder watch covers every tab.
 final class AgentStateWatcher {
     private var source: DispatchSourceFileSystemObject?
-    private let onChange: ([UUID: AgentDetails]) -> Void
+    /// Every tab's details, and the tabs whose files changed since the
+    /// last call (all of them, the first time).
+    private let onChange: ([UUID: AgentDetails], Set<UUID>) -> Void
     /// Final-message summaries by transcript path and stop time, so a
     /// transcript is only read once per finish.
     private var summaryCache: [String: String] = [:]
 
-    init(onChange: @escaping ([UUID: AgentDetails]) -> Void) {
+    /// What a hook file said, kept until the file changes. Every hook
+    /// event used to read and parse every tab's files again on the main
+    /// thread; now only the files that changed are.
+    private struct CachedFile {
+        var modified: Date?
+        var size: Int?
+        var text: String?
+        var json: [String: Any]?
+        /// A tool file's wording, worked out once.
+        var tool: ToolWords?
+    }
+    private struct ToolWords {
+        var action: String
+        var plainAction: String
+        var command: String?
+        var questions: [CompanionQuestion]?
+    }
+    private var cache: [String: CachedFile] = [:]
+    /// A read is coming: hooks write a few files per event, so they share one.
+    private var readPending = false
+
+    init(onChange: @escaping ([UUID: AgentDetails], Set<UUID>) -> Void) {
         self.onChange = onChange
         let folder = AgentSessions.stateFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
-        source.setEventHandler { [weak self] in self?.read() }
+        source.setEventHandler { [weak self] in self?.readSoon() }
         source.setCancelHandler { close(fd) }
         source.resume()
         self.source = source
@@ -143,21 +166,43 @@ final class AgentStateWatcher {
         try? data.write(to: file, options: .atomic)
     }
 
+    private func readSoon() {
+        guard !readPending else { return }
+        readPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            self?.readPending = false
+            self?.read()
+        }
+    }
+
     private func read() {
         let files = (try? FileManager.default.contentsOfDirectory(
-            at: AgentSessions.stateFolder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            at: AgentSessions.stateFolder, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
         var all: [UUID: AgentDetails] = [:]
+        var changed: Set<UUID> = []
+        var seen: Set<String> = []
         // After /clear the transcript changes, so use the newest file's path.
         var transcriptDates: [UUID: Date] = [:]
         for file in files {
             let name = file.lastPathComponent
             guard let id = UUID(uuidString: String(name.prefix(36))) else { continue }
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let modified = values?.contentModificationDate
+            seen.insert(name)
+            var cached = cache[name]
+            if cached == nil || cached?.modified != modified || cached?.size != values?.fileSize {
+                cached = CachedFile(modified: modified, size: values?.fileSize)
+                if name.count == 36 {
+                    cached?.text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                } else if name.hasSuffix(".json") {
+                    cached?.json = Self.json(file)
+                }
+                changed.insert(id)
+            }
             var details = all[id] ?? AgentDetails()
             if name.count == 36 {
-                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                details.state = AgentState(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines))
-            } else if name.hasSuffix(".json"), let json = Self.json(file) {
+                details.state = AgentState(rawValue: (cached?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            } else if name.hasSuffix(".json"), let json = cached?.json {
                 if let path = json["transcript_path"] as? String {
                     let newest = transcriptDates[id].map { (modified ?? .distantPast) >= $0 } ?? true
                     if newest {
@@ -170,14 +215,22 @@ final class AgentStateWatcher {
                     details.prompt = (json["prompt"] as? String).map(Self.oneLine)
                     details.promptAt = modified
                 case "tool":
-                    Self.trimToolFile(file, json: json)
+                    if cached?.tool == nil {
+                        // Only a changed file is trimmed; a trimmed one reads back once.
+                        Self.trimToolFile(file, json: json)
+                        let tool = json["tool_name"] as? String ?? "", input = json["tool_input"] as? [String: Any] ?? [:]
+                        cached?.tool = ToolWords(
+                            action: ToolWording.literal(tool: tool, input: input),
+                            plainAction: Self.describe(tool: tool, input: input),
+                            command: ToolKind(name: tool) == .shell ? (input["command"] as? String).map { String($0.prefix(Self.commandLimit)) } : nil,
+                            questions: Self.questions(in: json))
+                    }
                     details.toolName = json["tool_name"] as? String
                     details.toolAt = modified
-                    details.askedQuestions = Self.questions(in: json)
-                    let tool = json["tool_name"] as? String ?? "", input = json["tool_input"] as? [String: Any] ?? [:]
-                    details.action = ToolWording.literal(tool: tool, input: input)
-                    details.command = ToolKind(name: tool) == .shell ? (input["command"] as? String).map { String($0.prefix(Self.commandLimit)) } : nil
-                    details.plainAction = Self.describe(tool: tool, input: input)
+                    details.askedQuestions = cached?.tool?.questions
+                    details.action = cached?.tool?.action
+                    details.command = cached?.tool?.command
+                    details.plainAction = cached?.tool?.plainAction
                 case "question":
                     // An agent that asks through a permission event of its
                     // own says what it wants in the tool's description.
@@ -216,6 +269,12 @@ final class AgentStateWatcher {
                 }
             }
             all[id] = details
+            cache[name] = cached
+        }
+        // Tabs whose files went away changed too.
+        for name in cache.keys where !seen.contains(name) {
+            cache[name] = nil
+            if let id = UUID(uuidString: String(name.prefix(36))) { changed.insert(id) }
         }
         // Pickers don't send a Notification with words of their own (a
         // generic "needs your permission" can follow a few seconds later).
@@ -232,7 +291,7 @@ final class AgentStateWatcher {
                 all[id]?.question = CompanionQuestion.planApprovalText
             }
         }
-        onChange(all)
+        onChange(all, changed)
     }
 
     nonisolated private static func json(_ file: URL) -> [String: Any]? {
