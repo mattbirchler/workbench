@@ -43,6 +43,7 @@ struct UsageView: View {
         .task {
             // New sessions keep adding up while the page is open.
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 ledger.refresh()
                 for profile in ClaudeAccounts.shared.profiles {
                     ClaudeAccounts.shared.monitor(for: profile.id).refreshSoon()

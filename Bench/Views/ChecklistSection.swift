@@ -104,6 +104,7 @@ struct LocalInspector: View {
         // New pages turn up as Claude publishes them.
         .task(id: project.path) {
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 library.refresh(path: project.path)
                 try? await Task.sleep(for: .seconds(5))
             }

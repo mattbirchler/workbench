@@ -32,7 +32,7 @@ final class PlanUsageMonitor {
     @ObservationIgnored private var fromStatus: PlanUsage?
     @ObservationIgnored private var fromAccount: PlanUsage?
     @ObservationIgnored private var statusModified: Date?
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var timer: PacedTimer?
     @ObservationIgnored private var nextAccountCheck = Date.distantPast
     @ObservationIgnored private var lastAccountCheck = Date.distantPast
     @ObservationIgnored private var accountBackoff: TimeInterval = 0
@@ -70,8 +70,10 @@ final class PlanUsageMonitor {
 
     func start() {
         guard timer == nil else { return }
-        timer = Timer.repeating(every: 3) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+        // The menu bar shows these too, so it keeps going while the window
+        // is away, just less often.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 3, glance: 3, away: 15, remote: 3) }) { [weak self] in
+            self?.tick()
         }
         tick()
     }

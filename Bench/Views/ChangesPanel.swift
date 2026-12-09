@@ -76,6 +76,7 @@ struct ChangesPanel: View {
         .task(id: EditsKey(project: project.id, edits: elsewhere, refreshed: monitor.lastRefresh)) {
             // Again now and then, since a commit over there changes nothing here.
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 await countStillChanged(elsewhere)
                 try? await Task.sleep(for: .seconds(15))
             }

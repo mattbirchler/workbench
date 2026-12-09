@@ -32,6 +32,7 @@ final class Attention {
     @ObservationIgnored private var displaysAsleep = false
     @ObservationIgnored private var handlers: [ObjectIdentifier: @MainActor () -> Void] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var onScreenWaiters: [CheckedContinuation<Void, Never>] = []
 
     private init() {
         let center = NotificationCenter.default
@@ -90,6 +91,19 @@ final class Attention {
 
     private func notify() {
         for handler in handlers.values { handler() }
+        if level != .away {
+            let waiters = onScreenWaiters
+            onScreenWaiters = []
+            for waiter in waiters { waiter.resume() }
+        }
+    }
+
+    /// Returns once some of Workbench is on screen: at once if it already
+    /// is. For a view's refresh loop, so it rests while nobody can see it
+    /// and catches up the moment someone can.
+    func untilOnScreen() async {
+        guard level == .away else { return }
+        await withCheckedContinuation { onScreenWaiters.append($0) }
     }
 
     /// The interval for background work right now: one pace while you're
