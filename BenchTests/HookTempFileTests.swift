@@ -60,7 +60,7 @@ struct HookTempFileTests {
             process.standardOutput = FileHandle.nullDevice
             process.standardError = errors
             try process.run()
-            input.fileHandleForWriting.write(Data(#"{"hook_event_name":"Test","n":\#(n),"padding":"\#(padding)"}"#.utf8))
+            input.fileHandleForWriting.write(Data(#"{"hook_event_name":"Test","tool_use_id":"toolu_race","n":\#(n),"padding":"\#(padding)"}"#.utf8))
             running.append((process, input, errors))
         }
         for hook in running { try hook.input.fileHandleForWriting.close() }

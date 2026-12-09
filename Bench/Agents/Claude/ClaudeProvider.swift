@@ -105,13 +105,33 @@ struct ClaudeProvider: AgentProvider {
 
     private typealias Hook = AgentHookCommands
 
+    /// Claude can ask several AskUserQuestion calls in one message. Their
+    /// PreToolUse hooks all run before the first is answered, and the
+    /// terminal shows them one at a time, oldest first. The tool file only
+    /// holds the newest, so each call is also saved as
+    /// `<tab id>.ask-<tool use id>.json` until it's answered, and the chat
+    /// view shows the oldest one left.
+    private static let askFiles = #"d=$(dirname "$BENCH_STATE_FILE"); n="$(basename "$BENCH_STATE_FILE").ask-*.json""#
+    private static let toolUseID = #"id=$(printf '%s' "$e" | sed -nE 's/.*"tool_use_id": *"([A-Za-z0-9_-]+)".*/\1/p' | head -n 1)"#
+    static let saveAsk = Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); "# + toolUseID
+        + #"; if [ -n "$id" ]; then f="$BENCH_STATE_FILE.ask-$id.json"; printf '%s' "$e" > "$f.$$.tmp" && mv -f "$f.$$.tmp" "$f"; fi; fi"#)
+    /// Forgets every saved question: a new prompt, a finished turn or a
+    /// new session means none are on screen any more.
+    static let forgetAsks = Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then "# + askFiles
+        + #"; find "$d" -maxdepth 1 -name "$n" -delete 2>/dev/null; fi; exit 0"#)
+    /// After a tool: forgets its saved question, if it was one, and goes
+    /// back to working, unless more questions are still waiting on screen.
+    static let workingUnlessAsking = Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); "# + toolUseID
+        + #"; if [ -n "$id" ]; then rm -f "$BENCH_STATE_FILE.ask-$id.json"; fi; "# + askFiles
+        + #"; s=working; if [ -n "$(find "$d" -maxdepth 1 -name "$n" 2>/dev/null | head -n 1)" ]; then s=waiting; fi; printf '%s' "$s" > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; fi"#)
+
     static let hooks: [String: Any] = [
         "hooks": [
             "SessionStart": [[
                 "hooks": [Hook.recordSession,
                           // Also tells the state watcher, for the model and
                           // the new transcript after /clear.
-                          Hook.saveEvent("start")],
+                          Hook.saveEvent("start"), forgetAsks],
             ]],
             "SessionEnd": [[
                 "matcher": "prompt_input_exit|logout",
@@ -119,25 +139,32 @@ struct ClaudeProvider: AgentProvider {
             ], [
                 "hooks": [Hook.clearState],
             ]],
-            "UserPromptSubmit": [["hooks": [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged]]],
+            "UserPromptSubmit": [["hooks": [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged, forgetAsks]]],
             // Runs before each tool, including before asking permission for it.
             "PreToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.saveEvent("tool"))]], [
                 // These put a picker on screen without a Notification, so
                 // mark the tab as waiting for you right away.
                 "matcher": "AskUserQuestion|ExitPlanMode",
                 "hooks": [Hook.writeState(.waiting)],
+            ], [
+                "matcher": "AskUserQuestion",
+                "hooks": [saveAsk],
             ]],
             // Runs after each tool, including right after you approve one.
-            "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.writeState(.working)),
+            "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(workingUnlessAsking),
                                        Hook.diskAccessHint(after: "PostToolUse")]]],
             // A tool that failed, which is how a command macOS blocked
             // usually ends.
-            "PostToolUseFailure": [["hooks": [Hook.diskAccessHint(after: "PostToolUseFailure")]]],
+            "PostToolUseFailure": [["hooks": [Hook.diskAccessHint(after: "PostToolUseFailure")]], [
+                // A question that failed is off screen too.
+                "matcher": "AskUserQuestion",
+                "hooks": [workingUnlessAsking],
+            ]],
             "Notification": [[
                 "matcher": "permission_prompt|elicitation_dialog",
                 "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],
             ]],
-            "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop")]]],
+            "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
             // Wakes Bench up to see that a subagent finished.
             "SubagentStop": [["hooks": [Hook.saveEvent("agent")]]],
             // A model switch picked in the chat view (Mac or phone) goes
