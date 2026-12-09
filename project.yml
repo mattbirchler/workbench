@@ -168,8 +168,8 @@ targets:
         # installs keep their settings and updates.
         PRODUCT_NAME: Workbench
         PRODUCT_MODULE_NAME: Bench
-        MARKETING_VERSION: "0.11.4"
-        CURRENT_PROJECT_VERSION: 76
+        MARKETING_VERSION: "0.11.5"
+        CURRENT_PROJECT_VERSION: 77
         SWIFT_VERSION: 6.0
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -219,8 +219,8 @@ targets:
         # Widget extensions must be sandboxed, though the app isn't.
         CODE_SIGN_ENTITLEMENTS: BenchMacWidgets/BenchMacWidgets.entitlements
         ENABLE_HARDENED_RUNTIME: YES
-        MARKETING_VERSION: "0.11.4"
-        CURRENT_PROJECT_VERSION: 76
+        MARKETING_VERSION: "0.11.5"
+        CURRENT_PROJECT_VERSION: 77
         SWIFT_VERSION: 6.0
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
