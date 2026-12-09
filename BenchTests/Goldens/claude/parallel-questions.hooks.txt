@@ -1,0 +1,62 @@
+SessionStart (startup)  session file: yes
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+UserPromptSubmit  session file: yes
+  state: working
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+PreToolUse (AskUserQuestion)  session file: yes
+  state: waiting
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  tool: AskUserQuestion
+  action: Asking you a question
+  plain action: Asking you a question
+  question: There are 4 questions for you.
+  picker: Which platform should the todo app target first? [iOS (SwiftUI), Web app, macOS, Cross-platform]; Who is the app for? [Just me, Me and family, Teams, Public release]; Where should data be stored? [Local only, iCloud sync, Custom backend, Decide later]; How rich should task organization be? [Simple list, Lists and tags, Projects and subtasks, Full GTD-style]
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+PreToolUse (AskUserQuestion)  session file: yes
+Notification (permission_prompt)  session file: yes
+  state: waiting
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  tool: AskUserQuestion
+  action: Asking you a question
+  plain action: Asking you a question
+  question: There are 4 questions for you.
+  question kind: permission_prompt
+  picker: Which platform should the todo app target first? [iOS (SwiftUI), Web app, macOS, Cross-platform]; Who is the app for? [Just me, Me and family, Teams, Public release]; Where should data be stored? [Local only, iCloud sync, Custom backend, Decide later]; How rich should task organization be? [Simple list, Lists and tags, Projects and subtasks, Full GTD-style]
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+Notification (permission_prompt)  session file: yes
+PostToolUse (AskUserQuestion)  session file: yes
+  state: waiting
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  tool: AskUserQuestion
+  action: Asking you a question
+  plain action: Asking you a question
+  question: There are 4 questions for you.
+  question kind: permission_prompt
+  picker: How should due dates and reminders work? [None, Due dates only, Dates and reminders, Recurring too]; What visual style do you want? [Minimal and clean, Native Apple look, Colorful and playful, Dense and powerful]; Which extras matter for the first version? [Widgets, Siri and Shortcuts, Share extension, None for v1]; What is the main goal of this project? [Ship to App Store, Personal tool, Learning project, Prototype]
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+PostToolUse (AskUserQuestion)  session file: yes
+  state: working
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  tool: AskUserQuestion
+  action: Asking you a question
+  plain action: Asking you a question
+  question: Claude needs your permission
+  question kind: permission_prompt
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl
+Stop  session file: yes
+  state: done
+  prompt: Before planning anything, I want you to ask me 8 questions about a todo app I want to build. Ask them by calling the AskUserQuestion tool TWICE IN PARALLEL in the same message, 4 questions per call, with header names A1..A4 in the first call and B1..B4 in the second. All questions single-select (multiSelect false). Do nothing else first. After I answer, just reply OK.
+  tool: AskUserQuestion
+  action: Asking you a question
+  plain action: Asking you a question
+  question: Claude needs your permission
+  question kind: permission_prompt
+  start model: claude-haiku-5-5
+  transcript: /recorded/parallel-questions.jsonl

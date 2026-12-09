@@ -64,6 +64,69 @@ struct ClaudeHooksTests {
         #expect(next.tool == mainBash)
     }
 
+    /// Runs every hook of `event` whose matcher fits `tool`, the way
+    /// Claude Code does, against `folder`'s state file.
+    private func runAll(_ event: String, tool: String, input: String, stateFile: URL) throws {
+        let hooks = try #require(ClaudeProvider.hooks["hooks"] as? [String: Any])
+        let groups = try #require(hooks[event] as? [[String: Any]])
+        for group in groups {
+            if let matcher = group["matcher"] as? String, tool.range(of: "^(\(matcher))$", options: .regularExpression) == nil { continue }
+            for hook in group["hooks"] as? [[String: Any]] ?? [] {
+                guard let command = hook["command"] as? String else { continue }
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                process.arguments = ["-c", command]
+                process.environment = ["BENCH_STATE_FILE": stateFile.path, "PATH": "/usr/bin:/bin"]
+                let stdin = Pipe()
+                process.standardInput = stdin
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+                stdin.fileHandleForWriting.write(Data(input.utf8))
+                try stdin.fileHandleForWriting.close()
+                process.waitUntilExit()
+            }
+        }
+    }
+
+    private func ask(_ id: String, _ event: String = "PreToolUse") -> String {
+        #"{"session_id":"s","hook_event_name":"\#(event)","tool_name":"AskUserQuestion","tool_use_id":"\#(id)","tool_input":{"questions":[{"question":"Which? \"tool_use_id\": \"nope\"","header":"H","options":[{"label":"A"},{"label":"B"}]}]}}"#
+    }
+
+    private func askFiles(_ stateFile: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: stateFile.deletingLastPathComponent().path)
+            .filter { $0.hasPrefix("tab.ask-") }.sorted()
+    }
+
+    /// Claude can make two AskUserQuestion calls in one message. Both
+    /// PreToolUse hooks run before either is answered, and answering the
+    /// first leaves the second on screen.
+    @Test func questionsAskedTogetherStayUntilEachIsAnswered() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-hooks-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stateFile = folder.appendingPathComponent("tab")
+        let state = { try String(contentsOf: stateFile, encoding: .utf8) }
+
+        try runAll("PreToolUse", tool: "AskUserQuestion", input: ask("toolu_A"), stateFile: stateFile)
+        try runAll("PreToolUse", tool: "AskUserQuestion", input: ask("toolu_B"), stateFile: stateFile)
+        #expect(try askFiles(stateFile) == ["tab.ask-toolu_A.json", "tab.ask-toolu_B.json"])
+        #expect(try state() == "waiting")
+
+        try runAll("PostToolUse", tool: "AskUserQuestion", input: ask("toolu_A", "PostToolUse"), stateFile: stateFile)
+        #expect(try askFiles(stateFile) == ["tab.ask-toolu_B.json"])
+        #expect(try state() == "waiting")
+
+        try runAll("PostToolUse", tool: "AskUserQuestion", input: ask("toolu_B", "PostToolUse"), stateFile: stateFile)
+        #expect(try askFiles(stateFile).isEmpty)
+        #expect(try state() == "working")
+
+        // One left over from an interrupted turn goes with the next prompt.
+        try runAll("PreToolUse", tool: "AskUserQuestion", input: ask("toolu_C"), stateFile: stateFile)
+        try runAll("UserPromptSubmit", tool: "", input: #"{"prompt":"hi"}"#, stateFile: stateFile)
+        #expect(try askFiles(stateFile).isEmpty)
+    }
+
     @Test func aSubagentOutsideAQuestionIsRecordedAsBefore() throws {
         // A subagent's permission prompt: approving it means work goes on.
         let bash = #"{"tool_name":"Bash","tool_input":{"command":"ls"}}"#

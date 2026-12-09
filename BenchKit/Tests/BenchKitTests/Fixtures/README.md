@@ -10,7 +10,9 @@ for the tests that pin how Workbench reads them (`*GoldenTests`).
   shell run, `/context`, a question picker, a permission prompt, a queued
   message, an interrupt, and `/compact`.
 - `claude/hooks/*.jsonl`: every hook payload from those two sessions, one
-  per line, in the order they fired.
+  per line, in the order they fired. `parallel-questions.jsonl` has hook
+  payloads only: Claude asking two AskUserQuestion calls in one message in
+  plan mode, both answered in the terminal (BIR-696).
 
 Each transcript went through `scripts/trim-claude-fixture.py`, which drops
 the bookkeeping the app never reads and anything naming an account.

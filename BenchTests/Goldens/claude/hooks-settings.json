@@ -39,7 +39,7 @@
       {
         "hooks" : [
           {
-            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi; }",
+            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then rm -f \"$BENCH_STATE_FILE.ask-$id.json\"; fi; d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; s=working; if [ -n \"$(find \"$d\" -maxdepth 1 -name \"$n\" 2>/dev/null | head -n 1)\" ]; then s=waiting; fi; printf '%s' \"$s\" > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi; }",
             "type" : "command"
           },
           {
@@ -57,6 +57,15 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then rm -f \"$BENCH_STATE_FILE.ask-$id.json\"; fi; d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; s=working; if [ -n \"$(find \"$d\" -maxdepth 1 -name \"$n\" 2>/dev/null | head -n 1)\" ]; then s=waiting; fi; printf '%s' \"$s\" > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion"
       }
     ],
     "PreCompact" : [
@@ -96,6 +105,15 @@
           }
         ],
         "matcher" : "AskUserQuestion|ExitPlanMode"
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then f=\"$BENCH_STATE_FILE.ask-$id.json\"; printf '%s' \"$e\" > \"$f.$$.tmp\" && mv -f \"$f.$$.tmp\" \"$f\"; fi; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion"
       }
     ],
     "SessionEnd" : [
@@ -127,6 +145,10 @@
           {
             "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.start.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.start.$$.tmp\" \"$BENCH_STATE_FILE.start.json\"; fi",
             "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
+            "type" : "command"
           }
         ]
       }
@@ -140,6 +162,10 @@
           },
           {
             "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.stop.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.stop.$$.tmp\" \"$BENCH_STATE_FILE.stop.json\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
             "type" : "command"
           }
         ]
@@ -168,6 +194,10 @@
           },
           {
             "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then f=\"$(dirname \"$(dirname \"$BENCH_STATE_FILE\")\")/bench-commands\"; m=\"$BENCH_STATE_FILE.commands\"; now=$(head -n 1 \"$f\" 2>/dev/null); if [ -n \"$now\" ] && [ \"$now\" != \"${BENCH_COMMANDS:-}\" ] && [ \"$now\" != \"$(cat \"$m\" 2>/dev/null)\" ]; then printf '%s' \"$now\" > \"$m\"; tail -n +2 \"$f\"; fi; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
             "type" : "command"
           }
         ]
