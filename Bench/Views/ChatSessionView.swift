@@ -651,7 +651,6 @@ private struct ChatBody: View {
         .animation(ChatMotion.dock, value: session?.isCompacting)
         .animation(ChatMotion.dock, value: session?.checklist?.isEmpty ?? true)
         .animation(ChatMotion.dock, value: session?.pinnedAgents == nil)
-        .animation(ChatMotion.dock, value: store.showsChanges)
         .animation(ChatMotion.dock, value: source.sideQuestion?.id)
         .animation(ChatMotion.dock, value: commandCard)
         .animation(ChatMotion.dock, value: startsSlowly)
@@ -1711,7 +1710,7 @@ private struct Composer: View {
             }
         }
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .animation(.easeOut(duration: 0.3), value: isStarting)
+        .animation(.easeOut(duration: 0.2), value: isStarting)
         .animation(.easeOut(duration: 0.5), value: showsStartingBeam)
         .overlay(alignment: .top) {
             // Shown whenever it's open, not only while the box has focus:

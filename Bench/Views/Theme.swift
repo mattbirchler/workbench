@@ -58,10 +58,10 @@ enum Theme {
         /// A control changing state (a toggle, a selection).
         static let state = Animation.snappy(duration: 0.2)
         /// Layout moving around (panels, rows appearing).
-        static let layout = Animation.smooth(duration: 0.3)
+        static let layout = Animation.smooth(duration: 0.22)
         /// Tabs opening and closing, and the others making room: quick,
         /// with a touch of give at the end.
-        static let tab = Animation.snappy(duration: 0.28, extraBounce: 0.06)
+        static let tab = Animation.snappy(duration: 0.22, extraBounce: 0.03)
     }
 
     /// Status colors for text and badges. Each reads at 4.5:1 on a light or

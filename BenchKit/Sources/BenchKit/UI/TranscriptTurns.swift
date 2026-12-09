@@ -526,7 +526,7 @@ private struct ImageViewer: View {
         }
         .onAppear {
             if onClose != nil { focused = true }
-            withAnimation(.smooth(duration: 0.35)) { appeared = true }
+            withAnimation(.smooth(duration: 0.25)) { appeared = true }
         }
         #if os(macOS)
         .task {
@@ -869,7 +869,7 @@ final class ZoomingImageView: NSScrollView {
         let target: CGFloat = magnification > minMagnification + 0.01 ? minMagnification : min(maxMagnification, 3)
         let point = click.location(in: frameView)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
+            context.duration = 0.18
             animator().setMagnification(target, centeredAt: point)
         }
     }

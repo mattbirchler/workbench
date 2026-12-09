@@ -477,7 +477,7 @@ struct AddAccountSheet: View {
         self.profile = profile
         terminal = SignInTerminal(account: profile)
         problem = nil
-        withAnimation { step = .signIn }
+        withAnimation(Theme.Motion.state) { step = .signIn }
     }
 
     // MARK: 2. Sign in
@@ -537,7 +537,7 @@ struct AddAccountSheet: View {
             try? await Task.sleep(for: .seconds(3))
             let status = await Task.detached { ClaudeAccount.read(claude: claude, folder: folder) }.value
             if let status, status.loggedIn {
-                withAnimation { signedIn = status }
+                withAnimation(Theme.Motion.state) { signedIn = status }
                 Analytics.capture(.claudeSignInCompleted, ["from": "add_account"])
             }
         }
@@ -557,7 +557,7 @@ struct AddAccountSheet: View {
         profile = added
         Analytics.capture(.claudeAccountAdded, ["how": "sheet", "shares": shares])
         if let id = store.selectedProjectID.map(store.rootID(of:)) { chosen = [id] }
-        withAnimation { step = .projects }
+        withAnimation(Theme.Motion.state) { step = .projects }
     }
 
     // MARK: 3. Projects

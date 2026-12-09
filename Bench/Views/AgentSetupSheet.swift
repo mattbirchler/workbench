@@ -75,7 +75,7 @@ struct AgentSetupSheet: View {
             }.value
             if wantsReady ? state.isReady : state != .notInstalled, !finished {
                 Analytics.capture(.agentSetupCompleted, ["agent": id.rawValue, "action": wantsReady ? "sign_in" : "install"])
-                withAnimation { finished = true }
+                withAnimation(Theme.Motion.state) { finished = true }
                 // Signing in closes by itself. An install stays, so you
                 // can read what it printed.
                 if wantsReady {
