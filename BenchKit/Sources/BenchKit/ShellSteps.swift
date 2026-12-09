@@ -45,6 +45,20 @@ public enum ShellStep {
     /// How a read-only command reads, or nil for anything that could change
     /// something, or that isn't simple enough to be sure about.
     public static func read(_ command: String) -> Read? {
+        // Chat rows ask on every redraw, and working it out runs regexes
+        // and a small shell parser, so answers are remembered.
+        if let known = readCache.withLock({ $0[command] }) { return known }
+        let answer = parseRead(command)
+        readCache.withLock { cache in
+            if cache.count > 4_000 { cache.removeAll() }
+            cache[command] = answer
+        }
+        return answer
+    }
+
+    private static let readCache = Locked<[String: Read?]>([:])
+
+    private static func parseRead(_ command: String) -> Read? {
         let lines = command.split(separator: "\n", omittingEmptySubsequences: true)
         guard lines.count == 1, var line = lines.first.map(String.init) else { return nil }
         // Quieting output or merging it isn't writing anything.
@@ -379,5 +393,16 @@ public enum ShellStep {
 
     private static func clip(_ text: String, _ limit: Int) -> String {
         text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
+    }
+}
+
+/// A value behind a lock, for caches shared across threads.
+final class Locked<Value>: @unchecked Sendable {
+    private var value: Value
+    private let lock = NSLock()
+    init(_ value: Value) { self.value = value }
+    func withLock<T>(_ body: (inout Value) -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body(&value)
     }
 }

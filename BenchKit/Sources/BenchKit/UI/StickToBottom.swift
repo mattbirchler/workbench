@@ -347,17 +347,20 @@ public struct ChatHistory<Row: View>: View {
 
         var body: some View {
             Group {
-                switch stage {
-                case .space:
+                if stage == .space {
                     Color.clear.frame(height: space)
-                case .measuring:
-                    Color.clear.frame(height: space)
-                        .overlay(alignment: .top) {
-                            rows.fixedSize(horizontal: false, vertical: true).hidden()
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
-                        }
-                case .drawn:
-                    rows
+                } else {
+                    // Measured and drawn as the same views: while measuring
+                    // they're invisible and the chunk keeps the space's
+                    // height, then they show where they are. Measuring in
+                    // an overlay and drawing elsewhere built every row twice.
+                    let measuring = stage == .measuring
+                    rows.fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+                        .frame(height: measuring ? space : nil, alignment: .top)
+                        .opacity(measuring ? 0 : 1)
+                        .allowsHitTesting(!measuring)
+                        .accessibilityHidden(measuring)
                 }
             }
             .onGeometryChange(for: Extent.self) { proxy in
