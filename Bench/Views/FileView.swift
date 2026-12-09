@@ -379,19 +379,7 @@ struct FileContentView: View {
         case .text(let text):
             CodeTextView(text: text, wraps: wraps, path: path, marks: marks, jump: jump, onRunOut: onRunOut, onEdit: editor?.edit)
         case .image(let data):
-            if let image = NSImage(data: data) {
-                ScrollView([.vertical, .horizontal]) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: image.size.width, maxHeight: image.size.height)
-                        .padding(20)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("Can't Show This Image", systemImage: "photo")
-            }
+            ImageFileView(data: data)
         case .binary(let size):
             ContentUnavailableView("Binary File", systemImage: "doc",
                                    description: Text(size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file."))
@@ -402,6 +390,38 @@ struct FileContentView: View {
             ContentUnavailableView("File Not Found", systemImage: "questionmark.folder",
                                    description: Text("It may have been moved or deleted."))
         }
+    }
+}
+
+/// An image file, decoded once for each new copy of its bytes rather than
+/// every time the view draws.
+private struct ImageFileView: View {
+    let data: Data
+    /// Nil until the first decode. The image is nil when the bytes aren't
+    /// one. A new copy of the file shows the last one until it's decoded.
+    @State private var decoded: NSImage??
+
+    var body: some View {
+        Group {
+            switch decoded {
+            case nil:
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .some(.some(let image)):
+                ScrollView([.vertical, .horizontal]) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+                        .padding(20)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .some(.none):
+                ContentUnavailableView("Can't Show This Image", systemImage: "photo")
+            }
+        }
+        .task(id: data) { decoded = .some(NSImage(data: data)) }
     }
 }
 

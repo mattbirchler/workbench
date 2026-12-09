@@ -358,7 +358,7 @@ private struct LocalProjectStart: View {
     /// The dev server and your own shortcuts, as on the + menu.
     private var shortcutActions: [ProjectStartView<ProjectIcon>.Action] {
         var actions: [ProjectStartView<ProjectIcon>.Action] = []
-        if shortcuts.showsDevButton, let dev = PackageManager.devCommand(in: project.url) {
+        if shortcuts.showsDevButton, let dev = PackageManager.cachedDevCommand(in: project.url) {
             actions.append(.init(title: dev, symbol: "play.fill", tint: .green, monospaced: true) { run(dev, reuse: true) })
         }
         for shortcut in shortcuts.shortcuts(for: project) {
@@ -615,7 +615,7 @@ private struct TabBar: View {
 
     /// "bun run dev" when the project has a dev script and the button is on.
     private var devCommand: String? {
-        shortcuts.showsDevButton ? PackageManager.devCommand(in: project.url) : nil
+        shortcuts.showsDevButton ? PackageManager.cachedDevCommand(in: project.url) : nil
     }
 
     /// Opens a tab running `command`, or switches to one still running it.
