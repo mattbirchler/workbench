@@ -1625,12 +1625,18 @@ final class AppStore {
     // MARK: Persistence
 
     private func update(_ projectID: UUID, _ change: (inout Project) -> Void) {
-        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
-        let hadTabs = !projects[index].tabs.isEmpty
-        change(&projects[index])
-        projects[index].pruneSplits()
+        guard let index = index(of: projectID) else { return }
+        // Changed on a copy, and written back only if it's different: any
+        // write to `projects` redraws every view that reads it, and many
+        // callers set what's already there (the selected tab, a title).
+        var project = projects[index]
+        let hadTabs = !project.tabs.isEmpty
+        change(&project)
+        project.pruneSplits()
+        guard project != projects[index] else { return }
+        projects[index] = project
         // Closing the last tab, or opening the first, moves it within Active.
-        if hadTabs == projects[index].tabs.isEmpty { syncProjectOrder() }
+        if hadTabs == project.tabs.isEmpty { syncProjectOrder() }
         save()
     }
 
