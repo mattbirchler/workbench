@@ -22,7 +22,7 @@ final class WorktreeCleaner {
     @ObservationIgnored private weak var terminals: TerminalManager?
     @ObservationIgnored private weak var pullRequests: PullRequests?
     @ObservationIgnored private var inFlight: Set<UUID> = []
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var timer: PacedTimer?
 
     init(store: AppStore, terminals: TerminalManager, pullRequests: PullRequests) {
         self.store = store
@@ -30,8 +30,10 @@ final class WorktreeCleaner {
         self.pullRequests = pullRequests
         // PR status updates itself; this also catches Claude going idle
         // after the merge, and new commits made since.
-        timer = Timer.repeating(every: 20) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sweep() }
+        // Slower in the background, where nobody's waiting on the button,
+        // but still often enough for automatic cleanup to happen.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 20, glance: 30, away: 120) }) { [weak self] in
+            self?.sweep()
         }
     }
 

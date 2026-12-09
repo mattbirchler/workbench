@@ -34,22 +34,17 @@ nonisolated struct LocalServer: Hashable, Identifiable {
 @Observable
 final class PortScanner {
     private(set) var portsByTab: [UUID: [ListeningPort]] = [:]
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var timer: PacedTimer?
     @ObservationIgnored private var scanning = false
-    /// Keeps scanning while Bench isn't the active app, when true.
-    @ObservationIgnored var scansInBackground: () -> Bool = { false }
 
     nonisolated static let environmentKey = "BENCH_TAB_ID"
 
     init() {
-        timer = Timer.repeating(every: 3) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, NSApp.isActive || self.scansInBackground() else { return }
-                self.scan()
-            }
-        }
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
+        // lsof is costly, so it only runs while you're using Workbench, or
+        // while another device shows this Mac's ports. Coming back scans
+        // straight away.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 3, glance: nil, away: nil, remote: 3) }) { [weak self] in
+            self?.scan()
         }
         scan()
     }
