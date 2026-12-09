@@ -122,8 +122,11 @@ final class PullRequests {
         guard let branch, branch != baseRef?.split(separator: "/").last.map(String.init) else {
             leaveBranch(project.id)
             entries[project.id] = nil
-            info[project.id] = nil
-            mergeWhenReady[project.id] = nil
+            // Writing nil over nil still tells every view that reads these
+            // to redraw, and this runs for each project on its base branch
+            // whenever its git status refreshes.
+            if info[project.id] != nil { info[project.id] = nil }
+            if mergeWhenReady[project.id] != nil { mergeWhenReady[project.id] = nil }
             return
         }
         if entries[project.id]?.branch == branch { return }

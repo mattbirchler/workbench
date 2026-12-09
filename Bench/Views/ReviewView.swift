@@ -73,7 +73,7 @@ struct ReviewView: View {
             }
         }
         .background(TerminalTheme.shared.canvas)
-        .task(id: LoadKey(target: target, refresh: target.commit == nil && target.turn == nil ? monitor.lastRefresh : nil)) {
+        .task(id: LoadKey(target: target, refresh: target.commit == nil && target.turn == nil ? monitor.revision : nil)) {
             if let turn = target.turn { await follow(turn) } else { await load() }
         }
         .onChange(of: target) { old, new in
@@ -99,7 +99,7 @@ struct ReviewView: View {
 
     private struct LoadKey: Equatable {
         var target: ReviewTarget
-        var refresh: Date?
+        var refresh: Int?
     }
 
     // MARK: Header
