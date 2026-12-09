@@ -293,6 +293,13 @@ private struct LoadingConversation: View {
 }
 
 private struct ChatBody: View {
+    /// True while a question or a permission request is waiting on you and
+    /// nothing can be sent until it's answered: its card stands in for the
+    /// message box.
+    static func asksYou(_ session: CompanionSession) -> Bool {
+        !session.canReply && (session.questions != nil || session.isAllowOrDeny)
+    }
+
     @Environment(\.companionPalette) private var palette
     @Environment(AppStore.self) private var store
     /// Set where a turn's changes can be shown, as for this Mac's own tabs.
@@ -547,7 +554,7 @@ private struct ChatBody: View {
                         .transition(ChatMotion.card)
                 }
                 if let questions = session.questions {
-                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle) { answers in source.answer(answers) }
+                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle, since: session.since) { answers in source.answer(answers) }
                         .id(questions)
                         .transition(ChatMotion.card)
                 }
@@ -613,6 +620,12 @@ private struct ChatBody: View {
                     }
                     .transition(ChatMotion.card)
                 }
+                // While Claude asks something, the question (or the permission
+                // request) takes the message box's place: you can't send until
+                // it's answered, so the box would only sit there disabled
+                // under a second "Waiting for you". The draft and attachments
+                // live here, so they're still there when the box comes back.
+                if !Self.asksYou(session) {
                 Composer(session: session, draft: $draft, attachments: $attachments, send: send, sendRightAway: sendRightAway,
                          interrupt: source.interrupt,
                          closeSideQuestion: source.sideQuestion == nil ? nil : { source.dismissSideQuestion() },
@@ -629,6 +642,8 @@ private struct ChatBody: View {
                          sentMessages: turns.sentTexts,
                          setPermissionMode: source.setPermissionMode,
                          showsStartingBeam: !startsSlowly)
+                    .transition(ChatMotion.card)
+                }
             }
         }
         }

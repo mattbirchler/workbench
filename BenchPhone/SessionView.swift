@@ -176,7 +176,7 @@ struct SessionView: View {
                     // permission first, else the checklist (with the agents
                     // counted on it), else the agents, else a note.
                     if let session, let questions = session.questions {
-                        QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: messages), agentName: session.agentTitle) { answers in
+                        QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: messages), agentName: session.agentTitle, since: session.since) { answers in
                             answersSent += 1
                             client.answerQuestions(sessionID: sessionID, answers: answers)
                         }

@@ -11,6 +11,8 @@ public struct QuestionCard: View {
     /// For a plan approval: the plan, to read before answering.
     public let plan: String?
     public let agentName: String
+    /// When Claude started waiting, for the age in the corner.
+    public let since: Date?
     @State private var readsPlan = false
 
     @State private var picked: [Int: Set<Int>] = [:]
@@ -27,31 +29,45 @@ public struct QuestionCard: View {
         questions.contains(where: \.hasPreviews) ? 560 : 420
     }
 
-    public init(questions: [CompanionQuestion], plan: String? = nil, agentName: String = "Claude", send: @escaping ([CompanionAnswer]) -> Void) {
+    public init(questions: [CompanionQuestion], plan: String? = nil, agentName: String = "Claude", since: Date? = nil,
+                send: @escaping ([CompanionAnswer]) -> Void) {
         self.questions = questions
         self.plan = plan
         self.agentName = agentName
+        self.since = since
         self.send = send
     }
 
+    /// One question is its own title, so the card doesn't say "has a
+    /// question" and then ask it.
+    private var single: CompanionQuestion? { questions.count == 1 ? questions.first : nil }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(palette.waiting)
-                Text(questions.count == 1 ? "\(agentName) has a question" : "\(agentName) has \(questions.count) questions")
-                    .font(style.title)
-                    .foregroundStyle(palette.ink)
-                if plan != nil {
-                    Spacer(minLength: 8)
-                    Button {
-                        readsPlan = true
-                    } label: {
-                        Label("Read the Plan", systemImage: "list.bullet.clipboard")
-                            .font(style.compactActions ? style.title : .subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(single?.question ?? "\(agentName) has \(questions.count) questions")
+                        .font(style.title)
+                        .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if single?.multiSelect == true {
+                        Text("Pick any that apply.")
+                            .font(style.caption)
+                            .foregroundStyle(palette.inkMuted)
                     }
-                    .buttonStyle(.pressable)
-                    .foregroundStyle(palette.accent)
                 }
+                Spacer(minLength: 8)
+                if let since {
+                    ActiveTimer(since: since, activity: .waiting)
+                        .font(style.caption)
+                        .fontWeight(.regular)
+                        .opacity(0.8)
+                        .help("How long \(agentName) has been waiting")
+                }
+                // The phone's Send button fills the card, so the plan link
+                // stays up here. The Mac's sits beside Send.
+                if !style.compactActions { readPlanButton }
             }
             .sheet(isPresented: $readsPlan) {
                 if let plan { PlanSheet(plan: plan, agentName: agentName) }
@@ -66,49 +82,90 @@ public struct QuestionCard: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(contentHeight, 1), maxHeight))
-            Button {
-                isSending = true
-                send(answers)
-            } label: {
-                Text(questions.count == 1 ? "Send Answer" : "Send Answers")
-                    .font(style.action.weight(.semibold))
-                    // The phone's fills the card. The Mac's is the size of
-                    // its Allow and Deny, at the trailing edge like them.
-                    .frame(maxWidth: style.compactActions ? nil : .infinity)
+            HStack(spacing: 12) {
+                if style.compactActions { readPlanButton }
+                Spacer(minLength: 0)
+                Button {
+                    sendAnswers()
+                } label: {
+                    Text(questions.count == 1 ? "Send Answer" : "Send Answers")
+                        .font(style.action.weight(.semibold))
+                        // The phone's fills the card. The Mac's is the size of
+                        // its Allow and Deny, at the trailing edge like them.
+                        .frame(maxWidth: style.compactActions ? nil : .infinity)
+                }
+                .buttonStyle(CompanionProminentButtonStyle(compact: style.compactActions))
+                .disabled(!isComplete || isSending)
+                // Return sends on the Mac, where the card stands in for the
+                // message box. Not while writing your own answer, where
+                // Return should be able to start a new line.
+                .modifier(SendShortcut(enabled: style.compactActions && writing.isEmpty))
             }
-            .buttonStyle(CompanionProminentButtonStyle(compact: style.compactActions))
-            .disabled(!isComplete || isSending)
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(14)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: style.radius ?? 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: style.radius ?? 20, style: .continuous)
             .strokeBorder(palette.waiting.opacity(0.6), lineWidth: style.borderWidth ?? 1.5))
+        // Fixed for the card's life: switching it as you start writing your
+        // own answer would rebuild the card and take the field's focus.
+        // `pick` ignores digits while you write.
+        .modifier(NumberKeys(enabled: style.compactActions && single != nil, pick: pick))
+    }
+
+    @ViewBuilder
+    private var readPlanButton: some View {
+        if plan != nil {
+            Button {
+                readsPlan = true
+            } label: {
+                Label("Read the Plan", systemImage: "list.bullet.clipboard")
+                    .font(style.compactActions ? style.action.weight(.semibold) : .subheadline.weight(.semibold))
+            }
+            .buttonStyle(.pressable)
+            .foregroundStyle(palette.accent)
+        }
+    }
+
+    private func sendAnswers() {
+        guard isComplete, !isSending else { return }
+        isSending = true
+        send(answers)
+    }
+
+    /// The number keys pick a lone question's options on the Mac, as they do
+    /// in the terminal. Off while you write your own answer, so the digits
+    /// type.
+    private var numberKeysPick: Bool {
+        style.compactActions && single != nil && writing.isEmpty
     }
 
     @ViewBuilder
     private func questionView(_ question: CompanionQuestion, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                if let header = question.header, !header.isEmpty, questions.count > 1 {
-                    Text(header)
-                        .font(style.caption.weight(.semibold))
-                        .foregroundStyle(palette.inkMuted)
-                }
-                Text(question.question)
-                    .font(style.heading.weight(.semibold))
-                    .foregroundStyle(palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if question.multiSelect {
-                    Text("Pick any that apply.")
-                        .font(style.caption)
-                        .foregroundStyle(palette.inkMuted)
+            // A lone question is already the card's title.
+            if questions.count > 1 {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let header = question.header, !header.isEmpty {
+                        Text(header)
+                            .font(style.caption.weight(.semibold))
+                            .foregroundStyle(palette.inkMuted)
+                    }
+                    Text(question.question)
+                        .font(style.heading.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if question.multiSelect {
+                        Text("Pick any that apply.")
+                            .font(style.caption)
+                            .foregroundStyle(palette.inkMuted)
+                    }
                 }
             }
             VStack(spacing: 6) {
                 ForEach(Array(question.options.enumerated()), id: \.offset) { option, choice in
                     row(label: choice.label, detail: choice.description, multi: question.multiSelect,
-                        isOn: picked[index, default: []].contains(option) && !writing.contains(index)) {
+                        isOn: picked[index, default: []].contains(option) && !writing.contains(index),
+                        key: numberKeysPick && option < 9 ? option + 1 : nil) {
                         toggle(option, in: index, multi: question.multiSelect)
                     }
                 }
@@ -120,7 +177,8 @@ public struct QuestionCard: View {
                 } else if !question.multiSelect, question.allowsOther != false {
                     // Claude Code only takes your own words cleanly for
                     // single-choice questions.
-                    row(label: "Something else", detail: nil, multi: false, isOn: writing.contains(index)) {
+                    row(label: "Something else", detail: nil, multi: false, isOn: writing.contains(index),
+                        key: numberKeysPick && question.options.count < 9 ? question.options.count + 1 : nil) {
                         writing.insert(index)
                     }
                     if writing.contains(index) {
@@ -178,7 +236,8 @@ public struct QuestionCard: View {
         }
     }
 
-    private func row(label: String, detail: String?, multi: Bool, isOn: Bool, action: @escaping () -> Void) -> some View {
+    private func row(label: String, detail: String?, multi: Bool, isOn: Bool, key: Int? = nil,
+                     action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: multi ? (isOn ? "checkmark.square.fill" : "square") : (isOn ? "largecircle.fill.circle" : "circle"))
@@ -196,6 +255,9 @@ public struct QuestionCard: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if let key {
+                    KeyHint(text: "\(key)")
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -204,6 +266,22 @@ public struct QuestionCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+    }
+
+    /// A digit typed while the card has focus: picks that option of a lone
+    /// question, or "Something else" just past the last one.
+    private func pick(_ digit: Int) -> Bool {
+        guard numberKeysPick, let question = single, digit >= 1 else { return false }
+        let option = digit - 1
+        if option < question.options.count {
+            toggle(option, in: 0, multi: question.multiSelect)
+            return true
+        }
+        if option == question.options.count, !question.multiSelect, !question.hasPreviews, question.allowsOther != false {
+            writing.insert(0)
+            return true
+        }
+        return false
     }
 
     private func toggle(_ option: Int, in index: Int, multi: Bool) {
@@ -232,6 +310,62 @@ public struct QuestionCard: View {
         answers.allSatisfy { answer in
             if let other = answer.other { return !other.isEmpty }
             return !answer.selected.isEmpty
+        }
+    }
+}
+
+/// A small key cap at the end of an option, naming the key that picks it.
+private struct KeyHint: View {
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.dockCardStyle) private var style
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(style.caption.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(palette.inkMuted)
+            .frame(minWidth: 18, minHeight: 18)
+            .padding(.horizontal, 2)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(palette.hairline))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Takes keyboard focus when the card appears and hands digits to `pick`.
+/// Focus, not a window-wide shortcut, so the digits still type in any
+/// field you click into, like a commit message.
+private struct NumberKeys: ViewModifier {
+    let enabled: Bool
+    let pick: (Int) -> Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .focusable()
+                .focusEffectDisabled()
+                .focused($focused)
+                .onAppear { focused = true }
+                .onKeyPress(characters: .decimalDigits, phases: .down) { press in
+                    guard let digit = Int(press.characters) else { return .ignored }
+                    return pick(digit) ? .handled : .ignored
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// Return for Send, when the card stands in for the message box.
+private struct SendShortcut: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.keyboardShortcut(.defaultAction)
+        } else {
+            content
         }
     }
 }
