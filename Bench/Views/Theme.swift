@@ -75,6 +75,7 @@ enum Theme {
         static let failed = StatusColors.failed.color
         static let modified = StatusColors.modified.color
         static let remote = StatusColors.remote.color
+        static let merged = StatusColors.merged.color
         /// A bell or notification: a status, not the app accent.
         static let attention = Color.blue
 

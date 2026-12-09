@@ -471,7 +471,7 @@ private struct MergedWorktreesLine: View {
         HStack(spacing: compact ? 8 : 10) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.ui(size: 11, weight: .medium))
-                .foregroundStyle(.purple)
+                .foregroundStyle(Theme.Status.merged)
                 .frame(width: 20, height: compact ? 16 : 18)
             HStack(spacing: 4) {
                 Text("\(worktrees.count) merged")

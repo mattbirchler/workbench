@@ -40,7 +40,7 @@ struct AgentSetupSheet: View {
             HStack {
                 if finished {
                     Label(action == .install ? "Installed" : "Signed in", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                         .transition(.opacity)
                 } else {

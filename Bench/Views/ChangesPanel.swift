@@ -395,7 +395,7 @@ struct ChangesList<FileMenu: View>: View {
         switch pr.state {
         case .merged:
             text = "merged"
-            symbol = ("checkmark.circle.fill", .purple)
+            symbol = ("checkmark.circle.fill", Theme.Status.merged)
         case .closed:
             text = "closed"
         case .open, .draft:

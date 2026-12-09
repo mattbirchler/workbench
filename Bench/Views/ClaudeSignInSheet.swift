@@ -35,7 +35,7 @@ struct ClaudeSignInSheet: View {
             HStack {
                 if signedIn {
                     Label("Signed in", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                         .transition(.opacity)
                 } else {
