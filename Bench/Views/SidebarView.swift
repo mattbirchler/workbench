@@ -184,7 +184,7 @@ struct SidebarView: View {
         if !current.isEmpty {
             VStack(spacing: 2) {
                 ForEach(Array(current.enumerated()), id: \.element.title) { index, group in
-                    SectionTitle(title: group.title, symbol: group.title == "Pinned" ? "pin.fill" : nil,
+                    SectionTitle(title: group.title, symbol: nil,
                                  addsProject: index == 0)
                     rows(group.entries, compact: false, shortcuts: shortcuts)
                 }
