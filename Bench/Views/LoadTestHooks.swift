@@ -348,7 +348,8 @@ final class LoadTestHooks: NSObject {
         if position <= 0, direction < 0 { position = 0; direction = 1; trips += 1 }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: position))
         scroll.reflectScrolledClipView(scroll.contentView)
-        if trips >= 4 { finish() }
+        // A long chat would take minutes to cross four times.
+        if trips >= 4 || CACurrentMediaTime() - started > 8 { finish() }
     }
 
     /// Writes frames, mean, percentiles and worst gap in ms, gaps longer
