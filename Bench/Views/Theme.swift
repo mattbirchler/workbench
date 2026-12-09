@@ -7,17 +7,19 @@ import SwiftUI
 /// from the same small set of values.
 enum Theme {
     /// Corner radii, smallest to largest.
+    /// Five corner sizes. Every rounded shape uses one of them, with
+    /// continuous corners.
     enum Radius {
         /// Tags, badges and keycaps.
         static let chip: CGFloat = 4
         /// Buttons, fields and tabs.
         static let control: CGFloat = 6
-        /// Selected or hovered rows.
-        static let row: CGFloat = 9
-        /// Cards, banners and popovers.
-        static let card: CGFloat = 10
-        /// The floating dock and sheets.
-        static let dock: CGFloat = 14
+        /// Rows, tiles and boxes inside a card.
+        static let row: CGFloat = 8
+        /// Cards, panels and banners.
+        static let card: CGFloat = 12
+        /// The floating dock, popovers and sheets.
+        static let dock: CGFloat = 18
     }
 
     /// The six text sizes the app uses. `font(_:weight:)` builds one.
@@ -120,7 +122,7 @@ struct ProminentButtonStyle: ButtonStyle {
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                     .fill(Theme.accent.opacity(configuration.isPressed ? 0.75 : 1))
             )
             .opacity(isEnabled ? 1 : 0.4)
