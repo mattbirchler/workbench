@@ -592,7 +592,9 @@ private struct TicketsNote: View {
                     .font(.ui(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // No fixedSize here: a message that wrapped, held at its
+                    // full height, left the window drawing nothing but this
+                    // note, so the sidebar and its way out were gone (BIR-695).
                     .frame(maxWidth: 380)
             }
             if let actionTitle, let action {
