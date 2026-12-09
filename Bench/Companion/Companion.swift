@@ -95,6 +95,7 @@ final class Companion {
         push.pairingToken = token
         server.onRegisterDashboard = { [weak self] token, ended in self?.push.registerDashboard(token: token, ended: ended) }
         server.onNotificationPrefs = { [weak self] token, muted in self?.push.setMuted(muted, token: token) }
+        server.onPhoneConnected = { [weak self] in self?.onPhoneConnected?() }
         snapshots.terminals.notifier.remote = { [weak self] event in self?.handle(event) }
         // As saved, until Tailscale and the identity have been checked.
         push.hostName = identityHost
@@ -218,6 +219,9 @@ final class Companion {
     /// Called when the companion is switched on, so queued prompts are
     /// checked right away. Set by the app.
     @ObservationIgnored var onTurnedOn: (() -> Void)?
+    /// Called when a paired phone connects, so prompts it queued while it
+    /// couldn't reach this Mac are picked up then. Set by the app.
+    @ObservationIgnored var onPhoneConnected: (() -> Void)?
 
     /// The host plus any path, as the phone connects to it.
     var address: String? { hostName.map { $0 + servePath } }

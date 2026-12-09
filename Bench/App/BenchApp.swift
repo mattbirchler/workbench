@@ -260,6 +260,9 @@ struct BenchApp: App {
         companion.onTurnedOn = { [weak offlineQueue] in
             Task { await offlineQueue?.check() }
         }
+        companion.onPhoneConnected = { [weak offlineQueue] in
+            Task { await offlineQueue?.phoneConnected() }
+        }
         offlineQueue.onFailure = { [weak terminals] failures in
             guard let first = failures.first else { return }
             terminals?.notifier.notifyQueuedFailures(count: failures.count, firstReason: first.reason)

@@ -41,7 +41,14 @@ final class OfflineQueue {
         }
     }
 
-    private static let interval: TimeInterval = 300
+    /// The fallback check. Wake, the network coming back and the phone
+    /// connecting cover the times a prompt is likely waiting, so this only
+    /// catches a Mac that was awake but out of the phone's reach. Every
+    /// check is a request to the relay and a command against its database.
+    private static let interval: TimeInterval = 60 * 60
+    /// The shortest gap between checks started by the phone connecting,
+    /// since the phone reconnects each time it comes to the foreground.
+    private static let connectGap: TimeInterval = 60
     /// How long a started id is remembered. The relay hands back an
     /// unacked prompt for a day at most.
     private static let rememberStarted: TimeInterval = 2 * 86_400
@@ -71,6 +78,7 @@ final class OfflineQueue {
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var wasOnline = false
+    @ObservationIgnored private var lastConnectCheck = Date.distantPast
     /// Prompts being started right now. A check, drain or retry that
     /// overlaps another skips these, so none starts twice.
     @ObservationIgnored private var inFlight: Set<UUID> = []
@@ -100,7 +108,8 @@ final class OfflineQueue {
     }
 
     /// Checks now, then on wake, when the network comes back and every
-    /// five minutes. The app calls this at launch.
+    /// hour. The app calls this at launch, and `phoneConnected()` adds a
+    /// check when the phone reaches this Mac again.
     func start() {
         guard relayURL != nil, timer == nil else { return }
         Task { await check() }
@@ -118,6 +127,14 @@ final class OfflineQueue {
         }
         monitor.start(queue: DispatchQueue(label: "OfflineQueue.path"))
         pathMonitor = monitor
+    }
+
+    /// Checks when the phone connects: anything it couldn't hand over
+    /// directly is waiting on the relay. At most once a minute.
+    func phoneConnected() async {
+        guard relayURL != nil, Date().timeIntervalSince(lastConnectCheck) >= Self.connectGap else { return }
+        lastConnectCheck = Date()
+        await check()
     }
 
     /// Checks when the network comes back, not on every change.
