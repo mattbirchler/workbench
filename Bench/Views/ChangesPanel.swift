@@ -206,6 +206,9 @@ struct ChangesList<FileMenu: View>: View {
     var cancelMerge: (() -> Void)?
 
     @State private var collapsed: Set<String> = []
+    /// Folders closed in the tree, as "section/path".
+    @State private var collapsedFolders: Set<String> = []
+    @AppStorage(ChangesListStyle.key) private var listStyle = ChangesListStyle.list
     /// Whether the list shows every change or only the latest turn's.
     @State private var showsLastTurn = false
     /// Why the last action didn't reach Claude, shown under the buttons.
@@ -215,8 +218,8 @@ struct ChangesList<FileMenu: View>: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if let lastTurn {
-                scopeChips(lastTurn)
+            if lastTurn != nil || !allChangedPaths.isEmpty {
+                listBar
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -606,35 +609,52 @@ struct ChangesList<FileMenu: View>: View {
         return files.filter { lastTurn.paths.contains($0.path) }
     }
 
-    /// "All changes 7 · Last turn 2 · 3m ago … Review": switches the list
-    /// between everything and what the agent's latest turn touched.
+    /// "All changes 7 · Last turn 2 · 3m ago … Review ☰": switches the
+    /// list between everything and what the agent's latest turn touched,
+    /// and between a flat list and a folder tree.
+    private var listBar: some View {
+        HStack(spacing: 6) {
+            if let lastTurn {
+                scopeChips(lastTurn)
+            }
+            Spacer(minLength: 4)
+            if lastTurn != nil, let reviewLatestTurn {
+                Button("Review", action: reviewLatestTurn)
+                    .buttonStyle(.link)
+                    .font(.ui(size: 11))
+                    .fixedSize()
+                    .help("What the agent's latest turn changed, on one page")
+            }
+            ListStyleToggle(style: $listStyle)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
     private func scopeChips(_ turn: LastTurnFiles) -> some View {
         let still = turnFilesStillChanged(turn)
         return TimelineView(.periodic(from: .now, by: 30)) { context in
-            HStack(spacing: 6) {
-                ScopeChip(title: "All changes", count: allChangedPaths.count, isSelected: !isShowingLastTurn) {
-                    showsLastTurn = false
-                }
-                ScopeChip(title: "Last turn", count: still, detail: CommitRow.relative(turn.startedAt, now: context.date),
-                          isSelected: isShowingLastTurn) {
-                    showsLastTurn = true
-                }
-                .disabled(still == 0)
-                .help(still == 0 ? "The files the agent's latest turn edited are all committed or unchanged"
-                                 : "Only the files the agent edited in its latest turn")
-                Spacer(minLength: 4)
-                if let reviewLatestTurn {
-                    Button("Review", action: reviewLatestTurn)
-                        .buttonStyle(.link)
-                        .font(.ui(size: 11))
-                        .fixedSize()
-                        .help("What the agent's latest turn changed, on one page")
-                }
+            // A narrow panel drops "3m ago" before it cuts the chips short.
+            ViewThatFits(in: .horizontal) {
+                scopeChipRow(turn, still: still, detail: CommitRow.relative(turn.startedAt, now: context.date))
+                scopeChipRow(turn, still: still, detail: nil)
             }
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
+        }
+    }
+
+    private func scopeChipRow(_ turn: LastTurnFiles, still: Int, detail: String?) -> some View {
+        HStack(spacing: 6) {
+            ScopeChip(title: "All changes", count: allChangedPaths.count, isSelected: !isShowingLastTurn) {
+                showsLastTurn = false
+            }
+            ScopeChip(title: "Last turn", count: still, detail: detail, isSelected: isShowingLastTurn) {
+                showsLastTurn = true
+            }
+            .disabled(still == 0)
+            .help(still == 0 ? "The files the agent's latest turn edited are all committed or unchanged"
+                             : "Only the files the agent edited in its latest turn")
         }
     }
 
@@ -648,31 +668,9 @@ struct ChangesList<FileMenu: View>: View {
                     // A stack of its own, so the section folds as one piece. Lazy,
                     // since a big branch can change hundreds of files.
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(groupByDirectory(files), id: \.directory) { group in
-                            if !group.directory.isEmpty {
-                                HStack {
-                                    Text(group.directory)
-                                        .lineLimit(1)
-                                        .truncationMode(.head)
-                                    Spacer()
-                                    Text("\(group.files.count)")
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 12)
-                                .padding(.top, 6)
-                                .padding(.bottom, 2)
-                                .help(group.directory)
-                            }
-                            ForEach(group.files) { file in
-                                FileRow(file: file, isSelected: selectedDiffID == file.id,
-                                        openFile: file.kind == .deleted ? nil : openFile.map { open in { open(file) } },
-                                        reveal: file.kind == .deleted ? nil : revealFile.map { reveal in { reveal(file) } }) {
-                                    openDiff(file)
-                                }
-                                .simultaneousGesture(TapGesture(count: 2).onEnded { keepDiff?(file) })
-                                .contextMenu { fileMenu(file) }
-                            }
+                        switch listStyle {
+                        case .list: groupedRows(files)
+                        case .tree: treeRows(files, section: key)
                         }
                     }
                     // A file arriving or leaving as the agent works takes the rest along.
@@ -694,6 +692,62 @@ struct ChangesList<FileMenu: View>: View {
                 .background(Self.headerBackground)
             }
         }
+    }
+
+    /// The flat list: a quiet header per folder, its files under it.
+    @ViewBuilder
+    private func groupedRows(_ files: [FileChange]) -> some View {
+        ForEach(groupByDirectory(files), id: \.directory) { group in
+            if !group.directory.isEmpty {
+                HStack {
+                    Text(group.directory)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                    Spacer()
+                    Text("\(group.files.count)")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+                .help(group.directory)
+            }
+            ForEach(group.files) { file in
+                fileRow(file, depth: nil)
+            }
+        }
+    }
+
+    /// The tree: folders that open and close, files indented under them.
+    @ViewBuilder
+    private func treeRows(_ files: [FileChange], section: String) -> some View {
+        let closed = Set(collapsedFolders.compactMap { key -> String? in
+            key.hasPrefix(section + "/") ? String(key.dropFirst(section.count + 1)) : nil
+        })
+        ForEach(ChangesTree(files).rows(collapsed: closed)) { row in
+            switch row.content {
+            case .folder(let name, let path, let count, let additions, let deletions):
+                let key = "\(section)/\(path)"
+                FolderRow(name: name, path: path, depth: row.depth, fileCount: count,
+                          additions: additions, deletions: deletions,
+                          isExpanded: !collapsedFolders.contains(key)) {
+                    if collapsedFolders.contains(key) { collapsedFolders.remove(key) } else { collapsedFolders.insert(key) }
+                }
+            case .file(let file):
+                fileRow(file, depth: row.depth)
+            }
+        }
+    }
+
+    private func fileRow(_ file: FileChange, depth: Int?) -> some View {
+        FileRow(file: file, isSelected: selectedDiffID == file.id, depth: depth,
+                openFile: file.kind == .deleted ? nil : openFile.map { open in { open(file) } },
+                reveal: file.kind == .deleted ? nil : revealFile.map { reveal in { reveal(file) } }) {
+            openDiff(file)
+        }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { keepDiff?(file) })
+        .contextMenu { fileMenu(file) }
     }
 
     private static var headerInsets: EdgeInsets { EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12) }
@@ -907,6 +961,8 @@ private struct Count: View {
 private struct FileRow: View {
     let file: FileChange
     let isSelected: Bool
+    /// The row's level in the tree view. nil for the flat list.
+    var depth: Int?
     var openFile: (() -> Void)?
     var reveal: (() -> Void)?
     let action: () -> Void
@@ -917,6 +973,10 @@ private struct FileRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                if depth != nil {
+                    // The column a folder's chevron takes.
+                    Color.clear.frame(width: 10, height: 1)
+                }
                 Image(systemName: FileIcon.symbol(for: file.fileName))
                     .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
@@ -947,7 +1007,7 @@ private struct FileRow: View {
             .font(.ui(size: Theme.TypeScale.meta))
             .frame(height: 16)
             // 6pt of this used to be row padding; now it's the inset outside the fill.
-            .padding(.leading, 12)
+            .padding(.leading, depth.map { FolderRow.leading(depth: $0) } ?? 12)
             .padding(.trailing, 6)
             .padding(.vertical, 3)
             .inspectorRow(isSelected: isSelected, isHovering: isHovering)
@@ -955,6 +1015,88 @@ private struct FileRow: View {
         .buttonStyle(.pressable)
         .onHover { isHovering = $0 }
         .help(file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)
+    }
+}
+
+/// A folder in the tree view: a chevron to open or close it, its name,
+/// and, while it's closed, how many files changed inside and by how much.
+private struct FolderRow: View {
+    let name: String
+    let path: String
+    let depth: Int
+    let fileCount: Int
+    let additions: Int
+    let deletions: Int
+    let isExpanded: Bool
+    let toggle: () -> Void
+    @State private var isHovering = false
+
+    /// 6pt in from the panel's edge at the top level, like the Files panel's tree.
+    static func leading(depth: Int) -> CGFloat { 2 + CGFloat(depth) * 12 }
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.ui(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(Theme.Motion.state, value: isExpanded)
+                    .frame(width: 10)
+                Image(systemName: "folder.fill")
+                    .font(.ui(size: 10))
+                    .foregroundStyle(Theme.accent.opacity(0.75))
+                    .frame(width: 14)
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Spacer(minLength: 6)
+                if !isExpanded {
+                    // The files inside are hidden, so their totals stand in.
+                    LineCounts(additions: additions, deletions: deletions)
+                }
+                Text(verbatim: "\(fileCount)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .font(.ui(size: Theme.TypeScale.meta))
+            .frame(height: 16)
+            .padding(.leading, Self.leading(depth: depth))
+            .padding(.trailing, 6)
+            .padding(.vertical, 3)
+            .inspectorRow(isSelected: false, isHovering: isHovering)
+        }
+        .buttonStyle(.pressable)
+        .onHover { isHovering = $0 }
+        .help(path)
+        .accessibilityLabel("\(name), \(fileCount) \(fileCount == 1 ? "file" : "files")")
+        .accessibilityValue(isExpanded ? "Open" : "Closed")
+    }
+}
+
+/// The switch over the Changes list between a flat list and a folder tree.
+private struct ListStyleToggle: View {
+    @Binding var style: ChangesListStyle
+    @State private var isHovering = false
+
+    private var help: String { style == .list ? "Show as a tree" : "Show as a list" }
+
+    var body: some View {
+        Button {
+            style = style == .list ? .tree : .list
+        } label: {
+            Image(systemName: style == .list ? "list.bullet.indent" : "list.bullet")
+                .font(.ui(size: 11))
+                .foregroundStyle(isHovering ? Color.primary : Color.secondary)
+                .frame(width: 20, height: 20)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
+                    .fill(isHovering ? Theme.Fill.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .onHover { isHovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -1219,9 +1361,17 @@ enum ChangesListPreview {
                                     upstream: "origin/main", unpushed: 0, unpulled: 0,
                                     lastFetch: .now.addingTimeInterval(-20 * 3600), branches: ["main", "origin/main"], chosenBase: nil)
         draw(clean, name: "changes-clean", folder: folder)
+        var nested = full
+        nested.unstaged += [file("Bench/Views/ChangesPanel.swift", .modified, 120, 14), file("Bench/Views/ChangesTree.swift", .added, 98, 0),
+                            file("BenchTests/ChangesTreeTests.swift", .added, 66, 0)]
+        draw(nested, name: "changes-list", folder: folder)
+        draw(nested, name: "changes-tree", folder: folder, style: .tree)
     }
 
-    private static func draw(_ snapshot: ChangesSnapshot, name: String, folder: URL) {
+    private static func draw(_ snapshot: ChangesSnapshot, name: String, folder: URL, style: ChangesListStyle = .list) {
+        // The style from a store of its own, so drawing doesn't change the app's setting.
+        let defaults = UserDefaults(suiteName: "ChangesListPreview")!
+        defaults.set(style.rawValue, forKey: ChangesListStyle.key)
         var view = ChangesList(snapshot: snapshot, openDiff: { _ in }, refresh: {}, chooseBase: { _ in }) { _ in EmptyView() }
         view.actions = ClaudeAction.defaults + [ClaudeAction(name: "Pull", prompt: "Pull", symbol: "arrow.down.circle"),
                                                 ClaudeAction(name: "Make merge", prompt: "Merge")]
@@ -1231,7 +1381,8 @@ enum ChangesListPreview {
             view.lastTurn = LastTurnFiles(paths: Set(snapshot.unstaged.map(\.path)), startedAt: .now.addingTimeInterval(-180))
         }
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let host = NSHostingView(rootView: view.frame(width: 300, height: 520).background(Color(nsColor: .windowBackgroundColor)))
+            let host = NSHostingView(rootView: view.frame(width: 300, height: 520).background(Color(nsColor: .windowBackgroundColor))
+                .defaultAppStorage(defaults))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
             window.contentView = host
