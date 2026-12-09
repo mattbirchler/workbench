@@ -205,7 +205,13 @@ struct SessionView: View {
                             .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
                             .transition(ChatMotion.card)
                     }
-                    if let session { composeBar(session) }
+                    // While a question or permission waits and nothing can be
+                    // sent, its card stands in for the message box, as on the
+                    // Mac. The draft lives here, so it's kept.
+                    if let session, !(!session.canReply && (session.questions != nil || session.isAllowOrDeny)) {
+                        composeBar(session)
+                            .transition(ChatMotion.card)
+                    }
                 }
                 .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
