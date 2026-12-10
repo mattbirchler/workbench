@@ -66,8 +66,8 @@ Workbench follows `agy` through a small plugin it installs only when you say
 so, from Settings > Agents or from the prompt in an empty Antigravity chat.
 The plugin does nothing outside Workbench tabs.
 
-Some things don't work yet: Antigravity's own multiple-choice questions are
-answered in its terminal, and side questions, attached pictures, and costs (you
+Its multiple-choice questions show up as cards you can answer from the chat.
+Some things don't work yet: side questions, attached pictures, and costs (you
 get token counts) aren't there yet. See
 [docs/antigravity.md](docs/antigravity.md) for the details.
 
