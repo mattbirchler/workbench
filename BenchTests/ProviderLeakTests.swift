@@ -16,6 +16,8 @@ struct ProviderLeakTests {
         #"Tools.path("claude")"#,
         "CodexProvider", "CodexTranscripts", "CodexTranscriptFormat", "CodexTerminalDriver", "CodexBackground", "CodexCatalog",
         "Agents.codex", #"Tools.path("codex")"#,
+        "AntigravityProvider", "AntigravityTranscripts", "AntigravityTerminalDriver", "AntigravityBackground", "AntigravityCatalog",
+        "AntigravityModelList", "Agents.antigravity", #"Tools.path("agy")"#,
     ]
 
     /// File, pattern, and how many times it may appear.
