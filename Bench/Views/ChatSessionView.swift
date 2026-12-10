@@ -314,6 +314,26 @@ private struct ChatBody: View {
 
     private var session: CompanionSession? { source.session }
 
+    /// Whether this tab's agent has the hooks it needs, for an agent
+    /// that keeps them in its own settings folder. Nil until checked.
+    @State private var hooksState: AgentHookInstall?
+
+    /// The agent and its installer, when this Mac's tab runs an agent
+    /// whose hooks aren't installed.
+    private var pluginNeeded: (name: String, installer: any AgentHookInstaller)? {
+        guard source is LocalChatSource, hooksState == .notInstalled, let agent = session?.agent,
+              let provider = Agents.provider(agent), let installer = provider.hookInstaller else { return nil }
+        return (provider.name, installer)
+    }
+
+    private func checkHooks() async {
+        guard source is LocalChatSource, let agent = session?.agent, let installer = Agents.provider(agent)?.hookInstaller else {
+            hooksState = nil
+            return
+        }
+        hooksState = await Task.detached { installer.state() }.value
+    }
+
     private struct StartingKey: Equatable {
         var session: UUID?
         var isStarting: Bool
@@ -408,6 +428,9 @@ private struct ChatBody: View {
             LoadingConversation()
                 // Gone at once, so the conversation never fades in over it.
                 .transition(.identity)
+        } else if let messages = source.messages, messages.isEmpty, !turns.hasPendingSent, let needed = pluginNeeded {
+            AgentPluginPrompt(name: needed.name, installer: needed.installer)
+                .transition(.opacity)
         } else if let messages = source.messages, messages.isEmpty, !turns.hasPendingSent {
             EmptyStateScaffold(title: "Ready when you are",
                                message: "Tell \(session?.agentTitle ?? "your agent") what to work on. Type `/` for commands, `@` to point it at a file, or `/help` to see what else the chat can do.") {
@@ -671,6 +694,7 @@ private struct ChatBody: View {
         .animation(ChatMotion.dock, value: commandCard)
         .animation(ChatMotion.dock, value: startsSlowly)
         .onChange(of: source.draftKey) { _, _ in commandCard = nil }
+        .task(id: session?.agent) { await checkHooks() }
         .task(id: StartingKey(session: session?.id, isStarting: session?.isStarting ?? false)) {
             startsSlowly = false
             guard session?.isStarting == true else { return }
