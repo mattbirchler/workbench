@@ -13,6 +13,8 @@ import Foundation
 /// one launch to the next (what differs per tab is in the environment), so
 /// you're asked once and not again until Workbench changes them.
 struct CodexProvider: AgentProvider {
+    nonisolated init() {}
+
     let id = AgentID.codex
     let name = "Codex"
     let productName = "Codex"
@@ -107,5 +109,20 @@ enum CodexCatalog {
             if let match = line.wholeMatch(of: #/\s*model_reasoning_effort\s*=\s*"([a-z]+)"\s*(#.*)?/#) { return String(match.1) }
         }
         return nil
+    }
+}
+
+nonisolated extension AgentSetup {
+    /// Getting Codex onto a Mac.
+    static var codex: AgentSetup {
+        AgentSetup(id: .codex, name: "Codex", product: "Codex", maker: "OpenAI's coding agent.", program: "codex",
+                   symbol: "hexagon", page: URL(string: "https://developers.openai.com/codex/cli")!,
+                   isBeta: true, signInCommand: "codex login",
+                   install: {
+                       let brew = AgentPrograms.isInstalled("brew"), npm = AgentPrograms.isInstalled("npm")
+                       // Homebrew when it's there, since npm needs Node as well.
+                       return Install(command: brew || !npm ? "brew install --cask codex" : "npm install -g @openai/codex",
+                                      needs: brew || npm ? nil : "This needs Homebrew, from brew.sh.")
+                   })
     }
 }

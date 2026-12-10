@@ -70,9 +70,9 @@ struct CodexLaunchGoldenTests {
         #expect(!Agents.isOffered(.codex, defaults: defaults, installed: { _ in false }))
         #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
         // Your own choice wins either way.
-        defaults.set(false, forKey: Agents.codexEnabledKey)
+        defaults.set(false, forKey: Agents.switchKey(for: .codex))
         #expect(!Agents.isOffered(.codex, defaults: defaults, installed: { _ in true }))
-        defaults.set(true, forKey: Agents.codexEnabledKey)
+        defaults.set(true, forKey: Agents.switchKey(for: .codex))
         #expect(Agents.isOffered(.codex, defaults: defaults, installed: { _ in false }))
         // A saved Codex tab still has its provider either way.
         #expect(Agents.provider(.codex)?.name == "Codex")

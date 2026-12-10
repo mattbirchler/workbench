@@ -21,7 +21,7 @@ struct AgentChoiceTests {
         // Chosen, but not offered: still Claude.
         #expect(Agents.standardID(defaults: defaults, installed: missing) == .claude)
         #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .codex)
-        defaults.set(true, forKey: Agents.codexEnabledKey)
+        defaults.set(true, forKey: Agents.switchKey(for: .codex))
         #expect(Agents.standardID(defaults: defaults, installed: missing) == .codex)
         defaults.set("something-newer", forKey: Agents.defaultAgentKey)
         #expect(Agents.standardID(defaults: defaults, installed: missing) == .claude)
