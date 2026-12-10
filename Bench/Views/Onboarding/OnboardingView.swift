@@ -523,10 +523,12 @@ private struct SetupStep: View {
             }
         }
 
+        /// The coding agent this row is about, when it's one.
+        private var agent: AgentSetup? { AgentSetup.all.first { $0.id.rawValue == item.id } }
+
         private var symbol: String {
-            switch item.id {
-            case "claude": "sparkle"
-            case "codex": "hexagon"
+            if let agent { return agent.symbol }
+            return switch item.id {
             case "git": "arrow.triangle.branch"
             case "gh": "arrow.triangle.pull"
             default: "network"
@@ -534,8 +536,8 @@ private struct SetupStep: View {
         }
 
         private var tint: Color {
-            switch item.id {
-            case "claude", "codex": palette.accent
+            if agent != nil { return palette.accent }
+            return switch item.id {
             case "git": .orange
             case "gh": .purple
             default: .blue
