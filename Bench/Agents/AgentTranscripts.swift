@@ -75,9 +75,8 @@ extension Agents {
         knownTranscripts.first { $0.owns(path) } ?? ClaudeTranscripts()
     }
 
-    /// Every agent's reader: each provider's `transcripts`, listed here as
-    /// well so that background queues can reach them.
-    nonisolated static var knownTranscripts: [any AgentTranscripts] { [ClaudeTranscripts(), CodexTranscripts()] }
+    /// Every agent's reader, in the order of `all`.
+    nonisolated static var knownTranscripts: [any AgentTranscripts] { all.map(\.transcripts) }
 
     /// The readers of the agents on offer. Past sessions, spend and
     /// project suggestions come from these, so an agent that's switched

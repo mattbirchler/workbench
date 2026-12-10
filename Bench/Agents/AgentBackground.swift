@@ -88,7 +88,8 @@ extension Agents {
         allBackgrounds.first { $0.agent == id } ?? ClaudeBackground()
     }
 
-    nonisolated static var allBackgrounds: [any AgentBackground] { [ClaudeBackground(), CodexBackground()] }
+    /// Every agent's background side, in the order of `all`.
+    nonisolated static var allBackgrounds: [any AgentBackground] { all.map(\.background) }
 
     /// The agent that does Workbench's own background work, like recaps:
     /// the one you chose for new tabs.

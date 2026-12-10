@@ -142,7 +142,7 @@ final class PortScanner {
     }
 
     /// The programs the agents run as (see each provider's `program`).
-    nonisolated static let agentPrograms: Set<String> = ["claude", "codex"]
+    nonisolated static let agentPrograms = Set(Agents.allBackgrounds.map(\.program))
 
     /// Whether these are an agent's own arguments, by the program's name:
     /// "claude", "/opt/homebrew/bin/codex", and so on.
