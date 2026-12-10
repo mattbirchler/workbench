@@ -1,0 +1,93 @@
+[
+  {
+    "at" : 1796864986000,
+    "id" : "step-0",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Run the shell command: echo one"
+  },
+  {
+    "at" : 1796864986000,
+    "detail" : "echo one",
+    "id" : "step-2/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Echo one",
+    "toolName" : "Bash",
+    "toolUseID" : "step-2/call"
+  },
+  {
+    "at" : 1796864988000,
+    "id" : "step-2/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-2/call",
+    "role" : "tool",
+    "text" : "one"
+  },
+  {
+    "at" : 1796864990000,
+    "id" : "step-3",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "`echo one` exited with code 0 and output:\n\n```\none\n```"
+  },
+  {
+    "at" : 1796864994000,
+    "id" : "step-4",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Now run the shell command: echo two"
+  },
+  {
+    "at" : 1796864994000,
+    "detail" : "echo two",
+    "id" : "step-6/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Echo two",
+    "toolName" : "Bash",
+    "toolUseID" : "step-6/call"
+  },
+  {
+    "at" : 1796864995000,
+    "id" : "step-6/call/result0",
+    "images" : [
+
+    ],
+    "isError" : true,
+    "resultOf" : "step-6/call",
+    "role" : "tool",
+    "text" : "Canceled"
+  },
+  {
+    "at" : 1796865004000,
+    "id" : "step-7",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Never mind, just say done."
+  },
+  {
+    "at" : 1796865004000,
+    "id" : "step-8",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "done"
+  }
+]

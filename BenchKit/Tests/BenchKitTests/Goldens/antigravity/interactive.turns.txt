@@ -1,0 +1,9 @@
+user      Run the shell command: echo one
+steps
+  Bash | Echo one | result: one
+assistant `echo one` exited with code 0 and output:  ``` one ```
+user      Now run the shell command: echo two
+steps
+  Bash | Echo two | result (failed): Canceled
+user      Never mind, just say done.
+assistant done
