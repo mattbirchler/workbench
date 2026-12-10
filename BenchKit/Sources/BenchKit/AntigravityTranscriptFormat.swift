@@ -100,6 +100,7 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         case "search_web": return (ToolKind.webSearch.name, ["query": arguments["Query"] as? String ?? text("query")])
         case "invoke_subagent": return (ToolKind.agent.name, ["description": text("toolSummary")])
         case "update_steps": return (ToolKind.checklist.name, ["todos": todos(from: arguments["steps"])])
+        case "ask_question": return (ToolKind.question.name, ["questions": questions(from: arguments["questions"])])
         default: return (tool, arguments)
         }
     }
@@ -120,6 +121,17 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         }
     }
 
+    /// `ask_question` asks one or more questions at once:
+    /// `{"questions": [{"question", "options": [String], "is_multi_select"}]}`.
+    /// Its picker always ends with a "Write-in..." choice of its own.
+    private static func questions(from list: Any?) -> [[String: Any]] {
+        (list as? [[String: Any]] ?? []).compactMap { item in
+            guard let question = item["question"] as? String, !question.isEmpty else { return nil }
+            let options = (item["options"] as? [Any] ?? []).compactMap { $0 as? String }.map { ["label": $0] }
+            return ["question": question, "options": options, "multiSelect": item["is_multi_select"] as? Bool ?? false]
+        }
+    }
+
     private static func call(_ name: String, arguments: [String: Any], id: String, at: Date?) -> TranscriptMessage {
         let (tool, input) = claudeShaped(tool: name, arguments: arguments)
         guard let kind = ToolKind(name: tool) else {
@@ -128,7 +140,8 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             return TranscriptMessage(id: id, role: .tool, text: summary.isEmpty ? ToolWording.literal(tool: name, input: [:]) : summary,
                                      toolName: name, at: at, toolUseID: id)
         }
-        let detail = input["command"] as? String ?? input["file_path"] as? String ?? input["query"] as? String
+        let asked = (input["questions"] as? [[String: Any]])?.compactMap { $0["question"] as? String }.joined(separator: "\n")
+        let detail = input["command"] as? String ?? input["file_path"] as? String ?? input["query"] as? String ?? asked
         var step = TranscriptMessage(id: id, role: .tool, text: ToolWording.describe(tool: kind.name, input: input),
                                      detail: detail.flatMap { $0.isEmpty ? nil : $0 }, toolName: kind.name, at: at, toolUseID: id)
         step.edit = ToolEdit.from(tool: kind.name, input: input)
@@ -170,6 +183,8 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             text = "Denied"
         } else if status == "RUNNING", text.hasPrefix("Tool is running as a background task") {
             text = "Running in the background"
+        } else if let answers = answers(in: text) {
+            text = answers
         } else if status == "ERROR", let range = text.range(of: "Encountered error in step execution: "), range.lowerBound == text.startIndex {
             text.removeSubrange(range)
         }
@@ -177,6 +192,20 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         if kept.count > 12 { kept = Array(kept.suffix(12)) }
         let shown = kept.map { $0.count > 240 ? String($0.prefix(239)) + "…" : $0 }.joined(separator: "\n")
         return TranscriptMessage(id: "\(call)/result0", role: .tool, text: shown, at: at, resultOf: call, isError: failed)
+    }
+
+    /// The result of `ask_question`: a line per question, "A1: Teal",
+    /// "A2: Apple, Cherry", or "A2: User Skipped" for one you skipped.
+    /// Nil for anything else.
+    static func answers(in text: String) -> String? {
+        // A question that waited on you says how long, too.
+        let lines = text.components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("Duration: ") }
+        let found = lines.compactMap { $0.wholeMatch(of: #/A(\d+): (.*)/#) }
+        guard !found.isEmpty, found.count == lines.count else { return nil }
+        return found.map { match in
+            let answer = match.2 == "User Skipped" ? "Skipped" : String(match.2)
+            return found.count == 1 ? answer : "\(match.1). \(answer)"
+        }.joined(separator: "\n")
     }
 
     /// When a step was written: "2026-12-10T01:08:40Z".

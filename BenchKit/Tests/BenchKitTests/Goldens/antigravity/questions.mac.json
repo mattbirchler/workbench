@@ -1,0 +1,125 @@
+[
+  {
+    "at" : 1796910056000,
+    "id" : "step-0",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Use your ask_question tool (not plain text) to ask me two questions in one call. First: which color do I prefer, single choice, options Red, Green, Blue. Second: which fruits do I like, multiple choice, options Apple, Banana, Cherry. After I answer, reply with my answers in one sentence and stop."
+  },
+  {
+    "at" : 1796910056000,
+    "detail" : "Which color do you prefer?\nWhich fruits do you like?",
+    "id" : "step-3/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Asking you a question",
+    "toolName" : "AskUserQuestion",
+    "toolUseID" : "step-3/call"
+  },
+  {
+    "at" : 1796910058000,
+    "id" : "step-3/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-3/call",
+    "role" : "tool",
+    "text" : "1. Teal, obviously\n2. Apple, Cherry"
+  },
+  {
+    "at" : 1796910101000,
+    "id" : "step-4",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "You prefer Teal (obviously) and like Apple and Cherry."
+  },
+  {
+    "at" : 1796910113000,
+    "id" : "step-5",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Use ask_question to ask me exactly one single-choice question: which pet, options Cat, Dog. Then reply with my answer and stop."
+  },
+  {
+    "at" : 1796910113000,
+    "detail" : "Which pet?",
+    "id" : "step-7/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Asking you a question",
+    "toolName" : "AskUserQuestion",
+    "toolUseID" : "step-7/call"
+  },
+  {
+    "at" : 1796910115000,
+    "id" : "step-7/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-7/call",
+    "role" : "tool",
+    "text" : "Dog"
+  },
+  {
+    "at" : 1796910118000,
+    "id" : "step-8",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "Your answer is Dog."
+  },
+  {
+    "at" : 1796910126000,
+    "id" : "step-9",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Use ask_question to ask me two questions in one call. First, multiple choice: which drinks, options Tea, Coffee, Water. Second, single choice: which size, options Small, Large. Then reply with my answers exactly as you received them and stop."
+  },
+  {
+    "at" : 1796910126000,
+    "detail" : "Which drinks?\nWhich size?",
+    "id" : "step-11/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Asking you a question",
+    "toolName" : "AskUserQuestion",
+    "toolUseID" : "step-11/call"
+  },
+  {
+    "at" : 1796910128000,
+    "id" : "step-11/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-11/call",
+    "role" : "tool",
+    "text" : "1. Tea, Juice\n2. Skipped"
+  },
+  {
+    "at" : 1796910139000,
+    "id" : "step-12",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "A1: Tea, Juice\nA2: User Skipped"
+  }
+]

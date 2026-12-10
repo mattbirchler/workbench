@@ -10,7 +10,7 @@ struct AntigravityTranscriptGoldenTests {
     private static let mac = TranscriptParser.Options(keepsResults: true, keepsQueue: true, keepsNotices: true,
                                                       keepsTurnTimes: true, keepsCommands: true, keepsPatches: true)
     private static let plain = TranscriptParser.Options()
-    private static let fixtures = ["tools", "simple", "interactive", "denied", "steps"]
+    private static let fixtures = ["tools", "simple", "interactive", "denied", "steps", "questions"]
 
     private func messages(_ fixture: String, _ options: TranscriptParser.Options) throws -> [TranscriptMessage] {
         let format = AntigravityTranscriptFormat()

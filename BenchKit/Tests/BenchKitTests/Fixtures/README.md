@@ -27,6 +27,10 @@ for the tests that pin how Workbench reads them (`*GoldenTests`).
   installed, so it has the note the plugin hands over. Covers a command
   turned down with the question's "No" and one left running in the
   background.
+- `antigravity/questions.jsonl`: three `ask_question` calls in one
+  interactive session (1.5.28): two questions answered with a write-in and
+  two checked options, one lone single choice, and a multi-select with a
+  write-in followed by a skipped question. The bench note is replaced.
 - `antigravity/steps.jsonl`: one prompt run with `agy -p` (1.5.27), asked
   to keep a list of steps. Covers `update_steps`, its task list, from the
   first step under way to all of them done.
