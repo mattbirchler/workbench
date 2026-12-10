@@ -44,7 +44,7 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             return messages
         case "GENERIC":
             guard options.keepsResults else { return [] }
-            return [Self.result(content, canceled: step["status"] as? String == "CANCELED", of: Self.callID(resultStep: index), at: at)]
+            return [Self.result(content, status: step["status"] as? String ?? "", of: Self.callID(resultStep: index), at: at)]
         case "ERROR_MESSAGE":
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? [] : [TranscriptMessage(id: Self.id(index), role: .system, text: ToolWording.oneLine(text), at: at)]
@@ -120,13 +120,25 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
 
     // MARK: Results
 
+    /// True for a step that didn't run because you said no: canceled with
+    /// Escape, or turned down with the question's "No". Either way `agy`
+    /// stops there and waits to hear what to do instead.
+    public static func wasDenied(_ step: [String: Any]) -> Bool {
+        switch step["status"] as? String {
+        case "CANCELED": return true
+        case "ERROR": return (step["error"] as? String ?? step["content"] as? String ?? "").contains("user denied permission")
+        default: return false
+        }
+    }
+
     /// A result as the chat keeps one: its last lines, each cut to a
     /// width. `agy` starts every result with when it ran, and a command's
-    /// with how it exited.
-    private static func result(_ content: String, canceled: Bool, of call: String, at: Date?) -> TranscriptMessage {
+    /// with how it exited. A step's status is `DONE`, `ERROR`, `CANCELED`,
+    /// or `RUNNING` for a command left going in the background.
+    private static func result(_ content: String, status: String, of call: String, at: Date?) -> TranscriptMessage {
         var lines = content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         lines.removeAll { $0.hasPrefix("Created At: ") || $0.hasPrefix("Completed At: ") }
-        var failed = canceled
+        var failed = status == "CANCELED" || status == "ERROR"
         if let first = lines.first, let match = first.wholeMatch(of: #/Command exited with code (-?\d+)\./#) {
             failed = failed || match.1 != "0"
             lines.removeFirst()
@@ -134,7 +146,16 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             if lines.first == "Command output:" { lines.removeFirst() }
         }
         var text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if canceled, text == "Step was canceled" { text = "Canceled" }
+        // The rest of these is written for the model, not for you.
+        if status == "CANCELED", text == "Step was canceled" {
+            text = "Canceled"
+        } else if status == "ERROR", text.contains("user denied permission") {
+            text = "Denied"
+        } else if status == "RUNNING", text.hasPrefix("Tool is running as a background task") {
+            text = "Running in the background"
+        } else if status == "ERROR", let range = text.range(of: "Encountered error in step execution: "), range.lowerBound == text.startIndex {
+            text.removeSubrange(range)
+        }
         var kept = text.components(separatedBy: "\n")
         if kept.count > 12 { kept = Array(kept.suffix(12)) }
         let shown = kept.map { $0.count > 240 ? String($0.prefix(239)) + "…" : $0 }.joined(separator: "\n")
