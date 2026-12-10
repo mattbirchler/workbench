@@ -339,6 +339,9 @@ private struct WelcomeStep: View {
                     Feature(symbol: agent.symbol, text: agent.product, tag: agent.isBeta ? "Beta" : nil, palette: palette)
                 }
             }
+            // Three names are wider than the title above, and the column
+            // is only as wide as that, so the row keeps its own width.
+            .fixedSize()
             .accessibilityElement(children: .combine)
             .padding(.top, 30)
             .staggered(3, unhurried: true)
