@@ -14,7 +14,7 @@ Workbench runs Google's Antigravity CLI (`agy`, which runs Gemini) in the same t
 
 ## What works
 
-Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands and file edits. The folder trust prompt as a card. Models and effort. Permission modes. Recaps and task splitting through `agy -p` when Antigravity is your default agent. Agents on a branch, and `bench agent --with antigravity`. Token totals in spend. Plan limits are read from `agy usage`.
+Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands and file edits. The folder trust prompt as a card. Models and effort. Permission modes. Recaps and task splitting through `agy -p` when Antigravity is your default agent. Agents on a branch, and `bench agent --with antigravity`. Token totals in spend. Plan limits from `agy usage` in the sidebar's rings while an Antigravity tab is in front.
 
 ## What doesn't yet
 
