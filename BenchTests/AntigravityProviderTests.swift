@@ -7,14 +7,19 @@ import Testing
 /// on by hand, and what a tab types to start it.
 @MainActor
 struct AntigravityProviderTests {
-    private func launch(prompt: String? = nil, resuming: String? = nil) -> String {
+    /// The tab the goldens are written for: its own, since picking a
+    /// conversation back up records it, and other suites launch tabs at
+    /// the same time.
+    private static let goldenTab = UUID(uuidString: "11111111-2222-3333-4444-666666666666")!
+
+    private func launch(prompt: String? = nil, resuming: String? = nil, tab: UUID = goldenTab) -> String {
         let saved = UserDefaults.standard.string(forKey: Agents.antigravity.commandKey)
         UserDefaults.standard.removeObject(forKey: Agents.antigravity.commandKey)
         defer { if let saved { UserDefaults.standard.set(saved, forKey: Agents.antigravity.commandKey) } }
 
-        let tab = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-launch-\(UUID().uuidString)")
         let started = AgentSessions.launch(tabID: tab, folder: folder.path, prompt: prompt, resuming: resuming, provider: Agents.antigravity)
+        if tab == Self.goldenTab { AgentSessions.forget(tabID: tab) }
         func plain(_ text: String) -> String { text.replacingOccurrences(of: BenchPaths.support.path, with: "<support>") }
         var input = plain(started.input)
         // Added only when agy isn't installed.
@@ -85,6 +90,21 @@ struct AntigravityProviderTests {
         #expect(tally.input == 11479 && tally.output == 46)
         #expect(background.oneShotReply(in: #"{"conversation_id":"","status":"ERROR","response":""}"#)?.isError == true)
         #expect(background.oneShotReply(in: "command not found") == nil)
+    }
+
+    /// `agy` runs no session-start hook when it picks a conversation
+    /// back up, so the launch writes what that hook would have.
+    @Test func pickingAConversationBackUpRecordsItForTheTab() throws {
+        let tab = UUID()
+        defer { AgentSessions.forget(tabID: tab) }
+        _ = launch(resuming: "b04a8cd4-393b-4467-b5af-76ed40153a11", tab: tab)
+        #expect(AgentSessions.isRunning(tabID: tab))
+        #expect(AgentSessions.transcriptPath(tabID: tab) == AntigravityTranscripts.file(ofConversation: "b04a8cd4-393b-4467-b5af-76ed40153a11").path)
+        #expect(AgentSessions.openSessions()["b04a8cd4-393b-4467-b5af-76ed40153a11"] == tab)
+        // A new tab records nothing until agy's own hook does.
+        AgentSessions.forget(tabID: tab)
+        _ = launch(tab: tab)
+        #expect(!AgentSessions.isRunning(tabID: tab))
     }
 
     @Test func itsConversationsAreItsOwnFiles() {

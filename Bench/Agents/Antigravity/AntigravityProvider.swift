@@ -44,6 +44,11 @@ struct AntigravityProvider: AgentProvider {
     /// conversation back up by its id. The prompt goes in through the
     /// environment (see `AgentLaunch.Start.prompt`), and so does the note
     /// about `bench`, which the plugin's session-start hook hands over.
+    ///
+    /// That hook doesn't run when a conversation is picked back up, so
+    /// the tab's record of its session is written here instead, the way
+    /// the hook would have: the chat then has the conversation to show
+    /// before you've said anything new.
     func launchArguments(for launch: AgentLaunch, environment: inout [String: String]) -> String {
         if let note = environment[launch.noteVariable], !note.isEmpty {
             environment[AntigravityPlugin.startVariable] = AntigravityPlugin.startOutput(note: note)
@@ -51,7 +56,13 @@ struct AntigravityProvider: AgentProvider {
         switch launch.start {
         case .fresh: return ""
         case .prompt(let variable): return #" -i "$\#(variable)""#
-        case .resume(let session): return " -r \(shellQuote(session))"
+        case .resume(let session):
+            if let record = environment["BENCH_SESSION_FILE"] {
+                let event: [String: Any] = ["conversationId": session, "cwd": launch.folder, "hookEventName": "SessionStart",
+                                            "transcriptPath": AntigravityTranscripts.file(ofConversation: session).path]
+                try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]).write(to: URL(fileURLWithPath: record), options: .atomic)
+            }
+            return " -r \(shellQuote(session))"
         }
     }
 }
