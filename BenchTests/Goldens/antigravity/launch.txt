@@ -1,5 +1,6 @@
 # A new tab
 types: agy
+BENCH_ANTIGRAVITY_START=<the bench note, as a system message>
 BENCH_COMMANDS=<the commands version>
 BENCH_NOTE=<the bench note>
 BENCH_SESSION_FILE=<support>/claude-sessions/11111111-2222-3333-4444-555555555555.json
@@ -7,6 +8,7 @@ BENCH_STATE_FILE=<support>/claude-state/11111111-2222-3333-4444-555555555555
 
 # A new tab with a prompt
 types: agy -i "$BENCH_PROMPT"
+BENCH_ANTIGRAVITY_START=<the bench note, as a system message>
 BENCH_COMMANDS=<the commands version>
 BENCH_NOTE=<the bench note>
 BENCH_PROMPT=Fix the login crash
@@ -15,6 +17,7 @@ BENCH_STATE_FILE=<support>/claude-state/11111111-2222-3333-4444-555555555555
 
 # Picking a past conversation back up
 types: agy -r 'b04a8cd4-393b-4467-b5af-76ed40153a11'
+BENCH_ANTIGRAVITY_START=<the bench note, as a system message>
 BENCH_COMMANDS=<the commands version>
 BENCH_NOTE=<the bench note>
 BENCH_SESSION_FILE=<support>/claude-sessions/11111111-2222-3333-4444-555555555555.json
