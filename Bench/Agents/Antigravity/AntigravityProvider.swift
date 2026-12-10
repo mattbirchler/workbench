@@ -5,10 +5,11 @@ import Foundation
 ///
 /// Support is being built in steps and is hidden until it's finished
 /// (`isHidden`). So far a tab starts `agy`, with a first message or a
-/// past conversation, and the chat offers its models. Still to come: the
-/// hooks that tell Workbench what it's doing (`agy` takes none for a
-/// single launch, so they'll be a plugin Workbench installs), reading its
-/// conversations, working its terminal, and background work.
+/// past conversation, the chat offers its models, and its hooks tell
+/// Workbench what it's doing once you've installed Workbench's plugin
+/// (`AntigravityPlugin`: `agy` takes no hooks for a single launch).
+/// Still to come: reading its conversations, working its terminal, and
+/// background work.
 ///
 /// To try it: `defaults write <Workbench's bundle id> antigravityEnabled -bool true`.
 struct AntigravityProvider: AgentProvider {
@@ -27,6 +28,9 @@ struct AntigravityProvider: AgentProvider {
     /// One account, the one `agy` is signed in to.
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String { "" }
 
+    nonisolated var hookInstaller: (any AgentHookInstaller)? { AntigravityPluginInstaller() }
+    nonisolated func hookEvent(_ event: [String: Any]) -> [String: Any] { AntigravityPlugin.normalized(event) }
+
     nonisolated var driver: any AgentTerminalDriver { AntigravityTerminalDriver() }
     var catalog: AgentCatalog { AntigravityCatalog.catalog }
     /// `agy` keeps effort with the model it was picked for, and says
@@ -37,12 +41,16 @@ struct AntigravityProvider: AgentProvider {
 
     /// `-i` starts with a message and stays open. `-r` picks a
     /// conversation back up by its id. The prompt goes in through the
-    /// environment (see `AgentLaunch.Start.prompt`).
+    /// environment (see `AgentLaunch.Start.prompt`), and so does the note
+    /// about `bench`, which the plugin's session-start hook hands over.
     func launchArguments(for launch: AgentLaunch, environment: inout [String: String]) -> String {
+        if let note = environment[launch.noteVariable], !note.isEmpty {
+            environment[AntigravityPlugin.startVariable] = AntigravityPlugin.startOutput(note: note)
+        }
         switch launch.start {
-        case .fresh: ""
-        case .prompt(let variable): #" -i "$\#(variable)""#
-        case .resume(let session): " -r \(shellQuote(session))"
+        case .fresh: return ""
+        case .prompt(let variable): return #" -i "$\#(variable)""#
+        case .resume(let session): return " -r \(shellQuote(session))"
         }
     }
 }

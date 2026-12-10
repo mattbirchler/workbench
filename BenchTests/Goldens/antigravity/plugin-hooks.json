@@ -1,0 +1,56 @@
+{
+  "workbench" : {
+    "PostToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); q=\"$BENCH_STATE_FILE.question.json\"; if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && [ -f \"$q\" ]; then c=$(sed -nE 's/.*\"tool_input\":\\{\"command\":(\"([^\"\\\\]|\\\\.)*\").*/\\1/p' \"$q\" | head -n 1); case \"$e\" in *\"\\\"command\\\":$c\"*) ;; *) exit 0 ;; esac; fi; printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "*"
+      }
+    ],
+    "PreInvocation" : [
+      {
+        "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; case \"$e\" in *'\"invocationNum\":0,'*) printf '%s' \"$e\" > \"$BENCH_STATE_FILE.prompt.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.prompt.$$.tmp\" \"$BENCH_STATE_FILE.prompt.json\"; if [ -n \"$BENCH_SESSION_FILE\" ]; then printf '%s' \"$e\" > \"$BENCH_SESSION_FILE\"; fi ;; esac; fi",
+        "type" : "command"
+      }
+    ],
+    "PreToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.tool.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.tool.$$.tmp\" \"$BENCH_STATE_FILE.tool.json\"; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "*"
+      }
+    ],
+    "SessionStart" : [
+      {
+        "command" : "if [ -n \"$BENCH_SESSION_FILE\" ]; then cat > \"$BENCH_SESSION_FILE\"; fi",
+        "type" : "command"
+      },
+      {
+        "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.start.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.start.$$.tmp\" \"$BENCH_STATE_FILE.start.json\"; fi",
+        "type" : "command"
+      },
+      {
+        "command" : "if [ -n \"$BENCH_STATE_FILE\" ] && [ -n \"$BENCH_ANTIGRAVITY_START\" ]; then printf '%s' \"$BENCH_ANTIGRAVITY_START\"; fi",
+        "type" : "command"
+      }
+    ],
+    "Stop" : [
+      {
+        "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'done' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+        "type" : "command"
+      },
+      {
+        "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.stop.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.stop.$$.tmp\" \"$BENCH_STATE_FILE.stop.json\"; fi",
+        "type" : "command"
+      }
+    ]
+  }
+}

@@ -22,6 +22,8 @@ struct AntigravityProviderTests {
         var environment = started.environment
         environment["BENCH_NOTE"] = environment["BENCH_NOTE"] == BenchCommand.note ? "<the bench note>" : "?"
         environment["BENCH_COMMANDS"] = environment["BENCH_COMMANDS"] == BenchCommand.version ? "<the commands version>" : "?"
+        environment["BENCH_ANTIGRAVITY_START"] = environment["BENCH_ANTIGRAVITY_START"] == AntigravityPlugin.startOutput(note: BenchCommand.note)
+            ? "<the bench note, as a system message>" : "?"
         let lines = environment.keys.sorted().map { "\($0)=\(plain(environment[$0]!))" }
         return "types: \(input)" + lines.joined(separator: "\n") + "\n"
     }
