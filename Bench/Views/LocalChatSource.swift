@@ -100,16 +100,44 @@ final class LocalChatSource: ChatSource {
             }
         }
     }
-    var openPermissionPicker: (() -> Void)? {
+    var permissions: ChatPermissions? {
         guard session != nil, terminals.hasPermissionPicker(tabID: tab.id) else { return nil }
-        return { [weak self] in
-            guard let self else { return }
-            Task {
-                self.sendProblem = await self.terminals.openPermissionPicker(tabID: self.tab.id)
-                self.refreshSession()
+        return ChatPermissions(
+            profile: permissionProfile, picker: permissionPicker, isOpening: isOpeningPermissions,
+            toggle: { [weak self] in self?.togglePermissions() },
+            choose: { [weak self] choice, picker in self?.choosePermission(choice, in: picker) })
+    }
+    private(set) var permissionProfile: String?
+    private(set) var permissionPicker: TerminalPermissionPicker?
+    private(set) var isOpeningPermissions = false
+
+    private func togglePermissions() {
+        guard !isOpeningPermissions else { return }
+        Task {
+            if permissionPicker != nil {
+                await terminals.closePermissionPicker(tabID: tab.id)
+            } else {
+                isOpeningPermissions = true
+                sendProblem = await terminals.openPermissionPicker(tabID: tab.id)
+                isOpeningPermissions = false
+            }
+            refreshSession()
+        }
+    }
+
+    private func choosePermission(_ choice: Int, in picker: TerminalPermissionPicker) {
+        sendProblem = terminals.choosePermission(choice, in: picker, tabID: tab.id)
+        // The picker closes or moves on within a moment. Looking again
+        // soon keeps the list from lingering until the next refresh.
+        Task {
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .milliseconds(100))
+                refreshSession()
+                if permissionPicker != picker { break }
             }
         }
     }
+
     var interrupt: (() -> Void)? { { [weak self] in self.map { $0.terminals.interrupt(tabID: $0.tab.id) } } }
 
     func open() {
@@ -151,13 +179,8 @@ final class LocalChatSource: ChatSource {
         refreshSession()
     }
 
-    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion]) {
-        if let question = questions.first, question.header == TerminalPermissionPicker.questionHeader,
-           terminals.hasPermissionPicker(tabID: tab.id) {
-            sendProblem = terminals.answerPermissionPicker(answers, question: question, tabID: tab.id)
-        } else {
-            sendProblem = terminals.answerQuestions(answers, tabID: tab.id)
-        }
+    func answer(_ answers: [CompanionAnswer]) {
+        sendProblem = terminals.answerQuestions(answers, tabID: tab.id)
         refreshSession()
     }
 
@@ -231,6 +254,10 @@ final class LocalChatSource: ChatSource {
             ChatTiming.note(fresh == nil ? "session gone" : "session ready", tab: tab.id)
         }
         if fresh != session { session = fresh }
+        let picker = terminals.permissionPicker(tabID: tab.id)
+        if picker != permissionPicker { permissionPicker = picker }
+        let profile = terminals.permissionProfile(tabID: tab.id)
+        if profile != permissionProfile { permissionProfile = profile }
     }
 
     /// The whole conversation the first time, then what's new. A new

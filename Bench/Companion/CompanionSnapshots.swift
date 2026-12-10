@@ -112,17 +112,16 @@ struct CompanionSnapshots {
         let suggestion = terminals.promptSuggestion(tabID: tab.id)
         let details = session.details
         let problem = terminals.companionReplyProblem(tabID: tab.id, here: here)
-        let terminalQuestion = terminals.startupPrompt(tabID: tab.id)?.question
-            ?? (here ? terminals.permissionPicker(tabID: tab.id)?.question : nil)
-        let plan = terminalQuestion == nil && details?.questions == nil ? terminals.planApproval(tabID: tab.id) : nil
+        let trust = terminals.startupPrompt(tabID: tab.id)?.question
+        let plan = trust == nil && details?.questions == nil ? terminals.planApproval(tabID: tab.id) : nil
         var snapshot = CompanionSession(
             id: tab.id,
             title: tab.customTitle ?? session.terminalTitle ?? tab.title,
-            activity: terminalQuestion == nil ? Self.kind(session.activity) : .waiting,
+            activity: trust == nil ? Self.kind(session.activity) : .waiting,
             prompt: details?.prompt,
             action: details?.action,
-            question: terminalQuestion?.question ?? details?.question,
-            isAllowOrDeny: terminalQuestion == nil && details?.isAllowOrDeny == true,
+            question: trust?.question ?? details?.question,
+            isAllowOrDeny: trust == nil && details?.isAllowOrDeny == true,
             summary: details?.summary,
             stoppedAt: details?.stoppedAt,
             contextTokens: session.usage?.contextTokens,
@@ -133,7 +132,7 @@ struct CompanionSnapshots {
             replyProblem: problem,
             since: session.activeSince,
             checklist: session.visibleChecklist,
-            questions: terminalQuestion.map { [$0] } ?? plan.map { [$0] } ?? details?.questions,
+            questions: trust.map { [$0] } ?? plan.map { [$0] } ?? details?.questions,
             isCompacting: details?.isCompacting ?? false,
             agents: session.agents.isEmpty ? nil : session.agents,
             suggestion: suggestion,
