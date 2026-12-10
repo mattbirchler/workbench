@@ -315,7 +315,7 @@ final class AgentStateWatcher {
 
     nonisolated private static func json(_ file: URL) -> [String: Any]? {
         guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).map(Agents.hookEvent)
     }
 
     /// AskUserQuestion's questions, from its PreToolUse event.
