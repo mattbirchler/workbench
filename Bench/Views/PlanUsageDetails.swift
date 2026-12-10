@@ -8,6 +8,8 @@ struct PlanUsageDetails: View {
     let showsPace: Bool
     /// Whose usage this is. Named in the heading once there's more than one.
     var accountID = ClaudeProfile.mainID
+    /// Set when these are another agent's limits, not a Claude account's.
+    var agent: AgentID?
     let openUsage: () -> Void
 
     var body: some View {
@@ -19,8 +21,15 @@ struct PlanUsageDetails: View {
     }
 
     /// "Plan usage", or "Work: Pro plan" with several accounts.
-    private var heading: some View {
-        AccountHeading(title: "Plan usage", accountID: accountID)
+    @ViewBuilder private var heading: some View {
+        if let name = agent.flatMap({ Agents.provider($0)?.name }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Plan usage").font(.headline)
+                Text(name).font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            AccountHeading(title: "Plan usage", accountID: accountID)
+        }
     }
 
     private var planBody: some View {
@@ -77,6 +86,8 @@ struct PlanUsageDetails: View {
     }
 
     private func resetText(_ limit: PlanLimit, now: Date) -> String {
+        // Another agent's limit that hasn't been touched has no reset to name.
+        if agent != nil, limit.resetsAt == nil, limit.percent == 0 { return "Nothing used yet." }
         guard let reset = limit.resetsAt, reset > now, let left = limit.timeLeft(at: now) else {
             return "Reset. New numbers come in after your next message."
         }
@@ -88,7 +99,8 @@ struct PlanUsageDetails: View {
     private func footer(now: Date) -> String {
         let age = now.timeIntervalSince(usage.updated)
         let when = age < 90 ? "just now" : "\(PlanLimit.shortDuration(age)) ago"
-        return "Updated \(when), from Claude Code and your Claude account. The tick on each bar shows how far into that window you are."
+        let source = agent.flatMap { Agents.provider($0)?.productName } ?? "Claude Code and your Claude account"
+        return "Updated \(when), from \(source). The tick on each bar shows how far into that window you are."
     }
 }
 

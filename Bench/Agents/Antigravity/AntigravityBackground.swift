@@ -147,9 +147,10 @@ nonisolated struct AntigravityPlanLimits: AgentPlanLimits {
                                      shortName: isWeek ? "Week" : "5h", percent: percent, resetsAt: reset, window: window)
                 }
                 let name = Self.shortName(ofGroup: group["name"] as? String ?? "")
+                // The whole name is in the details. Under a ring there's
+                // room for a word, and the time left under it tells the two apart.
                 return PlanLimit(id: "group:" + id, name: name + (isWeek ? ", this week" : ", 5 hours"),
-                                 shortName: name + (isWeek ? " wk" : " 5h"), percent: percent, resetsAt: reset, window: window,
-                                 isPerModel: true)
+                                 shortName: name.split(separator: " ").first.map(String.init) ?? "Other", percent: percent, resetsAt: reset, window: window)
             }
             // 5 hours ahead of the week, as the other agents have them.
             limits += buckets.sorted { $0.window < $1.window }

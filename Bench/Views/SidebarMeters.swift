@@ -31,6 +31,23 @@ struct SidebarMeters: View {
         return store.claudeAccountID(for: id)
     }
     private var monitor: PlanUsageMonitor { ClaudeAccounts.shared.monitor(for: accountID) }
+    /// The agent in the tab in front, when its plan isn't one of your
+    /// Claude accounts: the rings are its limits while it's there.
+    private var otherAgent: AgentID? {
+        guard store.selectedRemote == nil else { return nil }
+        return AgentPlanUsage.source(for: store.selectedProject?.selectedTab?.agent)
+    }
+    /// The agent whose limits are showing, once it has some to show.
+    private var shownAgent: AgentID? {
+        otherAgent.flatMap { AgentPlanUsage.shared.usage[$0] == nil ? nil : $0 }
+    }
+    private var planUsage: PlanUsage? {
+        shownAgent.flatMap { AgentPlanUsage.shared.usage[$0] } ?? monitor.usage
+    }
+    private func refreshPlanSoon() {
+        if let otherAgent { AgentPlanUsage.shared.refresh(otherAgent, after: AgentPlanUsage.soon) }
+        monitor.refreshSoon()
+    }
 
     /// BENCH_USAGE_OPEN=1 shows the hover state and BENCH_ACTIVITY_OPEN=1
     /// opens the card, for screenshots.
@@ -52,13 +69,21 @@ struct SidebarMeters: View {
 
     var body: some View {
         let summary = showsMac ? activity.summary : nil
-        let usage = showsPlan ? monitor.usage : nil
+        let usage = showsPlan ? planUsage : nil
         let simulators = showsSimulators ? watch.simulators : []
         Group {
             if summary != nil || usage != nil || !simulators.isEmpty {
                 strip(summary: summary, usage: usage, simulators: simulators)
             } else {
                 Color.clear.frame(height: 0)
+            }
+        }
+        // Another agent's limits are asked for while its tab is in front.
+        .task(id: showsPlan ? otherAgent : nil) {
+            guard showsPlan, let otherAgent else { return }
+            while !Task.isCancelled {
+                AgentPlanUsage.shared.refresh(otherAgent)
+                try? await Task.sleep(for: .seconds(AgentPlanUsage.interval / 5))
             }
         }
         .onAppear {
@@ -116,7 +141,7 @@ struct SidebarMeters: View {
         .contentShape(Rectangle())
         .onTapGesture {
             showsCard.toggle()
-            if showsCard { monitor.refreshSoon() }
+            if showsCard { refreshPlanSoon() }
         }
         .onHover { over in
             isHovering = over
@@ -124,7 +149,7 @@ struct SidebarMeters: View {
         }
         .popover(isPresented: $showsCard, arrowEdge: .trailing) {
             MetersCard(summary: summary, usage: usage, showsSimulators: !simulators.isEmpty,
-                       showsPace: showsPace, accountID: accountID,
+                       showsPace: showsPace, accountID: accountID, agent: shownAgent,
                        openUsage: {
                            showsCard = false
                            store.showsUsage = true
@@ -184,7 +209,13 @@ struct SidebarMeters: View {
             ])
         }
         if let usage {
-            groups.append(usage.limits.map { limit in
+            // Another agent can have more limits than there's room for:
+            // past the first two, one that hasn't been touched waits in
+            // the details.
+            let shown = usage.limits.enumerated().filter { index, limit in
+                shownAgent == nil || index < 2 || limit.resetsAt != nil || limit.percent > 0
+            }.map(\.element)
+            groups.append(shown.map { limit in
                 let percent = limit.percent(at: now)
                 if limit.isSpend {
                     // Without a budget there's no share to fill: the ring
@@ -271,7 +302,8 @@ struct SidebarMeters: View {
         if summary != nil { parts.append("how hard this Mac is working") }
         if usage != nil {
             parts.append(usage?.limits.contains(where: \.isSpend) == true
-                         ? "what Claude Code has cost this month" : "your Claude plan's limits")
+                         ? "what Claude Code has cost this month"
+                         : "your \(shownAgent.flatMap { Agents.provider($0)?.name } ?? "Claude") plan's limits")
         }
         if !simulators.isEmpty { parts.append("the simulators that are running") }
         let text = parts.count > 2
@@ -350,6 +382,7 @@ private struct MetersCard: View {
     let showsSimulators: Bool
     let showsPace: Bool
     let accountID: UUID
+    var agent: AgentID?
     let openUsage: () -> Void
 
     var body: some View {
@@ -367,7 +400,7 @@ private struct MetersCard: View {
                 Divider()
             }
             if let usage {
-                PlanUsageDetails(usage: usage, showsPace: showsPace, accountID: accountID,
+                PlanUsageDetails(usage: usage, showsPace: showsPace, accountID: accountID, agent: agent,
                                  openUsage: openUsage)
             }
         }

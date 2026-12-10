@@ -5,6 +5,8 @@ import Foundation
 /// passes its hooks, and the account's usage endpoint, asked with the
 /// sign-in Claude Code keeps in the Keychain.
 nonisolated struct ClaudePlanLimits: AgentPlanLimits {
+    var followsAccounts: Bool { true }
+
     func limits(fromStatusLine limits: [String: Any]) -> [PlanLimit] { Self.statusLimits(limits) }
 
     static func statusLimits(_ limits: [String: Any]) -> [PlanLimit] {

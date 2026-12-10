@@ -74,12 +74,19 @@ nonisolated struct BackgroundCommand: Sendable {
     }
 }
 
+nonisolated extension AgentPlanLimits {
+    var followsAccounts: Bool { false }
+}
+
 nonisolated extension AgentBackground {
     func forgetOneShot(_ output: String, program path: String) {}
 }
 
 /// An agent's plan limits, from wherever it keeps them.
 nonisolated protocol AgentPlanLimits: Sendable {
+    /// True when the limits belong to an account in Settings, each of
+    /// which is followed on its own (`PlanUsageMonitor`).
+    var followsAccounts: Bool { get }
     /// The limits in the status line the agent passes its hooks.
     func limits(fromStatusLine limits: [String: Any]) -> [PlanLimit]
     /// Asks the account itself.

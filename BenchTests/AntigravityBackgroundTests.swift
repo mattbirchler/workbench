@@ -69,10 +69,10 @@ struct AntigravityBackgroundTests {
     @Test func readsBothGroupsOfPlanLimits() throws {
         let limits = AntigravityPlanLimits.limits(from: Self.usage)
         #expect(limits.map(\.id) == ["five_hour", "seven_day", "group:3p-5h", "group:3p-weekly"])
-        #expect(limits.map(\.shortName) == ["5h", "Week", "Claude and GPT 5h", "Claude and GPT wk"])
+        #expect(limits.map(\.shortName) == ["5h", "Week", "Claude", "Claude"])
         #expect(limits.map { Int($0.percent.rounded()) } == [40, 10, 0, 0])
         #expect(limits.map(\.window) == [PlanLimit.fiveHours, PlanLimit.week, PlanLimit.fiveHours, PlanLimit.week])
-        #expect(limits.map(\.isPerModel) == [false, false, true, true])
+        #expect(limits.map(\.name) == ["5 hours", "This week", "Claude and GPT, 5 hours", "Claude and GPT, this week"])
         #expect(limits[0].resetsAt == ISO8601DateFormatter().date(from: "2026-12-10T05:29:37Z"))
         // An untouched group has nothing to reset.
         #expect(limits[2].resetsAt == nil)
@@ -81,5 +81,26 @@ struct AntigravityBackgroundTests {
     @Test func noLimitsWhenAgyCantSay() {
         #expect(AntigravityPlanLimits.limits(from: "error: not signed in").isEmpty)
         #expect(AntigravityPlanLimits.limits(from: #"{"status":"ERROR","response":""}"#).isEmpty)
+    }
+}
+
+/// Whose limits the sidebar's rings show.
+@MainActor
+struct AgentPlanUsageTests {
+    /// A Claude account has its own monitor. The other agents with a
+    /// plan are asked while one of their tabs is in front.
+    @Test func theOtherAgentsWithAPlanHaveTheirOwnRings() {
+        #expect(AgentPlanUsage.source(for: .claude) == nil)
+        #expect(AgentPlanUsage.source(for: .codex) == .codex)
+        #expect(AgentPlanUsage.source(for: .antigravity) == .antigravity)
+        #expect(AgentPlanUsage.source(for: nil) == nil)
+    }
+
+    @Test func keepsEachAgentsLimitsApart() {
+        let store = AgentPlanUsage()
+        let limit = PlanLimit(id: "five_hour", name: "5 hours", shortName: "5h", percent: 40, resetsAt: nil, window: PlanLimit.fiveHours)
+        store.set([limit], for: .antigravity)
+        #expect(store.usage[.antigravity]?.limits == [limit])
+        #expect(store.usage[.codex] == nil)
     }
 }
