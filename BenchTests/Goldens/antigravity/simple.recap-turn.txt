@@ -1,0 +1,10 @@
+used tools: true
+
+What the user asked:
+Thanks. Now suggest a better name for the greet function, in a few words.
+
+Steps Antigravity took:
+- Reading hello.py
+
+Antigravity's final reply:
+`format_greeting` — clarifies it returns a string rather than printing it.

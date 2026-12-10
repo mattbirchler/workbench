@@ -78,8 +78,8 @@ nonisolated enum AntigravityPlugin {
 
     /// An `agy` hook event with Claude Code's names beside its own:
     /// `conversationId` as `session_id`, `toolCall` as `tool_name` and
-    /// `tool_input`, and so on. A shell command is named and filled in
-    /// the way Claude's is, so it reads the same in a tab's status.
+    /// `tool_input`, and so on. Tools are named and filled in the way
+    /// the chat's reader does it, so a tab's status and its chat agree.
     static func normalized(_ event: [String: Any]) -> [String: Any] {
         guard event["hookEventName"] is String, let id = event["conversationId"] as? String else { return event }
         var event = event
@@ -89,13 +89,9 @@ nonisolated enum AntigravityPlugin {
         if let model = event["modelName"] { event["model"] = model }
         if let prompt = event["lastUserInput"] { event["prompt"] = prompt }
         if let call = event["toolCall"] as? [String: Any], let tool = call["name"] as? String {
-            var input = call["args"] as? [String: Any] ?? [:]
-            if tool == "run_command" {
-                if let command = input["CommandLine"] { input["command"] = command }
-                if let summary = input["toolSummary"] { input["description"] = summary }
-            }
-            event["tool_name"] = tool == "run_command" ? ToolKind.shell.names[0] : tool
-            event["tool_input"] = input
+            let shaped = AntigravityTranscriptFormat.claudeShaped(tool: tool, arguments: AntigravityTranscriptFormat.arguments(call["args"]))
+            event["tool_name"] = shaped.name
+            event["tool_input"] = shaped.input
         }
         return event
     }

@@ -1,0 +1,6 @@
+model: gemini-4-hydrogen-low shown as Gemini 4 Hydrogen
+effort: low
+context: 13188, peak 13188, written 817
+edited: /Users/me/fixture-app/hello.py, /Users/me/fixture-app/notes.txt
+interrupted: false
+last activity: 1796864929

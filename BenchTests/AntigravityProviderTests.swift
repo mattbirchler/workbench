@@ -88,8 +88,9 @@ struct AntigravityProviderTests {
     }
 
     @Test func itsConversationsAreItsOwnFiles() {
-        let file = AntigravityTranscripts.home.appendingPathComponent("brain/b04a/.system_generated/logs/transcript.jsonl").path
-        #expect(Agents.transcripts(for: file).agent == .antigravity)
+        let file = AntigravityTranscripts.file(ofConversation: "b04a")
+        #expect(Agents.transcripts(for: file.path).agent == .antigravity)
+        #expect(AntigravityTranscripts.conversationID(of: file) == "b04a")
         #expect(Agents.backgroundAgent != .antigravity)
     }
 }

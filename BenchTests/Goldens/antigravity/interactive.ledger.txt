@@ -1,0 +1,1 @@
+gemini-4-hydrogen: 4 requests, in 29067, cache write 0, cache read 20593, out 207, cost 0.000000

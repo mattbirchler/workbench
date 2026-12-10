@@ -1,0 +1,6 @@
+model: gemini-4-neon-high shown as Gemini 4 Neon
+effort: high
+context: 12138, peak 12206, written 510
+edited: 
+interrupted: false
+last activity: 1796864964
