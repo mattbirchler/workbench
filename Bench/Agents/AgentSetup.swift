@@ -27,42 +27,37 @@ nonisolated struct AgentSetup: Identifiable, Sendable, Equatable {
     let symbol: String
     /// A page about it, for anyone who wants to read first.
     let page: URL
-    var state = State.checking
-
     /// Still being finished: it works, with some things left to its own
     /// terminal. Shown as "Beta", and never the one setup insists on.
-    var isBeta: Bool { id == .codex }
+    var isBeta = false
+    /// What to run to sign in.
+    let signInCommand: String
+    /// How to install it on this Mac, worked out when asked, since it can
+    /// depend on what else is installed.
+    let install: @Sendable () -> Install
+    var state = State.checking
+
+    /// A way to install an agent.
+    struct Install: Sendable {
+        /// What to run in a terminal: the way its maker says to.
+        var command: String
+        /// What that needs that this Mac doesn't have, if anything.
+        var needs: String?
+    }
+
     /// "Codex (Beta)", where the name stands alone.
     var title: String { isBeta ? "\(product) (Beta)" : product }
-
-    /// What to run in a terminal to install it. Each is the way its
-    /// maker says to.
-    var installCommand: String {
-        switch id {
-        case .codex:
-            // Homebrew when it's there, since npm needs Node as well.
-            AgentPrograms.isInstalled("brew") || !AgentPrograms.isInstalled("npm") ? "brew install --cask codex" : "npm install -g @openai/codex"
-        default:
-            "curl -fsSL https://claude.ai/install.sh | bash"
-        }
-    }
-
+    /// What to run in a terminal to install it.
+    var installCommand: String { install().command }
     /// What installing needs that this Mac doesn't have, if anything.
-    var installNeeds: String? {
-        guard id == .codex, !AgentPrograms.isInstalled("brew"), !AgentPrograms.isInstalled("npm") else { return nil }
-        return "This needs Homebrew, from brew.sh."
-    }
+    var installNeeds: String? { install().needs }
 
-    /// What to run to sign in.
-    var signInCommand: String { id == .codex ? "\(program) login" : "\(program) auth login" }
+    /// Every agent this version knows, in the order they're shown. Each
+    /// is described beside its provider.
+    static var all: [AgentSetup] { [.claude, .codex] }
 
-    /// Every agent this version knows, in the order they're shown.
-    static var all: [AgentSetup] {
-        [AgentSetup(id: .claude, name: "Claude", product: "Claude Code", maker: "Anthropic's coding agent.", program: "claude",
-                    symbol: "sparkle", page: URL(string: "https://claude.com/product/claude-code")!),
-         AgentSetup(id: .codex, name: "Codex", product: "Codex", maker: "OpenAI's coding agent.", program: "codex",
-                    symbol: "hexagon", page: URL(string: "https://developers.openai.com/codex/cli")!)]
-    }
+    /// Everything but `state` is fixed for an agent.
+    static func == (a: AgentSetup, b: AgentSetup) -> Bool { a.id == b.id && a.state == b.state }
 
     /// Looks for the program and asks it who's signed in. Slow (it runs
     /// the program), so call it off the main thread.

@@ -8,6 +8,8 @@ import Foundation
 /// `AgentSessions`). The same file sets a status line that passes the
 /// plan's usage on to `PlanUsageMonitor`.
 struct ClaudeProvider: AgentProvider {
+    nonisolated init() {}
+
     let id = AgentID.claude
     let name = "Claude"
     let productName = "Claude Code"
@@ -181,4 +183,14 @@ struct ClaudeProvider: AgentProvider {
             "PostCompact": [["hooks": [Hook.saveEvent("compacted")]]],
         ],
     ]
+}
+
+nonisolated extension AgentSetup {
+    /// Getting Claude Code onto a Mac.
+    static var claude: AgentSetup {
+        AgentSetup(id: .claude, name: "Claude", product: "Claude Code", maker: "Anthropic's coding agent.", program: "claude",
+                   symbol: "sparkle", page: URL(string: "https://claude.com/product/claude-code")!,
+                   signInCommand: "claude auth login",
+                   install: { Install(command: "curl -fsSL https://claude.ai/install.sh | bash") })
+    }
 }

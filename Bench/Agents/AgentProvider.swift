@@ -10,7 +10,7 @@ import Foundation
 /// knows. Code outside `Bench/Agents` shouldn't check which agent a tab
 /// runs: it calls the tab's provider, so a feature written once works for
 /// every agent.
-protocol AgentProvider {
+protocol AgentProvider: Sendable {
     var id: AgentID { get }
     /// What the agent is called in the app: "Claude".
     var name: String { get }
@@ -100,11 +100,14 @@ struct AgentLaunch {
 
 /// The agents this copy of Workbench can run.
 enum Agents {
-    static let claude = ClaudeProvider()
-    static let codex = CodexProvider()
-    /// Every agent this version knows how to run. A saved tab keeps
-    /// working whether or not its agent is still offered.
-    static let all: [any AgentProvider] = [claude, codex]
+    nonisolated static let claude = ClaudeProvider()
+    nonisolated static let codex = CodexProvider()
+    /// Every agent this version knows how to run, the standard one first.
+    /// A saved tab keeps working whether or not its agent is still
+    /// offered. This is the one list of agents: the lists of their
+    /// background sides and session readers are made from it, and a new
+    /// agent is added here and to `AgentSetup.all`.
+    nonisolated static let all: [any AgentProvider] = [claude, codex]
 
     /// The agents you can start a new tab with.
     static var offered: [any AgentProvider] { all.filter { isOffered($0.id) } }
@@ -115,17 +118,20 @@ enum Agents {
     /// The agent you chose for new tabs, while it's still offered.
     nonisolated static func standardID(defaults: UserDefaults = .standard,
                                        installed: (String) -> Bool = AgentPrograms.isInstalled) -> AgentID {
-        let codexOffered = isOffered(.codex, defaults: defaults, installed: installed)
+        let programs = allBackgrounds.map { (id: $0.agent, program: $0.program) }
         guard let saved = defaults.string(forKey: defaultAgentKey) else {
-            // Nothing chosen: Claude, unless Codex is the only one here.
-            return codexOffered && installed("codex") && !installed("claude") ? .codex : .claude
+            // Nothing chosen: the standard agent, unless it's missing and
+            // another one on offer is here.
+            if let standard = programs.first(where: { $0.id == .standard }), installed(standard.program) { return .standard }
+            return programs.first { $0.id != .standard && installed($0.program) && isOffered($0.id, defaults: defaults, installed: installed) }?.id ?? .standard
         }
         let id = AgentID(rawValue: saved)
-        return id == .codex && codexOffered ? id : .claude
+        let known = programs.contains { $0.id == id }
+        return known && isOffered(id, defaults: defaults, installed: installed) ? id : .standard
     }
 
     /// The agent a new tab runs when nothing says otherwise.
-    static var standard: any AgentProvider { provider(standardID()) ?? claude }
+    static var standard: any AgentProvider { provider(standardID()) ?? all[0] }
 
     /// The agent a name means, as typed: "codex", "Claude", "claude code".
     static func offered(named name: String) -> (any AgentProvider)? {
@@ -133,21 +139,23 @@ enum Agents {
         return offered.first { $0.id.rawValue == wanted || $0.name.lowercased() == wanted || $0.wording.product.lowercased() == wanted }
     }
 
-    /// Turns Codex on or off by hand. Left alone, Codex is offered on a
-    /// Mac that has it installed.
-    nonisolated static let codexEnabledKey = "codexEnabled"
-
-    /// Where the switch for an agent you can turn off is kept.
+    /// Where the switch for an agent you can turn off is kept:
+    /// "codexEnabled". It turns the agent on or off by hand. Left alone,
+    /// the agent is offered on a Mac that has it installed.
     nonisolated static func switchKey(for id: AgentID) -> String { "\(id.rawValue)Enabled" }
 
-    /// The agents with a switch: every one but Claude.
+    /// The agents with a switch: every one but the standard agent.
     static var optional: [any AgentProvider] { all.filter { $0.id != AgentID.standard } }
 
+    /// The standard agent is always offered. Any other is offered when
+    /// its switch says so, or, with the switch left alone, when it's
+    /// installed.
     nonisolated static func isOffered(_ id: AgentID, defaults: UserDefaults = .standard,
                                       installed: (String) -> Bool = AgentPrograms.isInstalled) -> Bool {
-        guard id == .codex else { return true }
-        if defaults.object(forKey: codexEnabledKey) != nil { return defaults.bool(forKey: codexEnabledKey) }
-        return installed("codex")
+        guard id != .standard, let program = allBackgrounds.first(where: { $0.agent == id })?.program else { return true }
+        let key = switchKey(for: id)
+        if defaults.object(forKey: key) != nil { return defaults.bool(forKey: key) }
+        return installed(program)
     }
 
     /// Nil for an agent this version doesn't have.
