@@ -1,0 +1,6 @@
+user      In one sentence, what does hello.py do? Don't use any tools.
+assistant I cannot say what `hello.py` does because I haven't read the
+user      Thanks. Now suggest a better name for the greet function, in
+steps
+  Read | Reading hello.py | result: Showing lines 1-4 of 4 1: def greet(name): 2:     return "Hi
+assistant `format_greeting` — clarifies it returns a string rather tha
