@@ -125,6 +125,37 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
         }
     }
 
+    private static let valueOptions: Set<String> = [
+        "-r", "-i", "-p",
+        "--add-dir", "--agent", "--conversation", "--effort", "--input-format",
+        "--json-schema", "--log-file", "--mode", "--model", "--output-format",
+        "--print", "--print-timeout", "--project", "--prompt", "--prompt-interactive",
+        "--resume", "--settings",
+    ]
+
+    /// `agy --dangerously-skip-permissions` auto-approves tool requests
+    /// without showing a bypass mode in its footer.
+    func bypassesPermissions(arguments: [String]) -> Bool {
+        var skipNext = false
+        for arg in arguments {
+            if skipNext { skipNext = false; continue }
+            if arg == "--" { return false }
+            let normalized = arg.hasPrefix("-") && !arg.hasPrefix("--") && arg.count > 2 ? "-" + arg : arg
+            if normalized == "--dangerously-skip-permissions" || normalized == "--dangerously-skip-permissions=true" {
+                return true
+            }
+            if Self.valueOptions.contains(normalized) { skipNext = true }
+        }
+        return false
+    }
+
+    /// `--dangerously-skip-permissions` applies across `default`,
+    /// `accept-edits` and `auto`; only `plan` changes what the agent does.
+    func effectivePermissionMode(screenMode: PermissionMode, bypassing: Bool) -> PermissionMode {
+        guard bypassing else { return screenMode }
+        return screenMode == .plan ? .plan : .bypass
+    }
+
     /// One of `agy`'s numbered yes-or-no questions, under the last rule:
     /// what it wants to do, the question, the choices, then the keys.
     ///

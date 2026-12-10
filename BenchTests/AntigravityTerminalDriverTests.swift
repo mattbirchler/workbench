@@ -82,6 +82,23 @@ struct AntigravityTerminalDriverTests {
         #expect(driver.nextModeKey == .backTab)
     }
 
+    @Test func detectsBypassFromLaunchArgumentsAndKeepsPlanMode() throws {
+        #expect(driver.bypassesPermissions(arguments: ClaudeCommandCheck.words(of: "agy --dangerously-skip-permissions")))
+        #expect(driver.bypassesPermissions(arguments: ["/Users/me/.local/bin/agy", "--model", "gemini-4-neon", "--dangerously-skip-permissions"]))
+        #expect(driver.bypassesPermissions(arguments: ["agy", "-dangerously-skip-permissions"]))
+        #expect(driver.bypassesPermissions(arguments: ["agy", "--dangerously-skip-permissions=true"]))
+        #expect(!driver.bypassesPermissions(arguments: ["agy", "--dangerously-skip-permissions=false"]))
+        #expect(!driver.bypassesPermissions(arguments: ["agy", "--model", "gemini-4-neon"]))
+        #expect(!driver.bypassesPermissions(arguments: ["agy", "-i", "--dangerously-skip-permissions"]))
+        #expect(!driver.bypassesPermissions(arguments: ["agy", "--", "--dangerously-skip-permissions"]))
+
+        #expect(driver.effectivePermissionMode(screenMode: .acceptEdits, bypassing: true) == .bypass)
+        #expect(driver.effectivePermissionMode(screenMode: .auto, bypassing: true) == .bypass)
+        #expect(driver.effectivePermissionMode(screenMode: .manual, bypassing: true) == .bypass)
+        #expect(driver.effectivePermissionMode(screenMode: .plan, bypassing: true) == .plan)
+        #expect(driver.effectivePermissionMode(screenMode: .acceptEdits, bypassing: false) == .acceptEdits)
+    }
+
     // MARK: Questions
 
     @Test func readsACommandsApprovalAndItsKeys() throws {

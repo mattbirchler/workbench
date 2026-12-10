@@ -71,6 +71,12 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     func isQueueHint(_ box: String) -> Bool
     /// The permission mode on screen.
     func permissionMode(in screen: String?) -> PermissionMode?
+    /// True when the launch command or running process bypasses permission
+    /// prompts without showing a mode of its own on screen.
+    func bypassesPermissions(arguments: [String]) -> Bool
+    /// The permission mode in effect when launch arguments override what
+    /// the screen shows. Defaults to the screen's mode unchanged.
+    func effectivePermissionMode(screenMode: PermissionMode, bypassing: Bool) -> PermissionMode
     /// A command that opens the agent's permission profiles in a picker.
     var permissionPickerCommand: String? { get }
     func permissionPicker(in screen: String?) -> TerminalPermissionPicker?
@@ -167,4 +173,6 @@ nonisolated extension AgentTerminalDriver {
     func isIdle(in screen: String?) -> Bool { false }
     var permissionPickerCommand: String? { nil }
     func permissionPicker(in screen: String?) -> TerminalPermissionPicker? { nil }
+    func bypassesPermissions(arguments: [String]) -> Bool { false }
+    func effectivePermissionMode(screenMode: PermissionMode, bypassing: Bool) -> PermissionMode { screenMode }
 }

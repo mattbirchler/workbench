@@ -88,6 +88,9 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// An interactive Claude Code is the terminal's foreground program,
     /// even one started by hand, which Bench's hooks don't report on.
     var claudeInFront = false
+    /// True when the agent was started with a flag that bypasses
+    /// permission prompts without showing a mode of its own on screen.
+    var bypassesPermissions = false
     /// What Claude's hooks last reported. nil in shell tabs, and until Claude
     /// reports something.
     private(set) var claudeState: AgentState?
@@ -154,10 +157,12 @@ final class TerminalSession: TerminalSurfaceDelegate {
                 // restart. Join it as it is: launching would clear the
                 // state its hooks have been keeping.
             } else {
+                let provider = agent ?? Agents.standard
+                bypassesPermissions = provider.driver.bypassesPermissions(arguments: ClaudeCommandCheck.words(of: provider.command()))
                 let claude = AgentSessions.launch(tabID: tab.id, folder: project.path, prompt: tab.initialPrompt,
                                                    resuming: tab.resumeSessionID, account: account,
                                                    agentAccount: codexAccount.id,
-                                                   provider: agent ?? Agents.standard)
+                                                   provider: provider)
                 launch.environment = claude.environment
                 // The keeper types it in only when it starts the session,
                 // never into one a relay joins again.
@@ -590,12 +595,15 @@ final class TerminalManager {
             }
             usageReader.keep(paths: Set(sessions.keys.compactMap { all[$0]?.transcriptPath ?? AgentSessions.transcriptPath(tabID: $0) }))
         }
-        remoteScanner = RemoteSessionScanner(hasTabs: { [weak self] in !(self?.sessions.isEmpty ?? true) }) { [weak self] hosts, claudeTabs in
+        remoteScanner = RemoteSessionScanner(hasTabs: { [weak self] in !(self?.sessions.isEmpty ?? true) }) { [weak self] hosts, claudeTabs, bypassStates in
             guard let self else { return }
             for (id, session) in sessions {
                 if session.remoteHost != hosts[id] { session.remoteHost = hosts[id] }
                 let inFront = claudeTabs.contains(id)
                 if session.claudeInFront != inFront { session.claudeInFront = inFront }
+                if let bypass = bypassStates[id], session.bypassesPermissions != bypass {
+                    session.bypassesPermissions = bypass
+                }
             }
         }
         // Coming back to the app counts as seeing the tab that's on screen.
@@ -1020,15 +1028,21 @@ final class TerminalManager {
         return box
     }
 
-    /// Claude Code's permission mode, from the line under its message box.
-    /// nil when it isn't Claude on this Mac, or the line isn't showing.
+    /// The agent's permission mode, from its terminal screen (and launch
+    /// arguments, for agents that bypass permissions without showing it on
+    /// screen). nil when it isn't on this Mac, or the mode isn't showing.
     func permissionMode(tabID: UUID) -> PermissionMode? {
-        guard let session = sessions[tabID], session.isAgent, session.remoteHost == nil,
-              agentIsUp(session, tabID: tabID) else { return nil }
+        guard let session = sessions[tabID], let driver = session.agent?.driver,
+              let screenMode = screenPermissionMode(session, tabID: tabID) else { return nil }
+        return driver.effectivePermissionMode(screenMode: screenMode, bypassing: session.bypassesPermissions)
+    }
+
+    private func screenPermissionMode(_ session: TerminalSession, tabID: UUID) -> PermissionMode? {
+        guard session.isAgent, session.remoteHost == nil, agentIsUp(session, tabID: tabID) else { return nil }
         return session.agent?.driver.permissionMode(in: session.view.visibleText())
     }
 
-    /// Switches Claude Code to `target` the way Shift-Tab does in its
+    /// Switches the agent to `target` the way Shift-Tab does in its
     /// terminal, one press at a time, reading the mode line after each, so
     /// it stops on the right one whatever order this version uses. If the
     /// mode never comes up, it goes back to where it started. Returns the
@@ -1037,33 +1051,41 @@ final class TerminalManager {
         guard let session = sessions[tabID], session.isAgent, session.remoteHost == nil else {
             return "Modes can only be changed for \(words(tabID).name) on this Mac."
         }
-        guard let key = session.agent?.driver.nextModeKey, let start = permissionMode(tabID: tabID) else {
+        guard let driver = session.agent?.driver, let key = driver.nextModeKey,
+              let startScreen = screenPermissionMode(session, tabID: tabID) else {
             return "Couldn't find \(words(tabID).product)'s mode in its terminal. Show the terminal to change it there."
         }
+        let bypassing = session.bypassesPermissions
+        let start = driver.effectivePermissionMode(screenMode: startScreen, bypassing: bypassing)
         if start == target { return nil }
+        if bypassing, target != .bypass,
+           driver.effectivePermissionMode(screenMode: target, bypassing: true) != target {
+            return "\(words(tabID).name) started with bypass permissions, so only Bypass permissions and Plan are available in this session."
+        }
         guard session.claudeState != .waiting else {
             return "\(words(tabID).name) is asking you something. Answer it first."
         }
-        var current = start
+        var currentScreen = startScreen
         var presses = 0
         // Bypass, auto, and the usual three: no cycle is longer than 6.
         while presses < 7 {
             session.view.press(key)
             presses += 1
-            var next: PermissionMode?
+            var nextScreen: PermissionMode?
             for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(100))
-                next = permissionMode(tabID: tabID)
-                if let next, next != current { break }
+                nextScreen = screenPermissionMode(session, tabID: tabID)
+                if let nextScreen, nextScreen != currentScreen { break }
             }
-            guard let next, next != current else {
+            guard let nextScreen, nextScreen != currentScreen else {
                 return "\(words(tabID).product) didn't change its mode. Show the terminal to change it there."
             }
-            current = next
-            if current == target { return nil }
-            if current == start {
+            currentScreen = nextScreen
+            if driver.effectivePermissionMode(screenMode: currentScreen, bypassing: bypassing) == target { return nil }
+            if currentScreen == startScreen {
+                let program = session.agent?.program ?? "claude"
                 return target == .bypass
-                    ? "Bypass permissions is only available when \(words(tabID).name) starts with it, like claude --dangerously-skip-permissions."
+                    ? "Bypass permissions is only available when \(words(tabID).name) starts with it, like \(program) --dangerously-skip-permissions."
                     : "\(target.name) isn't available in this \(words(tabID).name) session."
             }
         }

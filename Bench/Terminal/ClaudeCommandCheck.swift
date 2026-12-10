@@ -61,6 +61,9 @@ nonisolated enum ClaudeCommandCheck {
         return result
     }
 
+    /// Words in `command`, split the way a shell roughly would.
+    static func words(of command: String) -> [String] { scan(command).words }
+
     /// Whether `program` can be run: a path to an executable file, or a
     /// name found on the shell's PATH.
     static func programExists(_ program: String) -> Bool {
