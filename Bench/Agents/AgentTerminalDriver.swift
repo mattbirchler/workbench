@@ -54,6 +54,11 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     /// True while the agent's own interface is at the bottom of the
     /// screen. False once the shell's prompt is back there.
     func isOnScreen(_ screen: String?) -> Bool
+    /// True when the screen shows the agent with nothing to do: its
+    /// message box is up and it isn't working or asking. For an agent
+    /// that's watched, this is how a turn that ended without a hook
+    /// (one you interrupted, say) is noticed.
+    func isIdle(in screen: String?) -> Bool
 
     // MARK: The screen
 
@@ -137,4 +142,5 @@ nonisolated extension AgentTerminalDriver {
     var needsWatching: Bool { false }
     func approval(in screen: String?) -> ScreenApproval? { nil }
     func isOnScreen(_ screen: String?) -> Bool { true }
+    func isIdle(in screen: String?) -> Bool { false }
 }

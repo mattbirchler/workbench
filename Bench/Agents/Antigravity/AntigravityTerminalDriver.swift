@@ -79,6 +79,14 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
 
     func isOnScreen(_ screen: String?) -> Bool { layout(screen) != nil }
 
+    /// The message box is up and the footer doesn't say it's busy: "esc
+    /// to cancel" while it works or asks, and "Press up to edit queued
+    /// messages" while it works with a message waiting.
+    func isIdle(in screen: String?) -> Bool {
+        guard let box = box(in: screen) else { return false }
+        return box.hint.isEmpty || box.hint == "? for shortcuts"
+    }
+
     /// The message box: a line starting with ">" between two rules, right
     /// above the footer. A question or one of `agy`'s panels takes its
     /// place.

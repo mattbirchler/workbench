@@ -128,4 +128,16 @@ struct AntigravityTerminalDriverTests {
         let words = [prompt.question.question, prompt.blocker] + prompt.question.options.flatMap { [$0.label, $0.description ?? ""] }
         #expect(!words.contains { $0.contains("—") })
     }
+
+    /// A turn you interrupt ends with no hook, so the app looks for
+    /// `agy` sitting with nothing to do.
+    @Test func idleIsTheMessageBoxWithNothingRunning() throws {
+        for name in ["starting", "composer-empty", "composer-typed", "composer-cleared", "done", "denied", "interrupted"] {
+            #expect(driver.isIdle(in: try screen(name)), "\(name)")
+        }
+        for name in ["thinking", "working", "working-typed", "working-queued", "approval", "approval-edit", "trust", "quit"] {
+            #expect(!driver.isIdle(in: try screen(name)), "\(name)")
+        }
+        #expect(!driver.isIdle(in: nil))
+    }
 }
