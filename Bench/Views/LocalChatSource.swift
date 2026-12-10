@@ -97,6 +97,7 @@ final class LocalChatSource: ChatSource {
             guard let self else { return }
             Task { @MainActor in
                 self.sendProblem = await self.terminals.setPermissionMode(mode, tabID: self.tab.id)
+                self.refreshSession()
             }
         }
     }

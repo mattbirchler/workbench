@@ -114,6 +114,20 @@ nonisolated struct TerminalSnapshot {
         })
     }
 
+    /// Every tab running `program`, paired with each matching process's
+    /// arguments. `processArguments` defaults to the parsed `ps` line; live
+    /// scans pass `ProcessDetails.read` so arguments with spaces stay whole.
+    func arguments(running program: String,
+                   processArguments: (pid_t) -> [String]? = { _ in nil }) -> [UUID: [[String]]] {
+        var result: [UUID: [[String]]] = [:]
+        for (pid, process) in processes {
+            guard process.arguments.first?.split(separator: "/").last.map(String.init) == program,
+                  let tab = tab(of: pid) else { continue }
+            result[tab, default: []].append(processArguments(pid) ?? process.arguments)
+        }
+        return result
+    }
+
     /// `claude`, or `node …/claude`, and not a one-shot `claude -p`.
     static func isInteractiveClaude(_ arguments: [String]) -> Bool {
         guard let first = arguments.first?.split(separator: "/").last else { return false }
@@ -133,7 +147,7 @@ nonisolated struct TerminalSnapshot {
 final class RemoteSessionScanner {
     private var timer: PacedTimer?
     private var scanning = false
-    private let onChange: ([UUID: String], Set<UUID>) -> Void
+    private let onChange: ([UUID: String], Set<UUID>, [UUID: Bool]) -> Void
     /// Whether there's any tab to look for. With none, there's no point
     /// listing every process on the Mac every few seconds.
     private let hasTabs: () -> Bool
@@ -153,9 +167,9 @@ final class RemoteSessionScanner {
         return ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
     }()
 
-    /// Called with each remote tab's host name, and the tabs with Claude
-    /// Code in front.
-    init(hasTabs: @escaping () -> Bool = { true }, onChange: @escaping ([UUID: String], Set<UUID>) -> Void) {
+    /// Called with each remote tab's host name, the tabs with Claude Code
+    /// in front, and whether running agent processes bypass permissions.
+    init(hasTabs: @escaping () -> Bool = { true }, onChange: @escaping ([UUID: String], Set<UUID>, [UUID: Bool]) -> Void) {
         self.hasTabs = hasTabs
         self.onChange = onChange
         // Each scan runs ps, so it slows down while nobody's looking.
@@ -172,12 +186,32 @@ final class RemoteSessionScanner {
             let snapshot = TerminalSnapshot.capture()
             let hosts = Self.sessions(in: snapshot)
             let claudeTabs = snapshot.tabsWithClaudeInFront
+            let bypassStates = Self.bypassStates(in: snapshot)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
-                self.onChange(hosts, claudeTabs)
+                self.onChange(hosts, claudeTabs, bypassStates)
             }
         }
+    }
+
+    /// Tabs where an interactive agent process is running, mapped to
+    /// whether its arguments bypass permissions without showing a mode on
+    /// screen. Tabs where the agent isn't running right now are omitted so
+    /// a session that is still starting keeps its launch-time state.
+    nonisolated static func bypassStates(in snapshot: TerminalSnapshot,
+                                         agents: [any AgentProvider] = Agents.all,
+                                         processArguments: (pid_t) -> [String]? = { ProcessDetails.read($0)?.arguments }) -> [UUID: Bool] {
+        var states: [UUID: Bool] = [:]
+        for agent in agents {
+            let driver = agent.driver
+            for (tab, runs) in snapshot.arguments(running: agent.background.program, processArguments: processArguments) {
+                let interactive = runs.filter { !$0.contains("-p") && !$0.contains("--print") && !$0.contains("--prompt") }
+                guard !interactive.isEmpty else { continue }
+                states[tab] = (states[tab] ?? false) || interactive.contains(where: driver.bypassesPermissions)
+            }
+        }
+        return states
     }
 
     /// Tab IDs and their ssh hosts.
