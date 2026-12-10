@@ -163,6 +163,8 @@ struct BenchApp: App {
         // Read the Codex account list before anything reads Codex's
         // sessions. Its sign-ins are checked only once Codex is offered.
         if Agents.isOffered(.codex) { CodexAccounts.shared.start() } else { _ = CodexAccounts.shared }
+        // Hooks you agreed to install, brought up to date with this version.
+        Task.detached(priority: .utility) { Agents.updateInstalledHooks() }
         let terminals = TerminalManager(store: store)
         store.isBusy = { [weak terminals] id in terminals?.isClaudeBusy(inProject: id) ?? false }
         store.tabIsWorking = { [weak terminals] id in terminals?.tabIsWorking(id) ?? false }

@@ -953,6 +953,60 @@ private struct AgentSwitchRow: View {
     }
 }
 
+/// Workbench's plugin for an agent that only reads hooks from its own
+/// settings folder: whether it's installed, and a way to install or
+/// remove it. Nothing is installed until you press the button.
+private struct AgentPluginRow: View {
+    let name: String
+    let installer: any AgentHookInstaller
+    @State private var state: AgentHookInstall?
+    @State private var isWorking = false
+    @State private var problem: String?
+
+    private var detail: String {
+        if let problem { return problem }
+        return switch state {
+        case .installed: "Installed. Workbench can follow \(name) in its tabs."
+        case .outdated: "Installed by an older Workbench. Update it to match this version."
+        case .notInstalled: "Lets Workbench see when \(name) is working, waiting, or done. Not installed."
+        case nil: "Lets Workbench see when \(name) is working, waiting, or done."
+        }
+    }
+
+    var body: some View {
+        SettingsRow(title: "\(name) plugin", detail: detail,
+                    more: "\(name) only reads hooks from its own settings folder, so Workbench installs a small plugin at \(installer.location). It reports what \(name) is doing in a Workbench tab and does nothing anywhere else. The rest of \(name)'s settings stay as they are, and you can remove the plugin here any time.") {
+            if isWorking || state == nil {
+                ProgressView().controlSize(.small)
+            } else {
+                HStack(spacing: 8) {
+                    if state != .notInstalled {
+                        Button("Remove") { run { installer.uninstall() } }
+                    }
+                    if state != .installed {
+                        Button(state == .outdated ? "Update" : "Install") { run { installer.install() } }
+                    }
+                }
+            }
+        }
+        .task { await check() }
+    }
+
+    private func check() async {
+        let installer = installer
+        state = await Task.detached { installer.state() }.value
+    }
+
+    private func run(_ work: @escaping @Sendable () -> String?) {
+        isWorking = true
+        Task {
+            problem = await Task.detached { work() }.value
+            await check()
+            isWorking = false
+        }
+    }
+}
+
 /// The command an agent's new tabs run.
 private struct AgentCommandRow: View {
     let name: String
@@ -1006,6 +1060,12 @@ private struct AgentChoiceSettings: View {
                 AgentSwitchRow(name: agent.name, isOn: Agents.isOffered(agent.id), key: Agents.switchKey(for: agent.id)) {
                     refresh += 1
                     changed()
+                }
+            }
+            // An agent that needs Workbench's hooks installed, with your say-so.
+            ForEach(Agents.offered.filter { $0.hookInstaller != nil }, id: \.id) { agent in
+                if let installer = agent.hookInstaller {
+                    AgentPluginRow(name: agent.name, installer: installer)
                 }
             }
             if Agents.offered.count > 1 {
