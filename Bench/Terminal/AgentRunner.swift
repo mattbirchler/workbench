@@ -7,7 +7,8 @@ import Foundation
 /// The agent's command-line tool is run with no tools, settings or saved
 /// session (`AgentBackground.oneShot`), from an empty folder, so it only
 /// reads what it's given, can't change anything, and leaves nothing in
-/// your session history. Since there's no transcript for the Usage page to
+/// your session history (an agent that saves anyway has it removed:
+/// `AgentBackground.forgetOneShot`). Since there's no transcript for the Usage page to
 /// read, each call reports its own tokens to `UsageLedger`.
 enum AgentRunner {
     enum Failure: Error, Equatable {
@@ -53,7 +54,7 @@ enum AgentRunner {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return .failure(.couldNotStart) }
-        inputPipe.fileHandleForWriting.write(Data(input.utf8))
+        inputPipe.fileHandleForWriting.write(Data((command.input?(input) ?? input).utf8))
         try? inputPipe.fileHandleForWriting.close()
         let timedOut = Flag()
         let timer = DispatchWorkItem {
@@ -66,11 +67,12 @@ enum AgentRunner {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         timer.cancel()
+        let printed = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        background.forgetOneShot(printed, program: claude)
         if timedOut.isSet { return .failure(.timedOut) }
         guard process.terminationReason == .exit, process.terminationStatus == 0 else {
             return .failure(.failed(status: process.terminationStatus))
         }
-        let printed = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let reply = background.oneShotReply(in: printed) else {
             return printed.isEmpty ? .failure(.emptyReply) : .success(printed)
         }

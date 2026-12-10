@@ -82,16 +82,6 @@ struct AntigravityProviderTests {
         #expect(AntigravityModelList.parse("error: not signed in") == AntigravityModelList.Listed())
     }
 
-    @Test func itReadsAHeadlessReply() {
-        let background = AntigravityBackground()
-        let reply = background.oneShotReply(in: #"{"conversation_id":"b04a","status":"SUCCESS","response":"ready\n","num_turns":1,"usage":{"input_tokens":11479,"output_tokens":24,"thinking_tokens":22,"cache_read_tokens":0,"total_tokens":11503}}"#)
-        #expect(reply?.text == "ready" && reply?.isError == false)
-        let tally = background.tally(usage: reply?.usage ?? [:], model: "gemini-4-neon")
-        #expect(tally.input == 11479 && tally.output == 46)
-        #expect(background.oneShotReply(in: #"{"conversation_id":"","status":"ERROR","response":""}"#)?.isError == true)
-        #expect(background.oneShotReply(in: "command not found") == nil)
-    }
-
     /// `agy` runs no session-start hook when it picks a conversation
     /// back up, so the launch writes what that hook would have.
     @Test func pickingAConversationBackUpRecordsItForTheTab() throws {

@@ -20,6 +20,10 @@ nonisolated protocol AgentBackground: Sendable {
     /// The reply in what that printed. Nil when it isn't in the agent's
     /// own format, and the text is the reply as it stands.
     func oneShotReply(in output: String) -> BackgroundReply?
+    /// Removes whatever a one-off question left behind, for an agent that
+    /// can't be told to save nothing. `output` is what it printed, and
+    /// `path` is the program that was run.
+    func forgetOneShot(_ output: String, program path: String)
 
     // MARK: Side questions
 
@@ -59,12 +63,19 @@ nonisolated struct BackgroundCommand: Sendable {
     var environment: [String: String] = [:]
     /// Variables that must not be passed on.
     var removing: [String] = []
+    /// What goes in on standard input for a question, when the agent
+    /// wants it in a form of its own. Nil for the question as it stands.
+    var input: (@Sendable (String) -> String)?
 
     func apply(to environment: inout [String: String]) {
         for key in environment.keys where key.hasPrefix("BENCH_") { environment[key] = nil }
         for key in removing { environment[key] = nil }
         environment.merge(self.environment) { _, new in new }
     }
+}
+
+nonisolated extension AgentBackground {
+    func forgetOneShot(_ output: String, program path: String) {}
 }
 
 /// An agent's plan limits, from wherever it keeps them.
