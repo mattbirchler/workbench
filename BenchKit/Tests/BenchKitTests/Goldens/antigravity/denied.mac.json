@@ -1,0 +1,134 @@
+[
+  {
+    "at" : 1796866329000,
+    "id" : "step-0",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Run this exact shell command and nothing else: sleep 6 && echo one"
+  },
+  {
+    "at" : 1796866329000,
+    "detail" : "sleep 6 && echo one",
+    "id" : "step-3/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Running sleep and echo command",
+    "toolName" : "Bash",
+    "toolUseID" : "step-3/call"
+  },
+  {
+    "at" : 1796866331000,
+    "id" : "step-3/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-3/call",
+    "role" : "tool",
+    "text" : "one"
+  },
+  {
+    "at" : 1796866371000,
+    "id" : "step-4",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "Ran `sleep 6 && echo one`:\n\n```\none\n```\n\nExited with code 0."
+  },
+  {
+    "at" : 1796866413000,
+    "id" : "step-5",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Now run this exact shell command: echo two"
+  },
+  {
+    "at" : 1796866413000,
+    "detail" : "echo two",
+    "id" : "step-7/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Running echo two command",
+    "toolName" : "Bash",
+    "toolUseID" : "step-7/call"
+  },
+  {
+    "at" : 1796866415000,
+    "id" : "step-7/call/result0",
+    "images" : [
+
+    ],
+    "isError" : true,
+    "resultOf" : "step-7/call",
+    "role" : "tool",
+    "text" : "Denied"
+  },
+  {
+    "at" : 1796866437000,
+    "id" : "step-8",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Run this exact shell command: sleep 40"
+  },
+  {
+    "at" : 1796866437000,
+    "detail" : "sleep 40",
+    "id" : "step-10/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Running sleep 40 command",
+    "toolName" : "Bash",
+    "toolUseID" : "step-10/call"
+  },
+  {
+    "at" : 1796866439000,
+    "id" : "step-10/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-10/call",
+    "role" : "tool",
+    "text" : "Running in the background"
+  },
+  {
+    "at" : 1796866445000,
+    "id" : "step-11",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "Launched `sleep 40` in the background and will wait for it to finish."
+  },
+  {
+    "at" : 1796866455000,
+    "id" : "step-12",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Just say the word pineapple, no tools."
+  },
+  {
+    "at" : 1796866455000,
+    "id" : "step-13",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "pineapple"
+  }
+]

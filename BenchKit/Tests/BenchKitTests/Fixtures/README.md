@@ -23,6 +23,10 @@ for the tests that pin how Workbench reads them (`*GoldenTests`).
   model's thinking.
 - `antigravity/interactive.jsonl`: typed into the terminal app. Covers a
   command that was approved and one that was turned down with Escape.
+- `antigravity/denied.jsonl`: sent from Workbench's chat with its plugin
+  installed, so it has the note the plugin hands over. Covers a command
+  turned down with the question's "No" and one left running in the
+  background.
 
 The Antigravity ones are `transcript_full.jsonl` as written, with the
 project's path replaced by `/Users/me/fixture-app`.

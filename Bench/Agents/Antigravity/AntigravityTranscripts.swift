@@ -147,8 +147,8 @@ nonisolated struct AntigravityTranscripts: AgentTranscripts {
                     stats.trail.add(id: "step-\(index)/\(offset)", text: ToolWording.describe(tool: tool, input: input), at: time)
                 }
             case "GENERIC":
-                // A step you turned down, or stopped.
-                if step["status"] as? String == "CANCELED" { stats.interruptedAt = time }
+                // A step you turned down, or stopped: the turn ends there.
+                if AntigravityTranscriptFormat.wasDenied(step) { stats.interruptedAt = time }
             default:
                 break
             }
@@ -258,7 +258,9 @@ nonisolated final class AntigravityHistory: @unchecked Sendable {
     init(file: URL) { self.file = file }
 
     private func refresh() {
-        let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        // Asked of the file itself each time: a URL that's kept around
+        // remembers the date it was first given.
+        let modified = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
         lock.lock()
         let current = readAt == modified && modified != nil
         lock.unlock()

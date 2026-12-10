@@ -10,7 +10,7 @@ struct AntigravityTranscriptGoldenTests {
     private static let mac = TranscriptParser.Options(keepsResults: true, keepsQueue: true, keepsNotices: true,
                                                       keepsTurnTimes: true, keepsCommands: true, keepsPatches: true)
     private static let plain = TranscriptParser.Options()
-    private static let fixtures = ["tools", "simple", "interactive"]
+    private static let fixtures = ["tools", "simple", "interactive", "denied"]
 
     private func messages(_ fixture: String, _ options: TranscriptParser.Options) throws -> [TranscriptMessage] {
         let format = AntigravityTranscriptFormat()
@@ -73,6 +73,10 @@ struct AntigravityTranscriptGoldenTests {
         #expect(failed.map(\.text) == ["ls: no-such-file: No such file or directory"])
         let denied = try messages("interactive", Self.mac).filter { $0.resultOf != nil && $0.isError == true }
         #expect(denied.map(\.text) == ["Canceled"])
+        // Turned down with the question's "No", and a command left running.
+        let results = try messages("denied", Self.mac).filter { $0.resultOf != nil }
+        #expect(results.map(\.text) == ["one", "Denied", "Running in the background"])
+        #expect(results.map { $0.isError == true } == [false, true, false])
     }
 
     @Test func yourWordsComeOutOfTheirWrapping() {

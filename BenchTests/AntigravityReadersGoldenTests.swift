@@ -8,7 +8,7 @@ import Testing
 /// Codex's are.
 @MainActor
 struct AntigravityReadersGoldenTests {
-    nonisolated private static let sessions = ["tools", "simple", "interactive"]
+    nonisolated private static let sessions = ["tools", "simple", "interactive", "denied"]
     private func file(_ session: String) -> URL { Golden.fixture("antigravity/\(session).jsonl") }
     private let reader = AntigravityTranscripts()
 
@@ -90,6 +90,22 @@ struct AntigravityReadersGoldenTests {
         #expect(history.folder(ofConversation: "headless") == nil)
         #expect(history.folders()["/Users/me/App"] == Date(timeIntervalSince1970: 1796864994.66))
         #expect(AntigravityHistory(file: folder.appendingPathComponent("missing.jsonl")).folders().isEmpty)
+    }
+
+    @Test func aConversationStartedLaterIsFoundWithoutStartingOver() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agy-history-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.jsonl")
+        let first = #"{"display":"One","timestamp":1796863139100,"workspace":"/Users/me/App","conversationId":"aaa"}"# + "\n"
+        try Data(first.utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: file.path)
+        let history = AntigravityHistory(file: file)
+        #expect(history.conversations(in: "/Users/me/App") == ["aaa"])
+        // agy adds a line, as it does for each message you send.
+        let second = #"{"display":"Two","timestamp":1796864994660,"workspace":"/Users/me/App","conversationId":"bbb"}"# + "\n"
+        try Data((first + second).utf8).write(to: file)
+        #expect(history.conversations(in: "/Users/me/App") == ["aaa", "bbb"])
     }
 
     @Test func aModelsIdEndsWithItsEffort() {
