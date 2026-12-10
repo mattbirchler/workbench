@@ -19,6 +19,7 @@ public struct AgentID: RawRepresentable, Codable, Hashable, Sendable {
 
     public static let claude = AgentID("claude")
     public static let codex = AgentID("codex")
+    public static let antigravity = AgentID("antigravity")
     /// The agent a session has when nothing says which: every session
     /// was Claude's before there were others.
     public static let standard = claude
