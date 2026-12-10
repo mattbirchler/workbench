@@ -342,6 +342,7 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// last look, and how many looks ago it stopped being. For an agent
     /// with no hook for quitting (`AgentTerminalDriver.needsWatching`).
     @ObservationIgnored var wasOnScreen = false
+    @ObservationIgnored var sawOnScreen = false
     @ObservationIgnored var looksOffScreen = 0
     /// The tab is waiting because of a question read off its screen.
     @ObservationIgnored private var askingOnScreen = false
@@ -609,6 +610,8 @@ final class TerminalManager {
         for (id, session) in sessions where session.isAgent && session.remoteHost == nil {
             guard let agent = session.agent, agent.driver.needsWatching, AgentSessions.isRunning(tabID: id) else {
                 session.wasOnScreen = false
+                session.sawOnScreen = false
+                session.looksOffScreen = 0
                 continue
             }
             let screen = session.view.visibleText()
@@ -616,11 +619,14 @@ final class TerminalManager {
             session.noteApproval(onScreen: onScreen ? agent.driver.approval(in: screen) : nil)
             if onScreen {
                 session.looksOffScreen = 0
+                session.sawOnScreen = true
             } else {
                 // Scrolling back hides it too, so the processes in the
                 // tab have the last word: right when it goes, then every
-                // few seconds for as long as it's out of sight.
-                if session.wasOnScreen || session.looksOffScreen % 5 == 4 { forgetIfGone(id, program: agent.program) }
+                // few seconds for as long as it's out of sight. One that
+                // hasn't shown up yet gets a while to start.
+                let again = session.looksOffScreen % 5 == 4 && (session.sawOnScreen || session.looksOffScreen >= 20)
+                if session.wasOnScreen || again { forgetIfGone(id, program: agent.program) }
                 session.looksOffScreen += 1
             }
             session.wasOnScreen = onScreen
