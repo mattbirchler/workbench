@@ -76,6 +76,7 @@ nonisolated struct CodexTerminalDriver: AgentTerminalDriver {
 
     func startupPrompt(in screen: String) -> StartupPrompt? {
         let lines = screen.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        if let update = updatePrompt(in: lines) { return update }
         // Still asking, not left on screen: the key hints are the last line.
         guard let last = lines.last(where: { !$0.isEmpty }), last.hasPrefix("enter ") else { return nil }
         if let heading = lines.lastIndex(of: "Folder access"), lines.contains(where: { $0.hasPrefix("Trust this folder?") }) {
@@ -102,6 +103,24 @@ nonisolated struct CodexTerminalDriver: AgentTerminalDriver {
                                            .init(moves: [.downArrow, .downArrow], picked: "Continue without trusting")])
         }
         return nil
+    }
+
+    private func updatePrompt(in lines: [String]) -> StartupPrompt? {
+        // The version heading and key hints can wrap. The installer command
+        // varies by install method and doesn't determine the available choices.
+        guard let heading = lines.lastIndex(where: { $0.hasPrefix("Update available") }) else { return nil }
+        let text = lines[heading...].joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard text.hasSuffix(" enter continue · esc skip"),
+              let versions = text.firstMatch(of: #/^Update available · (\d+\.\d+\.\d+\S*) → (\d+\.\d+\.\d+\S*) Release notes:/#) else { return nil }
+        let question = CompanionQuestion(
+            question: "Update Codex from \(versions.1) to \(versions.2)?",
+            options: [.init(label: "Update now", description: "Installs the update. Reopen Codex when it finishes."),
+                      .init(label: "Skip", description: "Start Codex and ask again next time."),
+                      .init(label: "Skip until next version", description: "Start Codex and dismiss this update reminder.")],
+            allowsOther: false)
+        // A digit submits directly, regardless of the highlighted option.
+        return StartupPrompt(question: question, blocker: "is asking whether to update",
+                             answers: [.init(confirm: .digit(1)), .init(confirm: .digit(2)), .init(confirm: .digit(3))])
     }
 
     /// Codex's own multiple-choice questions aren't reported through its

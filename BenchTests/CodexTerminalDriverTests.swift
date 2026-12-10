@@ -67,6 +67,32 @@ struct CodexTerminalDriverTests {
         #expect(StartupPrompt.cursorIsOn("Review hooks", in: try screen("hooks-review")))
     }
 
+    @Test func readsTheUpdatePromptAndSelectsEachOptionDirectly() throws {
+        let screen = """
+            me@mac Bench % codex
+
+              Update available · 0.172.0 →
+              0.175.0
+              Release notes: https://github.com/openai/codex/releases/latest
+
+              1. Update now (runs `brew upgrade --cask
+                 codex`)
+              2. Skip
+            › 3. Skip until next version
+
+              enter continue ·
+              esc skip
+            """
+        let prompt = try #require(driver.startupPrompt(in: screen))
+        #expect(prompt.question.question == "Update Codex from 0.172.0 to 0.175.0?")
+        #expect(prompt.question.options.map(\.label) == ["Update now", "Skip", "Skip until next version"])
+        #expect(prompt.question.allowsOther == false)
+        #expect(prompt.answers.allSatisfy { $0.moves.isEmpty })
+        #expect(prompt.answers.map(\.confirm) == [.digit(1), .digit(2), .digit(3)])
+        #expect(!driver.showsMessageBox(in: screen))
+        #expect(driver.startupPrompt(in: screen + "\nme@mac Bench %") == nil)
+    }
+
     @Test func noStartupPromptOnceCodexIsUp() throws {
         for name in ["composer-empty", "composer-typed", "approval", "working-queued"] {
             #expect(driver.startupPrompt(in: try screen(name)) == nil, "\(name)")
