@@ -7,9 +7,10 @@ import Foundation
 /// (`isHidden`). So far a tab starts `agy`, with a first message or a
 /// past conversation, the chat offers its models, and its hooks tell
 /// Workbench what it's doing once you've installed Workbench's plugin
-/// (`AntigravityPlugin`: `agy` takes no hooks for a single launch).
-/// Still to come: reading its conversations, working its terminal, and
-/// background work.
+/// (`AntigravityPlugin`: `agy` takes no hooks for a single launch),
+/// and its conversations are read for the chat, recaps, past sessions
+/// and the meters. Still to come: working its terminal, and background
+/// work.
 ///
 /// To try it: `defaults write <Workbench's bundle id> antigravityEnabled -bool true`.
 struct AntigravityProvider: AgentProvider {

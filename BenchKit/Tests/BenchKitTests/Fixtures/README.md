@@ -14,7 +14,20 @@ for the tests that pin how Workbench reads them (`*GoldenTests`).
   payloads only: Claude asking two AskUserQuestion calls in one message in
   plan mode, both answered in the terminal (BIR-696).
 
-Each transcript went through `scripts/trim-claude-fixture.py`, which drops
+- `antigravity/tools.jsonl`: one prompt run with `agy -p` (1.5.27). Covers
+  reading, editing and writing a file, and shell commands, one that fails.
+  `tools-quoted.jsonl` is the same conversation from `agy`'s other copy
+  (`transcript.jsonl`), where each argument is JSON inside a string.
+- `antigravity/simple.jsonl`: two turns with no tools asked for, the second
+  resumed with `-r` on another model. Has a note from the system and the
+  model's thinking.
+- `antigravity/interactive.jsonl`: typed into the terminal app. Covers a
+  command that was approved and one that was turned down with Escape.
+
+The Antigravity ones are `transcript_full.jsonl` as written, with the
+project's path replaced by `/Users/me/fixture-app`.
+
+Each Claude transcript went through `scripts/trim-claude-fixture.py`, which drops
 the bookkeeping the app never reads and anything naming an account.
 
 The expected results are in `../Goldens` (and `BenchTests/Goldens` for the

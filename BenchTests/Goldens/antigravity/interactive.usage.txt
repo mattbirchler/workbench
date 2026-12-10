@@ -1,0 +1,6 @@
+model: gemini-4-hydrogen-low shown as Gemini 4 Hydrogen
+effort: low
+context: 12624, peak 12624, written 207
+edited: 
+interrupted: true
+last activity: 1796865004

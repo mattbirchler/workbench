@@ -141,7 +141,8 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         return TranscriptMessage(id: "\(call)/result0", role: .tool, text: shown, at: at, resultOf: call, isError: failed)
     }
 
-    static func date(_ text: String) -> Date? {
+    /// When a step was written: "2026-12-10T01:08:40Z".
+    public static func date(_ text: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         if let date = formatter.date(from: text) { return date }
