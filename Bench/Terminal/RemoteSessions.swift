@@ -107,6 +107,13 @@ nonisolated struct TerminalSnapshot {
         })
     }
 
+    /// Tabs with a program by this name running in them, in front or not.
+    func tabs(running program: String) -> Set<UUID> {
+        Set(processes.compactMap { pid, process in
+            process.arguments.first?.split(separator: "/").last.map(String.init) == program ? tab(of: pid) : nil
+        })
+    }
+
     /// `claude`, or `node …/claude`, and not a one-shot `claude -p`.
     static func isInteractiveClaude(_ arguments: [String]) -> Bool {
         guard let first = arguments.first?.split(separator: "/").last else { return false }

@@ -221,8 +221,13 @@ final class TerminalSession: TerminalSurfaceDelegate {
         isVisible && NSApp.isActive && (view.window?.isKeyWindow ?? false)
     }
 
+    /// An agent that leaves the title alone is working when its hooks say so.
+    private var hooksSayWorking: Bool {
+        claudeState == .working && agent?.driver.marksWorkInTitle == false
+    }
+
     private func updateWorking() {
-        if progressActive || titleSpinning {
+        if progressActive || titleSpinning || hooksSayWorking {
             finishWork?.cancel()
             finishWork = nil
             // Both are observed, and this runs on every spinner frame.
@@ -329,6 +334,39 @@ final class TerminalSession: TerminalSurfaceDelegate {
             }
         } else if wasWaiting {
             manager?.notifier.clear(tabID: tabID)
+        }
+        if agent?.driver.marksWorkInTitle == false { updateWorking() }
+    }
+
+    /// The agent's own interface was at the bottom of the screen at the
+    /// last look, and how many looks ago it stopped being. For an agent
+    /// with no hook for quitting (`AgentTerminalDriver.needsWatching`).
+    @ObservationIgnored var wasOnScreen = false
+    @ObservationIgnored var looksOffScreen = 0
+    /// The tab is waiting because of a question read off its screen.
+    @ObservationIgnored private var askingOnScreen = false
+
+    /// What the screen shows of an allow-or-deny question, for an agent
+    /// whose hooks don't say when it asks. While the hooks say working
+    /// and a question is up, the tab is waiting. Once the question is
+    /// gone (you answered it in the terminal), it's back to what the
+    /// hooks say.
+    func noteApproval(onScreen approval: ScreenApproval?) {
+        if let approval {
+            guard details?.state == .working else { return }
+            // Kept, so the hooks' unchanged "working" doesn't undo this.
+            answeredDetails = details
+            details?.state = .waiting
+            details?.question = approval.question
+            details?.questionAt = Date()
+            askingOnScreen = true
+            setClaudeState(.waiting)
+        } else if askingOnScreen {
+            askingOnScreen = false
+            guard details?.state == .waiting, let before = answeredDetails else { return }
+            details = before
+            answeredDetails = nil
+            setClaudeState(before.state)
         }
     }
 
@@ -555,6 +593,52 @@ final class TerminalManager {
         }
         interruptCheck.tolerance = interruptCheck.timeInterval * Timer.toleranceShare
         RunLoop.main.add(interruptCheck, forMode: .common)
+        // An agent with no hook for asking permission or for quitting
+        // shows both on its screen, and only there.
+        let screenCheck = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchScreens() }
+        }
+        screenCheck.tolerance = screenCheck.timeInterval * Timer.toleranceShare
+        RunLoop.main.add(screenCheck, forMode: .common)
+    }
+
+    /// Looks at the screen of each tab whose agent needs it
+    /// (`AgentTerminalDriver.needsWatching`): for a permission question,
+    /// and for the shell's prompt being back where the agent was.
+    private func watchScreens() {
+        for (id, session) in sessions where session.isAgent && session.remoteHost == nil {
+            guard let agent = session.agent, agent.driver.needsWatching, AgentSessions.isRunning(tabID: id) else {
+                session.wasOnScreen = false
+                continue
+            }
+            let screen = session.view.visibleText()
+            let onScreen = agent.driver.isOnScreen(screen)
+            session.noteApproval(onScreen: onScreen ? agent.driver.approval(in: screen) : nil)
+            if onScreen {
+                session.looksOffScreen = 0
+            } else {
+                // Scrolling back hides it too, so the processes in the
+                // tab have the last word: right when it goes, then every
+                // few seconds for as long as it's out of sight.
+                if session.wasOnScreen || session.looksOffScreen % 5 == 4 { forgetIfGone(id, program: agent.program) }
+                session.looksOffScreen += 1
+            }
+            session.wasOnScreen = onScreen
+        }
+    }
+
+    /// Ends a tab's session if its agent's program is no longer running
+    /// there, as the agent's own hook would have on its way out.
+    private func forgetIfGone(_ tabID: UUID, program: String) {
+        DispatchQueue.global(qos: .utility).async {
+            let snapshot = TerminalSnapshot.capture()
+            // A tab whose terminal can't be found can't be told about.
+            guard snapshot.tabForTTY.values.contains(tabID), !snapshot.tabs(running: program).contains(tabID) else { return }
+            DispatchQueue.main.async {
+                NSLog("Bench: \(program) is gone from tab \(tabID); ending its session")
+                AgentSessions.forget(tabID: tabID)
+            }
+        }
     }
 
     private func checkForInterrupts() {
@@ -803,7 +887,9 @@ final class TerminalManager {
     @discardableResult
     func answerPermission(allow: Bool, tabID: UUID) -> Bool {
         guard let session = sessions[tabID], session.details?.isAllowOrDeny == true, let driver = session.agent?.driver else { return false }
-        session.view.press(allow ? driver.allowKey : driver.denyKey)
+        // An agent whose keys depend on the question has them read with it.
+        let asked = driver.needsWatching ? driver.approval(in: session.view.visibleText()) : nil
+        session.view.press(allow ? asked?.allow ?? driver.allowKey : asked?.deny ?? driver.denyKey)
         session.markAnswered(continuing: allow)
         return true
     }

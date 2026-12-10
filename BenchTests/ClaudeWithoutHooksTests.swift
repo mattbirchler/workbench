@@ -31,6 +31,20 @@ struct ClaudeWithoutHooksTests {
         #expect(snapshot.tabsWithClaudeInFront.isEmpty)
     }
 
+    @Test func findsAProgramRunningInATabInFrontOrNot() {
+        let tab = UUID(), other = UUID()
+        let snapshot = TerminalSnapshot.parse("""
+            100 ttys001 Ss   login -flp me /bin/zsh # bench-tab=\(tab.uuidString)
+            101 ttys001 S    -zsh
+            102 ttys001 T    /Users/me/.local/bin/agy --model gemini-4-neon
+            200 ttys002 Ss   login -flp me /bin/zsh # bench-tab=\(other.uuidString)
+            201 ttys002 S+   vim agy
+            300 ttys009 S+   agy
+            """)
+        #expect(snapshot.tabs(running: "agy") == [tab])
+        #expect(snapshot.tabs(running: "codex").isEmpty)
+    }
+
     @Test func recognizesClaudeRunByNode() {
         #expect(TerminalSnapshot.isInteractiveClaude(["node", "/usr/local/bin/claude", "--continue"]))
         #expect(!TerminalSnapshot.isInteractiveClaude(["node", "/usr/local/bin/server"]))
