@@ -100,14 +100,20 @@ enum AgentSessions {
         return (command + "\n", environment)
     }
 
+    /// A tab's session record: the event its agent's session-start hook
+    /// was passed, in the shape every agent's is read in.
+    private static func record(at file: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).map(Agents.hookEvent)
+    }
+
     /// Which tab each open Claude session is in, by session id.
     static func openSessions() -> [String: UUID] {
         let files = (try? FileManager.default.contentsOfDirectory(at: sessionsFolder, includingPropertiesForKeys: nil)) ?? []
         var result: [String: UUID] = [:]
         for file in files {
             guard let tab = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-                  let data = try? Data(contentsOf: file),
-                  let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let info = record(at: file),
                   let id = info["session_id"] as? String else { continue }
             result[id] = tab
         }
@@ -130,8 +136,7 @@ enum AgentSessions {
     /// The transcript of the session running in a tab, from its record.
     static func transcriptPath(tabID: UUID) -> String? {
         let file = sessionsFolder.appendingPathComponent("\(tabID.uuidString).json")
-        guard let data = try? Data(contentsOf: file),
-              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        guard let info = record(at: file) else { return nil }
         return info["transcript_path"] as? String
     }
 
@@ -139,8 +144,7 @@ enum AgentSessions {
     /// Claude Code leaves it out when resuming.
     static func startModel(tabID: UUID) -> String? {
         let file = sessionsFolder.appendingPathComponent("\(tabID.uuidString).json")
-        guard let data = try? Data(contentsOf: file),
-              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        guard let info = record(at: file) else { return nil }
         return info["model"] as? String
     }
 
@@ -151,8 +155,7 @@ enum AgentSessions {
 
     /// The session recorded for this tab, if its conversation is still on disk.
     private static func resumableSession(at file: URL) -> String? {
-        guard let data = try? Data(contentsOf: file),
-              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let info = record(at: file),
               let id = info["session_id"] as? String, !id.isEmpty else { return nil }
         // A session where nothing was ever sent has no transcript and can't be resumed.
         if let transcript = info["transcript_path"] as? String,

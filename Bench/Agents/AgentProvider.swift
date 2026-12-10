@@ -36,6 +36,16 @@ protocol AgentProvider: Sendable {
     /// background work never goes to it.
     nonisolated var isHidden: Bool { get }
 
+    /// Puts Workbench's hooks where the agent reads them, for an agent
+    /// that can't be handed hooks for a single launch. Nil for one that can.
+    nonisolated var hookInstaller: (any AgentHookInstaller)? { get }
+    /// A hook event as the rest of the app reads one. Every reader of
+    /// hook events expects the names Claude Code uses (`session_id`,
+    /// `transcript_path`, `tool_name`, `tool_input`), so an agent that
+    /// names things its own way puts them into that shape here. Events
+    /// that aren't this agent's come back unchanged.
+    nonisolated func hookEvent(_ event: [String: Any]) -> [String: Any]
+
     /// Works the agent's terminal: its keys, title and screen.
     nonisolated var driver: any AgentTerminalDriver { get }
     /// Its models, effort levels and commands, and which of the chat's
@@ -67,6 +77,8 @@ struct AgentWording {
 
 extension AgentProvider {
     nonisolated var isHidden: Bool { false }
+    nonisolated var hookInstaller: (any AgentHookInstaller)? { nil }
+    nonisolated func hookEvent(_ event: [String: Any]) -> [String: Any] { event }
 
     var wording: AgentWording { AgentWording(name: name, product: productName) }
 
@@ -173,6 +185,11 @@ enum Agents {
         all.first { $0.background.agent == id }?.isHidden ?? false
     }
 
+    /// A hook event in the shape the app reads, whichever agent wrote it.
+    nonisolated static func hookEvent(_ event: [String: Any]) -> [String: Any] {
+        all.reduce(event) { $1.hookEvent($0) }
+    }
+
     /// Nil for an agent this version doesn't have.
     static func provider(_ id: AgentID) -> (any AgentProvider)? {
         all.first { $0.id == id }
@@ -183,7 +200,7 @@ enum Agents {
 /// supports hooks runs them the same way (a command, with the event's
 /// JSON on its input), so a provider only decides which of its events
 /// run which of these.
-enum AgentHookCommands {
+nonisolated enum AgentHookCommands {
     static func command(_ script: String) -> [String: Any] { ["type": "command", "command": script] }
 
     /// Records the tab's state. Written via a temp file and a rename so
@@ -201,7 +218,7 @@ enum AgentHookCommands {
     /// one is still asking, and that one has to stay on screen. The
     /// command being asked about is in the saved permission event; a
     /// finished tool whose event has the same command is the one allowed.
-    static let workingAfterTool = command(#"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); q="$BENCH_STATE_FILE.question.json"; if [ "$(cat "$BENCH_STATE_FILE" 2>/dev/null)" = waiting ] && [ -f "$q" ]; then c=$(sed -nE 's/.*"tool_input":\{"command":("([^"\\]|\\.)*").*/\1/p' "$q" | head -n 1); case "$e" in *"\"command\":$c"*) ;; *) exit 0 ;; esac; fi; printf 'working' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; fi"#)
+    static var workingAfterTool: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); q="$BENCH_STATE_FILE.question.json"; if [ "$(cat "$BENCH_STATE_FILE" 2>/dev/null)" = waiting ] && [ -f "$q" ]; then c=$(sed -nE 's/.*"tool_input":\{"command":("([^"\\]|\\.)*").*/\1/p' "$q" | head -n 1); case "$e" in *"\"command\":$c"*) ;; *) exit 0 ;; esac; fi; printf 'working' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; fi"#) }
 
     /// Saves the event's JSON as `<tab id>.<event>.json`, via a temp file
     /// and a rename like `writeState`, named for the process the same way.
@@ -210,11 +227,11 @@ enum AgentHookCommands {
     }
 
     /// Records the session that just started as the tab's own.
-    static let recordSession = command(#"if [ -n "$BENCH_SESSION_FILE" ]; then cat > "$BENCH_SESSION_FILE"; fi"#)
+    static var recordSession: [String: Any] { command(#"if [ -n "$BENCH_SESSION_FILE" ]; then cat > "$BENCH_SESSION_FILE"; fi"#) }
     /// Forgets the tab's session, once you've ended it yourself.
-    static let forgetSession = command(#"if [ -n "$BENCH_SESSION_FILE" ]; then rm -f "$BENCH_SESSION_FILE"; fi"#)
+    static var forgetSession: [String: Any] { command(#"if [ -n "$BENCH_SESSION_FILE" ]; then rm -f "$BENCH_SESSION_FILE"; fi"#) }
     /// Clears the tab's state when the agent exits.
-    static let clearState = command(#"if [ -n "$BENCH_STATE_FILE" ]; then rm -f "$BENCH_STATE_FILE"; fi"#)
+    static var clearState: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ]; then rm -f "$BENCH_STATE_FILE"; fi"#) }
 
     /// What the agent is told when macOS has stopped a tool from reading
     /// another app's data. It's inside single quotes in a shell command
@@ -241,7 +258,7 @@ enum AgentHookCommands {
     /// file is found from the state file's folder so it also works in a
     /// session started before this hook existed, if the agent picks the
     /// hook up there.
-    static let commandsChanged = command(#"if [ -n "$BENCH_STATE_FILE" ]; then f="$(dirname "$(dirname "$BENCH_STATE_FILE")")/bench-commands"; m="$BENCH_STATE_FILE.commands"; now=$(head -n 1 "$f" 2>/dev/null); if [ -n "$now" ] && [ "$now" != "${BENCH_COMMANDS:-}" ] && [ "$now" != "$(cat "$m" 2>/dev/null)" ]; then printf '%s' "$now" > "$m"; tail -n +2 "$f"; fi; fi"#)
+    static var commandsChanged: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ]; then f="$(dirname "$(dirname "$BENCH_STATE_FILE")")/bench-commands"; m="$BENCH_STATE_FILE.commands"; now=$(head -n 1 "$f" 2>/dev/null); if [ -n "$now" ] && [ "$now" != "${BENCH_COMMANDS:-}" ] && [ "$now" != "$(cat "$m" 2>/dev/null)" ]; then printf '%s' "$now" > "$m"; tail -n +2 "$f"; fi; fi"#) }
 }
 
 /// Single quotes keep the shell from touching anything inside.
