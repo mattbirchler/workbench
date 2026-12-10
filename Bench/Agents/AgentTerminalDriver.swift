@@ -39,6 +39,21 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     /// True when the title is what the shell shows while the agent's
     /// program is starting up.
     func titleIsStarting(_ title: String?) -> Bool
+    /// False for an agent that leaves the window's title alone. Its hooks
+    /// are then what say it's working.
+    var marksWorkInTitle: Bool { get }
+
+    // MARK: What its hooks don't say
+
+    /// True for an agent whose hooks don't say when it asks permission or
+    /// when it quits. Its screen is looked at now and then to find out
+    /// (`approval(in:)`, `isOnScreen(_:)`).
+    var needsWatching: Bool { get }
+    /// The allow-or-deny question on screen, with the keys that answer it.
+    func approval(in screen: String?) -> ScreenApproval?
+    /// True while the agent's own interface is at the bottom of the
+    /// screen. False once the shell's prompt is back there.
+    func isOnScreen(_ screen: String?) -> Bool
 
     // MARK: The screen
 
@@ -78,6 +93,15 @@ nonisolated enum AnswerStep: Equatable {
 
 nonisolated struct AnswerProblem: Error, Equatable { let message: String }
 
+/// An allow-or-deny question read off an agent's screen. The keys come
+/// with it, since an agent can use different ones for different questions.
+nonisolated struct ScreenApproval: Equatable, Sendable {
+    /// The agent's own words: "Run this command?"
+    var question: String
+    var allow: TerminalSurfaceView.SpecialKey
+    var deny: TerminalSurfaceView.SpecialKey
+}
+
 /// A question an agent asks in its terminal before a session starts, as
 /// a card you can answer from the chat or another device.
 nonisolated struct StartupPrompt: Sendable {
@@ -101,7 +125,7 @@ nonisolated struct StartupPrompt: Sendable {
     /// True when a screen shows the cursor on the line with these words.
     static func cursorIsOn(_ words: String, in screen: String?) -> Bool {
         screen?.components(separatedBy: "\n").contains { line in
-            (line.contains("❯") || line.contains("›")) && line.contains(words)
+            (line.contains("❯") || line.contains("›") || line.hasPrefix("> ")) && line.contains(words)
         } ?? false
     }
 }
@@ -109,4 +133,8 @@ nonisolated struct StartupPrompt: Sendable {
 nonisolated extension AgentTerminalDriver {
     func typed(_ message: String) -> String { message }
     var returnDelay: Int { 200 }
+    var marksWorkInTitle: Bool { true }
+    var needsWatching: Bool { false }
+    func approval(in screen: String?) -> ScreenApproval? { nil }
+    func isOnScreen(_ screen: String?) -> Bool { true }
 }

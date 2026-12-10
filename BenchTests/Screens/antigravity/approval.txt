@@ -1,0 +1,36 @@
+
+     ▄▀▀▄
+    ▀▀▀▀▀▀
+   ▀▀▀▀▀▀▀▀
+  ▄▀▀    ▀▀▄
+ ▄▀▀      ▀▀▄
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Plan)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+> Run this exact shell command and nothing else: sleep 12 && echo one
+
+● Ran (sleep 12 && echo one) (ctrl+o to expand)
+
+Command
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   sleep 12 && echo one
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'sleep'
+  3. Yes, and always allow for commands that start with 'sleep' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                           accept-edits · Gemini 4 Hydrogen · low
