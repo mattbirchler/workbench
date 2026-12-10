@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workbench for Claude Code</title>
-<meta name="description" content="A free, open source Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex works too, in beta.">
+<meta name="description" content="A free, open source Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex and Antigravity work too, in beta.">
 <meta name="theme-color" content="#111522">
 <meta property="og:title" content="Workbench for Claude Code">
 <meta property="og:description" content="Run Claude across all your projects, control Claude Code running on a headless Mac, and keep an eye on everything from your iPhone.">
@@ -62,7 +62,7 @@
   <div class="wrap hero-grid">
     <div class="hero-copy">
       <h1 class="display hero-title">A coding interface for how we work today<span class="caret" aria-hidden="true"></span></h1>
-      <p class="lede">Run Claude Code across all your projects, drive it on a headless Mac from your laptop, and check in from your iPhone when you're away from your desk. Codex works too (it's in beta).</p>
+      <p class="lede">Run Claude Code across all your projects, drive it on a headless Mac from your laptop, and check in from your iPhone when you're away from your desk. Codex and Antigravity (with Gemini 4 Neon) work too, in beta.</p>
       <div class="hero-cta">
         <a class="btn btn-primary" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">
           <svg aria-hidden="true"><use href="#download"/></svg>Download for Mac
@@ -237,13 +237,14 @@
 <section class="feature">
   <div class="wrap feature-grid">
     <div class="feature-text">
-      <h2 class="display">Codex too, in beta.</h2>
-      <p>I built Workbench for Claude Code first, but it also runs OpenAI's Codex in the same kind of tab. Codex tabs get the same chat, permission cards, past sessions, recaps, and iPhone app, with Codex's own models and effort levels right there in the message box.</p>
+      <h2 class="display">Codex and Antigravity too, in beta.</h2>
+      <p>I built Workbench for Claude Code first, but it also runs OpenAI's Codex and Google's Antigravity in the same kind of tab. That means Gemini 4 Neon in Workbench. Both get the same chat, permission cards, past sessions, recaps, and iPhone app, with their own models and effort levels right there in the message box.</p>
       <ul class="ticks">
         <li>Choose which agent new tabs run, or open one of each from the ＋ menu.</li>
-        <li>Start an agent on its own branch with Codex, from the New Agent sheet or with <code>bench agent --with codex</code>.</li>
+        <li>Start an agent on its own branch with Codex, from the New Agent sheet or with <code>bench agent --with codex</code> or <code>--with antigravity</code>.</li>
         <li>Keep separate Claude and Codex accounts, and pick which ones each project uses.</li>
-        <li>A few things are still Claude-only for now: answering Codex's questions and plans from the chat, attaching pictures, and switching permission modes.</li>
+        <li>The sidebar's rings show Codex and Antigravity plan limits while one of their tabs is in front.</li>
+        <li>A few things are still Claude-only for now, like answering their own multiple-choice questions from the chat and attaching pictures.</li>
       </ul>
     </div>
     <figure class="feature-media">
@@ -496,6 +497,7 @@ Field Notes  ~/Code/field-notes  agent/export</span>
       <ul>
         <li>The <a href="https://cli.github.com">GitHub CLI</a> for pull requests, checks, and deploys</li>
         <li><a href="https://developers.openai.com/codex/cli">Codex</a>, if you want to run it beside Claude Code (beta)</li>
+        <li>The <a href="https://antigravity.google/docs/cli/install">Antigravity CLI</a>, for Gemini (beta)</li>
         <li>The <a href="https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868">Workbench iPhone app</a> from the App Store</li>
         <li><a href="https://tailscale.com/download/mac">Tailscale</a>, to reach your Mac from anywhere with nothing in between (or use the <a href="relay.html">Workbench relay</a>)</li>
       </ul>
@@ -516,7 +518,7 @@ Field Notes  ~/Code/field-notes  agent/export</span>
       <a href="https://github.com/mattbirchler/workbench">GitHub</a>
       <a href="mailto:matt@birchtree.me">Contact</a>
     </nav>
-    <p class="legal">Made by <a href="https://birchtree.productions">Birchtree Productions</a>. Workbench is an independent app, not made by or affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic. Codex is a trademark of OpenAI. Built with Ghostty, Sparkle, and other open source projects.</p>
+    <p class="legal">Made by <a href="https://birchtree.productions">Birchtree Productions</a>. Workbench is an independent app, not made by or affiliated with Anthropic, OpenAI, or Google. Claude and Claude Code are trademarks of Anthropic. Codex is a trademark of OpenAI. Antigravity and Gemini are trademarks of Google. Built with Ghostty, Sparkle, and other open source projects.</p>
   </div>
 </footer>
 </body>
