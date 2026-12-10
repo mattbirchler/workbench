@@ -93,5 +93,9 @@ extension Agents {
 
     /// The agent that does Workbench's own background work, like recaps:
     /// the one you chose for new tabs.
-    nonisolated static var backgroundAgent: AgentID { standardID() }
+    nonisolated static var backgroundAgent: AgentID {
+        let id = standardID()
+        // An agent that's still being built can't do this work yet.
+        return isHidden(id) ? .standard : id
+    }
 }

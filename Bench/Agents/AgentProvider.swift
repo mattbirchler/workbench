@@ -30,6 +30,12 @@ protocol AgentProvider: Sendable {
     /// for any other agent. Empty for the main account.
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String
 
+    /// True while support for the agent is still being built. It isn't
+    /// offered until its switch is turned on by hand (it has no row in
+    /// Settings), setup doesn't mention it, and Workbench's own
+    /// background work never goes to it.
+    nonisolated var isHidden: Bool { get }
+
     /// Works the agent's terminal: its keys, title and screen.
     nonisolated var driver: any AgentTerminalDriver { get }
     /// Its models, effort levels and commands, and which of the chat's
@@ -60,6 +66,8 @@ struct AgentWording {
 }
 
 extension AgentProvider {
+    nonisolated var isHidden: Bool { false }
+
     var wording: AgentWording { AgentWording(name: name, product: productName) }
 
     /// The start of the command a tab types: yours, or the plain program.
@@ -102,12 +110,13 @@ struct AgentLaunch {
 enum Agents {
     nonisolated static let claude = ClaudeProvider()
     nonisolated static let codex = CodexProvider()
+    nonisolated static let antigravity = AntigravityProvider()
     /// Every agent this version knows how to run, the standard one first.
     /// A saved tab keeps working whether or not its agent is still
     /// offered. This is the one list of agents: the lists of their
     /// background sides and session readers are made from it, and a new
     /// agent is added here and to `AgentSetup.all`.
-    nonisolated static let all: [any AgentProvider] = [claude, codex]
+    nonisolated static let all: [any AgentProvider] = [claude, codex, antigravity]
 
     /// The agents you can start a new tab with.
     static var offered: [any AgentProvider] { all.filter { isOffered($0.id) } }
@@ -144,18 +153,24 @@ enum Agents {
     /// the agent is offered on a Mac that has it installed.
     nonisolated static func switchKey(for id: AgentID) -> String { "\(id.rawValue)Enabled" }
 
-    /// The agents with a switch: every one but the standard agent.
-    static var optional: [any AgentProvider] { all.filter { $0.id != AgentID.standard } }
+    /// The agents with a switch in Settings: every one but the standard
+    /// agent and those still hidden.
+    static var optional: [any AgentProvider] { all.filter { $0.id != AgentID.standard && !$0.isHidden } }
 
     /// The standard agent is always offered. Any other is offered when
     /// its switch says so, or, with the switch left alone, when it's
-    /// installed.
+    /// installed. A hidden agent is only offered with its switch on.
     nonisolated static func isOffered(_ id: AgentID, defaults: UserDefaults = .standard,
                                       installed: (String) -> Bool = AgentPrograms.isInstalled) -> Bool {
-        guard id != .standard, let program = allBackgrounds.first(where: { $0.agent == id })?.program else { return true }
+        guard id != .standard, let agent = all.first(where: { $0.background.agent == id }) else { return true }
         let key = switchKey(for: id)
         if defaults.object(forKey: key) != nil { return defaults.bool(forKey: key) }
-        return installed(program)
+        return !agent.isHidden && installed(agent.background.program)
+    }
+
+    /// True for an agent whose support is still being built.
+    nonisolated static func isHidden(_ id: AgentID) -> Bool {
+        all.first { $0.background.agent == id }?.isHidden ?? false
     }
 
     /// Nil for an agent this version doesn't have.
