@@ -93,7 +93,7 @@ struct OnboardingView: View {
                         "Agent tabs won't be able to start until you sign in. \(later)")
             }
             return ("Claude Code isn't installed",
-                    "Workbench runs Claude Code in its agent tabs (or Codex, in beta), so they won't work until one is installed. \(later)")
+                    "Workbench runs Claude Code in its agent tabs (or Codex or Antigravity, in beta), so they won't work until one is installed. \(later)")
         }
         return ("git isn't installed",
                 "Workbench uses git to show changes, branches, and agents. Those won't work until Apple's command line tools are installed. \(later)")
@@ -399,24 +399,32 @@ private struct WelcomeStep: View {
 // MARK: - Setup check
 
 private struct SetupStep: View {
+    /// "Claude Code and Codex", "Claude Code, Codex and Antigravity CLI".
+    static func list(_ names: [String]) -> String {
+        names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] : names.first ?? ""
+    }
+
     let palette: CompanionPalette
     var check = SetupCheck.shared
     @AppStorage(Agents.defaultAgentKey) private var defaultAgent = AgentID.claude.rawValue
 
     /// What the page says, once it knows which agents are here. Workbench
-    /// is built for Claude Code; Codex works too, and is in beta.
+    /// is built for Claude Code; Codex and Antigravity work too, in beta.
     private var detail: String {
         guard check.hasChecked else { return "Workbench runs the tools you already have. Looking for them now." }
         let ready = check.readyAgents
         guard let first = ready.first else {
-            return "Workbench is built for Claude Code, and you can install it right here. It also works with Codex, which is in beta."
+            return "Workbench is built for Claude Code, and you can install it right here. It also works with Codex and Antigravity, which are in beta."
         }
         if ready.count > 1 {
-            return "Claude Code and Codex are both set up. Workbench is built for Claude Code, and Codex support is in beta. Use either, tab by tab."
+            let beta = Self.list(ready.filter(\.isBeta).map(\.product))
+            let two = ready.count == 2
+            let builtFor = beta.isEmpty ? "" : " Workbench is built for Claude Code, and \(beta) support is in beta."
+            return "\(Self.list(ready.map(\.product))) are \(two ? "both" : "all") set up.\(builtFor) Use \(two ? "either" : "any of them"), tab by tab."
         }
         return first.isBeta
             ? "\(first.product) is set up, so you're ready to go. \(first.product) support is in beta. Workbench is built for Claude Code, which you can add here any time."
-            : "\(first.product) is already set up, so you're ready to go. Workbench also works with Codex, in beta, if you ever want to add it."
+            : "\(first.product) is already set up, so you're ready to go. Workbench also works with Codex and Antigravity, in beta, if you ever want to add one."
     }
 
     var body: some View {

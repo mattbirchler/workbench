@@ -3,16 +3,14 @@ import Foundation
 
 /// Google's Antigravity CLI (`agy`), which runs Gemini.
 ///
-/// Support is being built in steps and is hidden until it's finished
-/// (`isHidden`). So far a tab starts `agy`, with a first message or a
-/// past conversation, the chat offers its models, and its hooks tell
-/// Workbench what it's doing once you've installed Workbench's plugin
-/// (`AntigravityPlugin`: `agy` takes no hooks for a single launch),
-/// and its conversations are read for the chat, recaps, past sessions
-/// and the meters, its terminal is worked from the chat, and it answers
-/// Workbench's own questions (recaps, splitting a message into tasks).
-///
-/// To try it: `defaults write <Workbench's bundle id> antigravityEnabled -bool true`.
+/// In beta, and offered on a Mac that has `agy`. A tab starts `agy`,
+/// with a first message or a past conversation, and the chat offers its
+/// models. Its hooks tell Workbench what it's doing once you've
+/// installed Workbench's plugin (`AntigravityPlugin`: `agy` takes no
+/// hooks for a single launch). Its conversations are read for the chat,
+/// recaps, past sessions and the meters, its terminal is worked from
+/// the chat, and it answers Workbench's own questions (recaps,
+/// splitting a message into tasks). See `docs/antigravity.md`.
 struct AntigravityProvider: AgentProvider {
     nonisolated init() {}
 
@@ -24,7 +22,6 @@ struct AntigravityProvider: AgentProvider {
     /// What new Antigravity tabs run in place of plain `agy`.
     let commandKey = "antigravityCommand"
     let missingProgramNote = "Workbench could not find the Antigravity CLI. Install it from https://antigravity.google then open a new Antigravity tab."
-    nonisolated var isHidden: Bool { true }
 
     /// One account, the one `agy` is signed in to.
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String { "" }
@@ -144,8 +141,8 @@ nonisolated enum AntigravityModelList {
 }
 
 nonisolated extension AgentSetup {
-    /// Getting the Antigravity CLI onto a Mac. Not in `all` while the
-    /// agent is hidden. `agy` asks you to sign in the first time it runs.
+    /// Getting the Antigravity CLI onto a Mac. `agy` asks you to sign in
+    /// the first time it runs.
     static var antigravity: AgentSetup {
         AgentSetup(id: .antigravity, name: "Antigravity", product: "Antigravity CLI", maker: "Google's coding agent.", program: "agy",
                    symbol: "atom", page: URL(string: "https://antigravity.google")!,

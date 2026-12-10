@@ -94,9 +94,20 @@ nonisolated struct AntigravityBackground: AgentBackground {
     func sideQuestionEvent(in line: String) -> SideQuestionStream.Event? { nil }
     func startsToolCall(_ line: String) -> Bool { false }
 
-    /// `agy` has no command that says who's signed in, so it counts as
-    /// signed in. It asks for a sign-in itself when it isn't.
-    func signInStatus(program path: String, folder: String?) -> ClaudeAccount.Status? { nil }
+    /// `agy` has no command that says who's signed in, but it won't list
+    /// its models until someone is: "Error: Please sign in to view
+    /// available models."
+    func signInStatus(program path: String, folder: String?) -> ClaudeAccount.Status? {
+        guard let output = Tools.runInShell("\(shellQuote(path)) models 2>&1", timeout: 20, requireSuccess: false) else { return nil }
+        return Self.status(from: output)
+    }
+
+    /// Nil when it says neither, as when it can't reach its servers.
+    static func status(from output: String) -> ClaudeAccount.Status? {
+        if output.localizedCaseInsensitiveContains("please sign in") { return ClaudeAccount.Status(loggedIn: false, authMethod: "none") }
+        guard !AntigravityModelList.parse(output).models.isEmpty else { return nil }
+        return ClaudeAccount.Status(loggedIn: true, authMethod: "oauth_token")
+    }
 
     var planLimits: (any AgentPlanLimits)? { AntigravityPlanLimits() }
 

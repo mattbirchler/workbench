@@ -66,7 +66,7 @@ public struct BenchCommand: Equatable, Sendable {
                              "With no prompt argument the prompt is read from standard input.",
                              "`--issue` starts from a GitHub issue: it names the branch and tells the agent to read the issue, so the prompt is optional and only adds to it.",
                              "`--linear` starts from one of the user's own Linear tickets, like ENG-412: the branch is the one Linear suggests, and the ticket is saved in the worktree for the agent to read. It needs a Linear key in Settings, and nothing is ever changed in Linear.",
-                             "`--with codex` or `--with claude` picks the coding agent, when the user asks for one by name. Without it, the agent is the one they chose for new tabs.",
+                             "`--with claude`, `--with codex` or `--with antigravity` picks the coding agent, when the user asks for one by name. Without it, the agent is the one they chose for new tabs.",
                              "It returns once the agent has started. It doesn't wait for the work: see `bench wait`."],
                      examples: ["bench agent --branch fix/login \"Fix the crash on the login screen. Open a PR when done.\"",
                                 "bench agent --branch turn-review < brief.md",

@@ -3,8 +3,8 @@ import Foundation
 import Testing
 @testable import Bench
 
-/// Antigravity while its support is being built: hidden unless switched
-/// on by hand, and what a tab types to start it.
+/// Antigravity as an agent: offered where it's installed, unless switched
+/// off by hand, and what a tab types to start it.
 @MainActor
 struct AntigravityProviderTests {
     /// The tab the goldens are written for: its own, since picking a
@@ -45,23 +45,35 @@ struct AntigravityProviderTests {
         try Golden.check(text, "antigravity/launch.txt")
     }
 
-    @Test func itsHiddenUntilSwitchedOnByHand() {
+    /// In beta: offered on a Mac that has `agy`, with a switch in
+    /// Settings, like Codex.
+    @Test func itsOfferedWhereItsInstalled() {
         let defaults = UserDefaults(suiteName: "antigravity-switch-\(UUID().uuidString)")!
-        // Installed isn't enough while it's hidden.
-        #expect(!Agents.isOffered(.antigravity, defaults: defaults, installed: { _ in true }))
-        #expect(!Agents.optional.contains { $0.id == .antigravity })
-        #expect(!AgentSetup.all.contains { $0.id == .antigravity })
-        // A Mac with only agy still starts Claude.
-        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "agy" }) == .claude)
-        defaults.set("antigravity", forKey: Agents.defaultAgentKey)
-        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
-
-        defaults.set(true, forKey: Agents.switchKey(for: .antigravity))
         #expect(Agents.isOffered(.antigravity, defaults: defaults, installed: { _ in true }))
+        #expect(!Agents.isOffered(.antigravity, defaults: defaults, installed: { $0 != "agy" }))
+        #expect(Agents.optional.contains { $0.id == .antigravity })
+        #expect(AgentSetup.all.map(\.id) == [.claude, .codex, .antigravity])
+        #expect(AgentSetup.antigravity.isBeta)
+        // Claude stays the agent for new tabs until you choose another.
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
+        // A Mac with only agy starts it.
+        #expect(Agents.standardID(defaults: defaults, installed: { $0 == "agy" }) == .antigravity)
+        defaults.set("antigravity", forKey: Agents.defaultAgentKey)
         #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .antigravity)
+        // Switched off by hand.
+        defaults.set(false, forKey: Agents.switchKey(for: .antigravity))
+        #expect(!Agents.isOffered(.antigravity, defaults: defaults, installed: { _ in true }))
+        #expect(Agents.standardID(defaults: defaults, installed: { _ in true }) == .claude)
         // A saved tab has its provider either way.
         #expect(Agents.provider(.antigravity)?.program == "agy")
-        #expect(Agents.isHidden(.antigravity) && !Agents.isHidden(.codex) && !Agents.isHidden(.claude))
+        #expect(!Agents.isHidden(.antigravity))
+    }
+
+    /// `agy` won't list its models until someone is signed in.
+    @Test func whetherYoureSignedInComesFromItsModelList() {
+        #expect(AntigravityBackground.status(from: "Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.")?.loggedIn == false)
+        #expect(AntigravityBackground.status(from: "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)")?.loggedIn == true)
+        #expect(AntigravityBackground.status(from: "Error: network unreachable") == nil)
     }
 
     @Test func eachModelIsListedOnceWithEffortOnItsOwn() {

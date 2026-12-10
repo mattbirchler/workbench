@@ -49,7 +49,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Colors, fonts, and text size. The preview shows your choices as you make them."
         case .sidebar: "How your projects are sorted, and what the sidebar and the menu bar show while you work."
         case .notifications: "How Workbench gets your attention when an agent finishes or needs you, here and on your iPhone."
-        case .claude: "Claude Code and Codex: which you use, how their tabs open, and how their work is kept going and tidied up."
+        case .claude: "Claude Code, Codex and Antigravity: which you use, how their tabs open, and how their work is kept going and tidied up."
         case .accounts: "The accounts your agents sign in with. Give a project its own, like a work account for work projects."
         case .integrations: "Other services Workbench can read from, so agents can start from work you already have."
         case .shortcuts: "One-click tabs for commands you run often, and one-click messages to your agent."
@@ -1051,7 +1051,7 @@ private struct AgentChoiceSettings: View {
     var body: some View {
         let _ = refresh
         SettingsGroup(title: "Coding Agents",
-                      footer: "Workbench is built for Claude Code. Codex support is in beta: the everyday work is there, and a few things, like its own questions and plans, still happen in its terminal. Installing an agent here runs its own installer in a small terminal.") {
+                      footer: "Workbench is built for Claude Code. Codex and Antigravity support is in beta: the everyday work is there, and a few things, like their own questions and plans, still happen in the terminal. Installing an agent here runs its own installer in a small terminal.") {
             ForEach(check.agents) { agent in
                 AgentStatusRow(agent: agent)
             }
@@ -1071,7 +1071,7 @@ private struct AgentChoiceSettings: View {
             if Agents.offered.count > 1 {
                 SettingsRow(title: "New tabs run",
                             detail: "The agent a new tab, a new agent on a branch, and Workbench's own recaps use.",
-                            more: "You can still open a tab with the other one from the New Tab menu. Tabs you already have keep the agent they started with.") {
+                            more: "You can still open a tab with another one from the New Tab menu. Tabs you already have keep the agent they started with.") {
                     Picker("New tabs run", selection: $defaultAgent) {
                         ForEach(Agents.offered, id: \.id) { agent in
                             Text(agent.name).tag(agent.id.rawValue)
