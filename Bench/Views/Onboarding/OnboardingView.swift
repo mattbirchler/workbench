@@ -433,9 +433,11 @@ private struct SetupStep: View {
                 .staggered(0)
                 .animation(Theme.Motion.state, value: check.hasChecked)
             VStack(spacing: 14) {
-                HStack(alignment: .top, spacing: 14) {
+                // One to a row: three side by side left no room for a
+                // name and its badge, let alone an install command.
+                VStack(spacing: 8) {
                     ForEach(Array(check.agentItems.enumerated()), id: \.element.id) { index, item in
-                        ToolCard(item: item, palette: palette)
+                        AgentCard(item: item, palette: palette)
                             .staggered(index + 1)
                     }
                 }
@@ -444,7 +446,7 @@ private struct SetupStep: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("New tabs start with").font(.ui(size: 13, weight: .semibold))
-                                Text("You can open a tab with the other one any time, and change this in Settings.")
+                                Text("You can open a tab with \(check.readyAgents.count > 2 ? "any of them" : "the other one") any time, and change this in Settings.")
                                     .font(.ui(size: 11))
                                     .foregroundStyle(palette.inkMuted)
                             }
@@ -463,8 +465,8 @@ private struct SetupStep: View {
                 }
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(Array(check.toolItems.enumerated()), id: \.element.id) { index, item in
-                        ToolCard(item: item, palette: palette, compact: true)
-                            .staggered(index + 3)
+                        ToolCard(item: item, palette: palette)
+                            .staggered(index + 4)
                     }
                 }
             }
@@ -475,7 +477,7 @@ private struct SetupStep: View {
                 .font(.ui(size: 12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
                 .disabled(check.isChecking)
-                .staggered(6)
+                .staggered(7)
         }
         .padding(40)
         .task { await check.run() }
@@ -485,58 +487,130 @@ private struct SetupStep: View {
         }
     }
 
-    private struct ToolCard: View {
+    /// Whether it's there, as a word and a mark.
+    private struct Badge: View {
+        let status: SetupCheck.Status
+        let palette: CompanionPalette
+
+        var body: some View {
+            Group {
+                switch status {
+                case .checking:
+                    ProgressView().controlSize(.small)
+                case .ok:
+                    Label("Ready", systemImage: "checkmark.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(Theme.Status.done)
+                        .transition(.scale.combined(with: .opacity))
+                case .missing:
+                    Label("Needed", systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(Theme.Status.failed)
+                case .skipped:
+                    Text("Optional")
+                        .foregroundStyle(palette.inkMuted)
+                }
+            }
+            .font(.ui(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+
+    /// A coding agent, across the page's whole width: its name and whether
+    /// it's ready, and under that how to install it when it isn't here.
+    private struct AgentCard: View {
         let item: SetupCheck.Item
         let palette: CompanionPalette
-        /// A smaller card, for the tools under the agents.
-        var compact = false
 
-        /// An install command needs the card's whole width to fit on a line.
-        private var showsFixBelow: Bool { if case .installAgent = item.fix { true } else { false } }
+        private var symbol: String { AgentSetup.all.first { $0.id.rawValue == item.id }?.symbol ?? "sparkle" }
 
         var body: some View {
             Panel(palette: palette) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: compact ? 10 : 14) {
+                    HStack(spacing: 12) {
                         Image(systemName: symbol)
-                            .font(.ui(size: compact ? 14 : 17, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .frame(width: compact ? 30 : 40, height: compact ? 30 : 40)
-                            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(tint.opacity(0.14)))
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(item.name).font(.ui(size: 14, weight: .semibold))
-                                if item.isBeta {
-                                    Text("Beta")
-                                        .font(.ui(size: 10, weight: .semibold))
-                                        .foregroundStyle(palette.inkMuted)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(palette.ink.opacity(0.07)))
-                                }
-                                Spacer(minLength: 4)
-                                badge
-                            }
-                            Text(item.purpose.replacingOccurrences(of: "Optional. ", with: ""))
-                                .font(.ui(size: 12))
+                            .font(.ui(size: 15, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .frame(width: 34, height: 34)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.accent.opacity(0.14)))
+                        Text(item.name)
+                            .font(.ui(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                        if item.isBeta {
+                            Text("Beta")
+                                .font(.ui(size: 10, weight: .semibold))
                                 .foregroundStyle(palette.inkMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !showsFixBelow { fix }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.ink.opacity(0.07)))
+                                .fixedSize()
+                        }
+                        Spacer(minLength: 8)
+                        if case .signInToAgent(let agent) = item.fix {
+                            AgentSetupButton(agent: agent, action: .signIn, title: "Sign In to \(agent.product) ›")
+                                .buttonStyle(.pressable)
+                                .font(.ui(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                        }
+                        Badge(status: item.status, palette: palette)
+                    }
+                    if case .installAgent(let agent) = item.fix {
+                        CopyableCommand(command: agent.installCommand)
+                        if let needs = agent.installNeeds {
+                            Text(needs).font(.ui(size: 11)).foregroundStyle(palette.inkMuted)
+                        }
+                        HStack(spacing: 12) {
+                            AgentSetupButton(agent: agent, action: .install, title: "Install Here ›")
+                                .buttonStyle(.pressable)
+                                .font(.ui(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                            Link(destination: agent.page) {
+                                Text("Learn More").font(.ui(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(palette.inkMuted)
                         }
                     }
-                    if showsFixBelow { fix }
                 }
-                .padding(compact ? 13 : 16)
-                .frame(maxWidth: .infinity, minHeight: compact ? 104 : 112, alignment: .topLeading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// One of the other tools Workbench uses, three to a row.
+    private struct ToolCard: View {
+        let item: SetupCheck.Item
+        let palette: CompanionPalette
+
+        var body: some View {
+            Panel(palette: palette) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: symbol)
+                        .font(.ui(size: 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(tint.opacity(0.14)))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(item.name).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Badge(status: item.status, palette: palette)
+                        }
+                        Text(item.purpose.replacingOccurrences(of: "Optional. ", with: ""))
+                            .font(.ui(size: 12))
+                            .foregroundStyle(palette.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        fix
+                    }
+                }
+                .padding(13)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
             }
         }
 
-        /// The coding agent this row is about, when it's one.
-        private var agent: AgentSetup? { AgentSetup.all.first { $0.id.rawValue == item.id } }
-
         private var symbol: String {
-            if let agent { return agent.symbol }
-            return switch item.id {
+            switch item.id {
             case "git": "arrow.triangle.branch"
             case "gh": "arrow.triangle.pull"
             default: "network"
@@ -544,32 +618,10 @@ private struct SetupStep: View {
         }
 
         private var tint: Color {
-            if agent != nil { return palette.accent }
-            return switch item.id {
+            switch item.id {
             case "git": .orange
             case "gh": .purple
             default: .blue
-            }
-        }
-
-        @ViewBuilder private var badge: some View {
-            switch item.status {
-            case .checking:
-                ProgressView().controlSize(.small)
-            case .ok:
-                Label("Ready", systemImage: "checkmark.circle.fill")
-                    .labelStyle(.titleAndIcon)
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.Status.done)
-                    .transition(.scale.combined(with: .opacity))
-            case .missing:
-                Label("Needed", systemImage: "exclamationmark.circle.fill")
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.Status.failed)
-            case .skipped:
-                Text("Optional")
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.inkMuted)
             }
         }
 
@@ -589,35 +641,13 @@ private struct SetupStep: View {
                 .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(palette.accent)
                 .padding(.top, 2)
-            case .installAgent(let agent):
-                VStack(alignment: .leading, spacing: 6) {
-                    CopyableCommand(command: agent.installCommand)
-                    if let needs = agent.installNeeds {
-                        Text(needs).font(.ui(size: 11)).foregroundStyle(palette.inkMuted)
-                    }
-                    HStack(spacing: 12) {
-                        AgentSetupButton(agent: agent, action: .install, title: "Install Here ›")
-                            .buttonStyle(.pressable)
-                            .font(.ui(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                        Link(destination: agent.page) {
-                            Text("Learn More").font(.ui(size: 12, weight: .medium))
-                        }
-                        .foregroundStyle(palette.inkMuted)
-                    }
-                }
-            case .signInToAgent(let agent):
-                AgentSetupButton(agent: agent, action: .signIn, title: "Sign In to \(agent.product) ›")
-                    .buttonStyle(.pressable)
-                    .font(.ui(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                    .padding(.top, 2)
             case .note(let text):
                 Text(text)
                     .font(.ui(size: 11))
                     .foregroundStyle(palette.inkMuted)
                     .padding(.top, 2)
-            case nil:
+            // Agents have a card of their own.
+            case .installAgent, .signInToAgent, nil:
                 EmptyView()
             }
         }
