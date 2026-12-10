@@ -22,6 +22,12 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// moment to get to it. nil for a session joined while already running.
     @ObservationIgnored private(set) var launchedClaudeAt: Date?
     @ObservationIgnored fileprivate var isOpeningPermissionPicker = false
+    /// The permission profile the agent's picker last marked as current,
+    /// for agents that don't show it anywhere else.
+    @ObservationIgnored fileprivate var permissionProfile: String?
+    /// A profile picked in that list, taken on once the picker closes
+    /// (and isn't backed out of at a confirmation).
+    @ObservationIgnored fileprivate var pickedProfile: String?
     /// Chat replies that have been staged but haven't pressed Return yet.
     @ObservationIgnored fileprivate var pendingReplies = 0
 
@@ -1069,10 +1075,26 @@ final class TerminalManager {
         return session.agent?.driver.permissionPickerCommand != nil
     }
 
+    /// The agent's permissions picker, when it's open in the terminal.
+    /// Reading it also keeps track of which profile is current.
     func permissionPicker(tabID: UUID) -> TerminalPermissionPicker? {
         guard let session = sessions[tabID], session.remoteHost == nil,
               let driver = session.agent?.driver, driver.permissionPickerCommand != nil else { return nil }
-        return driver.permissionPicker(in: session.view.visibleText())
+        let picker = driver.permissionPicker(in: session.view.visibleText())
+        if let picker, let current = picker.current, picker.options.indices.contains(current) {
+            session.permissionProfile = picker.options[current].label
+        } else if picker == nil, !session.isOpeningPermissionPicker, let picked = session.pickedProfile {
+            session.permissionProfile = picked
+            session.pickedProfile = nil
+        }
+        return picker
+    }
+
+    /// The permission profile last seen as current, or nil before the
+    /// picker has been opened.
+    func permissionProfile(tabID: UUID) -> String? {
+        guard let session = sessions[tabID] else { return nil }
+        return session.pickedProfile ?? session.permissionProfile
     }
 
     func openPermissionPicker(tabID: UUID) async -> String? {
@@ -1103,14 +1125,33 @@ final class TerminalManager {
         return unavailable
     }
 
-    func answerPermissionPicker(_ answers: [CompanionAnswer], question: CompanionQuestion, tabID: UUID) -> String? {
-        guard let session = sessions[tabID], let picker = permissionPicker(tabID: tabID), picker.question == question else {
+    /// Picks a row in the permissions picker that's open, if it's still
+    /// the one that was shown.
+    func choosePermission(_ choice: Int, in shown: TerminalPermissionPicker, tabID: UUID) -> String? {
+        guard let session = sessions[tabID], let picker = permissionPicker(tabID: tabID), picker == shown,
+              picker.options.indices.contains(choice) else {
             return "The permissions picker changed. Check the available options."
         }
-        guard answers.count == 1, answers[0].selected.count == 1, answers[0].other == nil,
-              let choice = answers[0].selected.first, picker.keys.indices.contains(choice) else { return "Pick one of the choices." }
-        session.view.press(picker.keys[choice])
+        if !picker.isConfirmation {
+            session.pickedProfile = picker.options[choice].label
+        } else if choice == picker.options.count - 1 {
+            session.pickedProfile = nil
+        }
+        session.view.press(picker.options[choice].key)
         return nil
+    }
+
+    /// Backs out of the permissions picker, confirmation and all, leaving
+    /// the profile as it was.
+    func closePermissionPicker(tabID: UUID) async {
+        guard let session = sessions[tabID] else { return }
+        for _ in 0..<3 {
+            guard permissionPicker(tabID: tabID) != nil else { break }
+            session.pickedProfile = nil
+            session.view.press(.escape)
+            try? await Task.sleep(for: .milliseconds(150))
+            if Task.isCancelled || sessions[tabID] !== session { return }
+        }
     }
 
     /// Text without any spacing, to compare what's on screen (which wraps)

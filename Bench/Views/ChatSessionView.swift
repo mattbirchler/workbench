@@ -36,7 +36,9 @@ import UniformTypeIdentifiers
     var sendQueueNow: (() -> Void)? { get }
     /// Switches Claude Code's permission mode, where that's possible.
     var setPermissionMode: ((PermissionMode) -> Void)? { get }
-    var openPermissionPicker: (() -> Void)? { get }
+    /// An agent's permission profiles, switched through its own picker in
+    /// the terminal, where there's no mode to report.
+    var permissions: ChatPermissions? { get }
     /// The slash commands to suggest while typing. Ones that open in the
     /// terminal are only offered where there's a terminal to show.
     var slashCommands: [SlashCommand] { get }
@@ -61,9 +63,24 @@ import UniformTypeIdentifiers
     func close()
     func reply(_ text: String, attachments: [CompanionAttachment])
     func answer(allow: Bool)
-    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion])
+    func answer(_ answers: [CompanionAnswer])
     func clearProblem()
     func dismissSideQuestion()
+}
+
+/// An agent's permission profiles, for agents that switch them in a
+/// picker of their own instead of reporting a mode. The picker is the one
+/// open in the terminal, shown above the message box while it's up.
+struct ChatPermissions {
+    /// The profile last seen as current, or nil before the picker has
+    /// been opened this session.
+    var profile: String?
+    var picker: TerminalPermissionPicker?
+    var isOpening: Bool
+    /// Opens the picker, or closes it when it's open.
+    var toggle: () -> Void
+    /// Picks a row in the picker that was shown.
+    var choose: (Int, TerminalPermissionPicker) -> Void
 }
 
 /// A tab on another Mac, through its connection.
@@ -107,7 +124,7 @@ struct RemoteChatSource: ChatSource {
         let id = sessionID
         return { client.setPermissionMode(sessionID: id, mode: $0) }
     }
-    var openPermissionPicker: (() -> Void)? { nil }
+    var permissions: ChatPermissions? { nil }
     var takeBackQueue: ((_ queued: [String], _ keep: [String]) -> Void)? {
         guard let client, client.canEditQueue else { return nil }
         let id = sessionID
@@ -131,9 +148,7 @@ struct RemoteChatSource: ChatSource {
         client?.reply(sessionID: sessionID, text: text, attachments: attachments)
     }
     func answer(allow: Bool) { client?.answer(sessionID: sessionID, allow: allow) }
-    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion]) {
-        client?.answerQuestions(sessionID: sessionID, answers: answers)
-    }
+    func answer(_ answers: [CompanionAnswer]) { client?.answerQuestions(sessionID: sessionID, answers: answers) }
     func clearProblem() { client?.clearProblem(sessionID: sessionID) }
     var sideQuestion: SideQuestion? { client?.sideQuestions[sessionID] }
     var askSideQuestion: ((String) -> String?)? {
@@ -581,7 +596,7 @@ private struct ChatBody: View {
                         .transition(ChatMotion.card)
                 }
                 if let questions = session.questions {
-                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle, since: session.since) { answers in source.answer(answers, to: questions) }
+                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle, since: session.since) { answers in source.answer(answers) }
                         .id(questions)
                         .transition(ChatMotion.card)
                 }
@@ -668,7 +683,7 @@ private struct ChatBody: View {
                          runChatCommand: source.showTerminal == nil ? nil : { run($0) },
                          sentMessages: turns.sentTexts,
                          setPermissionMode: source.setPermissionMode,
-                         openPermissionPicker: source.openPermissionPicker,
+                         permissions: source.permissions,
                          showsStartingBeam: !startsSlowly,
                          liveStep: LiveStep.current(in: source.messages, for: session))
                     .transition(ChatMotion.card)
@@ -1295,21 +1310,12 @@ private struct Composer: View {
     @ViewBuilder private var modePill: some View {
         if let raw = session.permissionMode, let mode = PermissionMode(rawValue: raw), let setPermissionMode {
             ModePill(mode: mode, set: setPermissionMode)
-        } else if let openPermissionPicker {
-            Button(action: openPermissionPicker) {
-                HStack(spacing: 3) {
-                    Image(systemName: "shield").font(.ui(size: 9, weight: .semibold))
-                    Text("Permissions").font(.ui(size: 11, weight: .medium))
-                    Image(systemName: "chevron.up.chevron.down").font(.ui(size: 8, weight: .semibold))
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .contentShape(Capsule())
+        } else if let permissions {
+            ProfilePill(permissions: permissions, agentName: session.agentTitle,
+                        canOpen: session.canReply && session.activity != .working) {
+                modelPicker = nil
+                focused = true
             }
-            .buttonStyle(.pressable)
-            .foregroundStyle(palette.inkMuted)
-            .disabled(!session.canReply || session.activity == .working)
-            .help("Toggle between permission modes")
         }
     }
 
@@ -1343,7 +1349,7 @@ private struct Composer: View {
     var sentMessages: [String] = []
     /// Switches Claude Code's permission mode, where that's possible.
     var setPermissionMode: ((PermissionMode) -> Void)?
-    var openPermissionPicker: (() -> Void)?
+    var permissions: ChatPermissions?
     /// False once Claude has been starting for a while, when the light
     /// around the box stops and the chat points at the terminal instead.
     var showsStartingBeam = true
@@ -1376,6 +1382,10 @@ private struct Composer: View {
     /// The highlighted row of the model list `/model` opens over the box,
     /// or nil while it's closed.
     @State private var modelPicker: Int?
+    /// The highlighted row of the agent's permissions picker, while it's open.
+    @State private var permissionRow = 0
+    /// The permissions, for the key monitor, which sees state only.
+    @State private var permissionControls: ChatPermissions?
     /// A model chosen in that list. Checked against the session before it
     /// goes on to `modelRequest`.
     @State private var chosenModel: ModelChoice?
@@ -1799,7 +1809,16 @@ private struct Composer: View {
             // Shown whenever it's open, not only while the box has focus:
             // focus arrives a beat after a click on the model pill, too
             // late for the animation. Losing focus closes it (below).
-            if let row = modelPicker {
+            if let permissions, let picker = permissions.picker {
+                GlassEffectContainer {
+                    PermissionList(picker: picker, highlighted: min(permissionRow, picker.options.count - 1),
+                                   pick: { permissions.choose($0, picker) }, highlight: { permissionRow = $0 })
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(Self.listTransition(from: .bottomTrailing))
+                .frame(height: 0, alignment: .bottom)
+                .offset(y: -8)
+            } else if let row = modelPicker {
                 // Its own glass group, so the panel and what's in it grow
                 // as one piece.
                 GlassEffectContainer {
@@ -1841,6 +1860,14 @@ private struct Composer: View {
         .animation(.easeOut(duration: 0.12), value: suggestions == nil)
         // Opening takes a moment longer than closing, which gets out of the way.
         .animation(.easeOut(duration: modelPicker == nil ? 0.11 : 0.18), value: modelPicker == nil)
+        .animation(.easeOut(duration: permissions?.picker == nil ? 0.11 : 0.18), value: permissions?.picker == nil)
+        // The list follows the terminal: a confirmation replaces it, and
+        // picking or backing out closes it there.
+        .onChange(of: permissions?.picker, initial: true) { _, picker in
+            permissionRow = picker?.current ?? 0
+            permissionControls = permissions
+        }
+        .onChange(of: session.id) { _, _ in permissionControls = permissions }
         .onChange(of: focused) { _, isFocused in
             if !isFocused { modelPicker = nil }
         }
@@ -1915,6 +1942,8 @@ private struct Composer: View {
         let highlighted = $highlighted
         let dismissedFor = $dismissedFor
         let modelPicker = $modelPicker
+        let permissionRow = $permissionRow
+        let permissionControls = $permissionControls
         let chosenModel = $chosenModel
         let pickerEffort = $pickerEffort
         let effortChanged = $effortChanged
@@ -1928,6 +1957,25 @@ private struct Composer: View {
             // While dictating: Space (with the key held) goes hands-free,
             // and Escape throws the recording away.
             if focused.wrappedValue, Dictation.shared.keyDown(event) { return nil }
+            // While the agent's permissions picker shows: up and down move,
+            // Return or a number picks, Escape backs out of it. Other keys
+            // type as usual.
+            if focused.wrappedValue, let controls = permissionControls.wrappedValue, let picker = controls.picker {
+                let count = picker.options.count
+                let row = min(permissionRow.wrappedValue, count - 1)
+                let plain = modifiers.subtracting([.numericPad, .function]).isEmpty
+                switch event.keyCode {
+                case 125 where plain: permissionRow.wrappedValue = (row + 1) % count; return nil
+                case 126 where plain: permissionRow.wrappedValue = (row + count - 1) % count; return nil
+                case 36 where plain, 76 where plain: controls.choose(row, picker); return nil
+                case 53: controls.toggle(); return nil
+                default:
+                    if plain, let digit = event.characters.flatMap(Int.init), (1...count).contains(digit) {
+                        controls.choose(digit - 1, picker)
+                        return nil
+                    }
+                }
+            }
             // While the model list shows: up and down move, left and right
             // change the effort, Return or a number switches, Escape closes
             // it. Any other key closes it and types.
@@ -2444,6 +2492,144 @@ private struct ModePill: View {
 
     /// The same color as the model beside it, whatever the mode.
     private var tint: Color { hovering ? palette.ink : palette.inkMuted }
+}
+
+/// The permission profile, beside the model, for an agent that switches
+/// profiles in a picker of its own. It reads "Permissions" until the
+/// picker has been open once and marked the current one.
+private struct ProfilePill: View {
+    @Environment(\.companionPalette) private var palette
+    let permissions: ChatPermissions
+    let agentName: String
+    let canOpen: Bool
+    /// After a click: the list takes the keyboard.
+    let clicked: () -> Void
+    @State private var hovering = false
+
+    private var isOpen: Bool { permissions.picker != nil }
+
+    var body: some View {
+        Button {
+            permissions.toggle()
+            clicked()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "shield")
+                    .font(.ui(size: 9, weight: .semibold))
+                Text(permissions.profile ?? "Permissions")
+                    .font(.ui(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                if permissions.isOpening {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.7)
+                        .frame(width: 8, height: 8)
+                } else {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.ui(size: 8, weight: .semibold))
+                }
+            }
+            .foregroundStyle(hovering || isOpen ? palette.ink : palette.inkMuted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(hovering || isOpen ? palette.raised : .clear, in: Capsule())
+            .contentShape(Capsule())
+            .animation(.easeInOut(duration: 0.15), value: permissions.profile)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .disabled(!isOpen && !canOpen)
+        .help(permissions.profile.map { "\($0). Change \(agentName)'s permissions (/permissions in the terminal)" }
+              ?? "Change \(agentName)'s permissions (/permissions in the terminal)")
+        .accessibilityLabel(permissions.profile.map { "Permissions \($0)" } ?? "Permissions")
+    }
+}
+
+/// The agent's permission profiles, floating above the message box while
+/// its picker is open in the terminal. Picking one here picks it there.
+private struct PermissionList: View {
+    @Environment(\.companionPalette) private var palette
+    let picker: TerminalPermissionPicker
+    let highlighted: Int
+    let pick: (Int) -> Void
+    let highlight: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 5) {
+                if picker.isConfirmation {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.ui(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.waiting)
+                }
+                Text(picker.title)
+                    .font(.ui(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 4)
+            if let note = picker.note {
+                Text(note)
+                    .font(.ui(size: 12))
+                    .foregroundStyle(palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+            }
+            ForEach(Array(picker.options.enumerated()), id: \.offset) { index, option in
+                row(option, index: index)
+            }
+            Text("↑↓ to move · Return to choose · Esc to close")
+                .font(.ui(size: Theme.TypeScale.meta))
+                .foregroundStyle(palette.inkMuted.opacity(0.8))
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+        }
+        .padding(5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
+    }
+
+    private func row(_ option: TerminalPermissionPicker.Option, index: Int) -> some View {
+        let isCurrent = index == picker.current
+        return Button { pick(index) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(index + 1).")
+                    .font(.ui(size: 12).monospacedDigit())
+                    .foregroundStyle(palette.inkMuted)
+                HStack(spacing: 4) {
+                    Text(option.label)
+                        .font(.ui(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                    if isCurrent {
+                        Image(systemName: "checkmark")
+                            .font(.ui(size: 10, weight: .bold))
+                            .foregroundStyle(palette.accent)
+                    }
+                }
+                .frame(minWidth: 96, alignment: .leading)
+                if let detail = option.detail {
+                    Text(detail)
+                        .font(.ui(size: 12))
+                        .foregroundStyle(palette.inkMuted)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                .fill(index == highlighted ? palette.accent.opacity(0.16) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ListRowPress())
+        .onHover { if $0 { highlight(index) } }
+        .accessibilityLabel(isCurrent ? "\(option.label), current" : option.label)
+    }
 }
 
 /// A row in one of the lists above the message box, dimmed while the

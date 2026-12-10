@@ -93,10 +93,23 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     func answerSteps(questions: [CompanionQuestion], answers: [CompanionAnswer]) -> Result<[AnswerStep], AnswerProblem>
 }
 
-nonisolated struct TerminalPermissionPicker {
-    static let questionHeader = "Permissions"
-    let question: CompanionQuestion
-    let keys: [TerminalSurfaceView.SpecialKey]
+/// An agent's list of permission profiles, open in its terminal, or the
+/// confirmation it asks before a riskier one takes effect.
+nonisolated struct TerminalPermissionPicker: Equatable {
+    struct Option: Equatable {
+        let label: String
+        var detail: String?
+        /// What picks it in the terminal.
+        let key: TerminalSurfaceView.SpecialKey
+    }
+    let title: String
+    /// What a confirmation warns about.
+    let note: String?
+    let options: [Option]
+    /// The profile the session has now, when the list marks one.
+    let current: Int?
+    /// A confirmation's first option goes ahead and its last backs out.
+    let isConfirmation: Bool
 }
 
 /// One thing to do in an agent's picker: press a key, or type text.

@@ -111,11 +111,33 @@ struct CodexTerminalDriverTests {
               enter select · esc back
             """
         let picker = try #require(driver.permissionPicker(in: screen))
-        #expect(picker.question.options.map(\.label) == ["Ask for approval (current)", "project-review", "Close permissions"])
-        #expect(picker.question.options[0].description == "Read and edit workspace files and run commands, with approval required for internet access.")
-        #expect(picker.keys == [.digit(2), .digit(3), .escape])
+        #expect(picker.title == "Permissions")
+        #expect(!picker.isConfirmation)
+        #expect(picker.options.map(\.label) == ["Ask for approval", "project-review"])
+        #expect(picker.current == 0)
+        #expect(picker.options[0].detail == "Read and edit workspace files and run commands, with approval required for internet access.")
+        #expect(picker.options[1].detail == "Configured permission profile")
+        #expect(picker.options.map(\.key) == [.digit(2), .digit(3)])
         #expect(driver.permissionPicker(in: screen + "\nme@mac Bench %") == nil)
         #expect(driver.permissionPicker(in: try self.screen("composer-empty")) == nil)
+    }
+
+    @Test func aGreyedOutRowIndentedLikeADescriptionStaysOut() throws {
+        // A disabled row indented further than usual still starts before
+        // the description column, so it isn't read as more description.
+        let screen = """
+            Update Model Permissions
+
+            › 1. Read Only (current)  Read files only.
+                   Full Access        Unavailable on this server
+              2. Default              Edit files and run commands.
+
+              enter select · esc back
+            """
+        let picker = try #require(driver.permissionPicker(in: screen))
+        #expect(picker.options.map(\.label) == ["Read Only", "Default"])
+        #expect(picker.options[0].detail == "Read files only.")
+        #expect(picker.current == 0)
     }
 
     @Test func keepsTheSeparateFullAccessConfirmation() throws {
@@ -130,10 +152,13 @@ struct CodexTerminalDriverTests {
               enter select · esc back
             """
         let picker = try #require(driver.permissionPicker(in: screen))
-        #expect(picker.question.question == "Enable full access?")
-        #expect(picker.question.options.map(\.label) == ["Yes, continue anyway", "Cancel"])
-        #expect(picker.question.options[0].description == "When Codex runs with full access, it can edit any file on your computer and run commands with network, without your approval.")
-        #expect(picker.keys == [.digit(1), .digit(2)])
+        #expect(picker.title == "Enable full access?")
+        #expect(picker.isConfirmation)
+        #expect(picker.current == nil)
+        #expect(picker.options.map(\.label) == ["Yes, continue anyway", "Cancel"])
+        #expect(picker.note == "When Codex runs with full access, it can edit any file on your computer and run commands with network, without your approval.")
+        #expect(picker.options[0].detail == "Apply full access for this session")
+        #expect(picker.options.map(\.key) == [.digit(1), .digit(2)])
         #expect(driver.permissionPicker(in: screen.replacingOccurrences(of: "2. Cancel", with: "   Cancel")) == nil)
     }
 

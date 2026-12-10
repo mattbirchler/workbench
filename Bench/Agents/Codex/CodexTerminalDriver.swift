@@ -79,45 +79,55 @@ nonisolated struct CodexTerminalDriver: AgentTerminalDriver {
     func permissionPicker(in screen: String?) -> TerminalPermissionPicker? {
         guard let screen, screen.contains("enter select · esc back") else { return nil }
         let lines = screen.components(separatedBy: "\n")
+        let listTitle = "Update Model Permissions"
         let confirmationTitle = "Enable full access?"
-        let headings = ["Update Model Permissions", confirmationTitle]
         guard let end = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
               lines[end].trimmingCharacters(in: .whitespaces) == "enter select · esc back",
-              let heading = lines[..<end].lastIndex(where: { headings.contains($0.trimmingCharacters(in: .whitespaces)) }) else { return nil }
+              let heading = lines[..<end].lastIndex(where: { [listTitle, confirmationTitle].contains($0.trimmingCharacters(in: .whitespaces)) }) else { return nil }
 
         let isConfirmation = lines[heading].trimmingCharacters(in: .whitespaces) == confirmationTitle
         let headingIndent = lines[heading].prefix(while: \.isWhitespace).count
-        var options: [CompanionQuestion.Option] = []
-        var keys: [Key] = []
+        var options: [TerminalPermissionPicker.Option] = []
+        var current: Int?
+        /// Where the last row's description starts, so a line indented to
+        /// it continues that description and anything less doesn't.
+        var detailColumn: Int?
         var warning: [String] = []
         for line in lines[(heading + 1)..<end] {
             let text = line.trimmingCharacters(in: .whitespaces)
             // Codex only numbers enabled rows. Use the printed number because
             // the order and availability of profiles are session-specific.
             if let row = text.wholeMatch(of: #/›?\s*([1-9])\.\s+(.+?)(?:\s{2,}(.+))?/#), let number = Int(row.1) {
-                options.append(.init(label: String(row.2), description: row.3.map(String.init)))
-                keys.append(.digit(number))
+                var label = String(row.2)
+                if label.hasSuffix(" (current)") {
+                    label.removeLast(" (current)".count)
+                    current = options.count
+                }
+                options.append(.init(label: label, detail: row.3.map(String.init), key: .digit(number)))
+                detailColumn = row.3.flatMap { detail in line.range(of: detail).map { line.distance(from: line.startIndex, to: $0.lowerBound) } }
             } else if !text.isEmpty {
                 if isConfirmation && options.isEmpty {
                     // The centered dialog can leave parts of the underlying
                     // composer visible on either side of the warning.
                     let content = line.dropFirst(headingIndent).trimmingCharacters(in: .whitespaces)
                     warning.append(content.components(separatedBy: "  ")[0])
-                } else if let last = options.indices.last, line.hasPrefix("      ") {
-                    options[last].description = [options[last].description, text].compactMap { $0 }.joined(separator: " ")
+                } else if let last = options.indices.last, let detailColumn,
+                          line.prefix(while: \.isWhitespace).count >= detailColumn {
+                    options[last].detail = [options[last].detail, text].compactMap { $0 }.joined(separator: " ")
+                } else {
+                    // A row Codex greys out, like a profile this server
+                    // doesn't allow. It has no number to press.
+                    detailColumn = nil
                 }
             }
         }
         if isConfirmation {
             guard options.map(\.label) == ["Yes, continue anyway", "Cancel"] else { return nil }
-            if !warning.isEmpty { options[0].description = warning.joined(separator: " ") }
-        } else {
-            options.append(.init(label: "Close permissions"))
-            keys.append(.escape)
+            return TerminalPermissionPicker(title: confirmationTitle, note: warning.isEmpty ? nil : warning.joined(separator: " "),
+                                            options: options, current: nil, isConfirmation: true)
         }
-        let question = CompanionQuestion(question: isConfirmation ? confirmationTitle : "Codex permissions",
-                                         header: TerminalPermissionPicker.questionHeader, options: options, allowsOther: false)
-        return TerminalPermissionPicker(question: question, keys: keys)
+        guard !options.isEmpty else { return nil }
+        return TerminalPermissionPicker(title: "Permissions", note: nil, options: options, current: current, isConfirmation: false)
     }
 
     func startupPrompt(in screen: String) -> StartupPrompt? {
