@@ -1004,8 +1004,9 @@ final class AppStore {
 
     /// Brings a project's worktrees in line with what git lists. Ones you
     /// made yourself are added with no tabs, so nothing starts until you
-    /// open them. Ones that have since gone away are dropped, unless they
-    /// still have tabs open.
+    /// open them. Ones that have since gone away, including agents' ones
+    /// removed outside Workbench, are dropped, unless they still have tabs
+    /// open.
     func syncWorktrees(of parentID: UUID, listed: [WorktreeList.Entry]) {
         guard let parentIndex = projects.firstIndex(where: { $0.id == parentID && !$0.isWorktree }),
               WorktreeList.isMainWorktree(projects[parentIndex].path, of: listed) else { return }
@@ -1022,11 +1023,19 @@ final class AppStore {
             changed = true
         }
 
-        for worktree in worktrees(of: parentID) where worktree.isExternalWorktree {
+        for worktree in worktrees(of: parentID) {
             let entry = byPath[WorktreeList.resolved(worktree.path)]
-            if entry == nil || !fileManager.fileExists(atPath: worktree.path) {
+            let isThere = fileManager.fileExists(atPath: worktree.path)
+            // An agent's worktree goes only once git has forgotten it too,
+            // as after `git worktree remove` in a terminal. One git still
+            // lists may be on a drive that isn't plugged in, and dropping it
+            // would bring it back as made outside Workbench, which Workbench
+            // won't clean up.
+            let isGone = worktree.isExternalWorktree ? (entry == nil || !isThere) : (entry == nil && !isThere)
+            if isGone {
                 if worktree.tabs.isEmpty { removeProject(worktree.id) }
-            } else if entry?.branch != worktree.branch, let index = projects.firstIndex(where: { $0.id == worktree.id }) {
+            } else if worktree.isExternalWorktree, entry?.branch != worktree.branch,
+                      let index = projects.firstIndex(where: { $0.id == worktree.id }) {
                 projects[index].branch = entry?.branch
                 changed = true
             }
