@@ -22,6 +22,12 @@ struct CodexProvider: AgentProvider {
     let program = "codex"
     /// What new Codex tabs run in place of plain `codex`.
     let commandKey = "codexCommand"
+    nonisolated var managedCommandOptions: [String: String] {
+        [
+            "exec": "exec makes Codex run one task and quit.",
+            "resume": "Workbench resumes sessions itself, so leave out resume.",
+        ]
+    }
     let missingProgramNote = "Workbench could not find Codex. Install it from https://developers.openai.com/codex/cli then open a new Codex tab."
     /// Codex's accounts are `CODEX_HOME` folders (`CodexAccounts`).
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String {

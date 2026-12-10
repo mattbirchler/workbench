@@ -22,6 +22,9 @@ protocol AgentProvider: Sendable {
     var program: String { get }
     /// The saved setting that holds your own command, when you have one.
     var commandKey: String { get }
+    /// Flags or subcommands Workbench manages itself (or that stop a tab
+    /// from staying interactive), paired with the warning shown in Settings.
+    nonisolated var managedCommandOptions: [String: String] { get }
     /// Printed in the tab when `program` isn't installed.
     var missingProgramNote: String { get }
     /// What to type before the program to start it signed in to a tab's
@@ -77,6 +80,7 @@ struct AgentWording {
 
 extension AgentProvider {
     nonisolated var isHidden: Bool { false }
+    nonisolated var managedCommandOptions: [String: String] { [:] }
     nonisolated var hookInstaller: (any AgentHookInstaller)? { nil }
     nonisolated func hookEvent(_ event: [String: Any]) -> [String: Any] { event }
 

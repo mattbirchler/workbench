@@ -18,6 +18,7 @@ struct ClaudeProvider: AgentProvider {
     /// Settings > Claude: what new Claude tabs run in place of plain `claude`,
     /// like `claude --permission-mode acceptEdits` or a wrapper script.
     let commandKey = "claudeCommand"
+    nonisolated var managedCommandOptions: [String: String] { ClaudeCommandCheck.managedOptions }
     let missingProgramNote = "Workbench could not find Claude Code. Install it from https://claude.com/product/claude-code then open a new Claude tab."
 
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String { claude.shellPrefix }

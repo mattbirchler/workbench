@@ -29,7 +29,6 @@ struct ProviderLeakTests {
         "Views/ClaudeAccountsSettings.swift|Tools.path(\"claude\")": 2,
         "Views/ChatStatusCard.swift|Tools.path(\"claude\")": 1,
         "Views/ClaudeSignInSheet.swift|Tools.path(\"claude\")": 2,
-        "Views/SettingsPage.swift|Agents.claude": 1,
     ]
 
     private static var appFolder: URL {

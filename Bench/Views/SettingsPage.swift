@@ -1007,45 +1007,11 @@ private struct AgentPluginRow: View {
     }
 }
 
-/// The command an agent's new tabs run.
-private struct AgentCommandRow: View {
-    let name: String
-    let program: String
-    @AppStorage private var command: String
-
-    init(name: String, program: String, key: String) {
-        self.name = name
-        self.program = program
-        _command = AppStorage(wrappedValue: "", key)
-    }
-
-    var body: some View {
-        SettingsRow(title: "\(name) command",
-                    detail: "What new \(name) tabs run. Leave it empty for plain \(program).",
-                    more: "For example, your own wrapper script, or \(program) with options you always want. Workbench adds its own options after it. It never changes \(name)'s own settings.") {
-            VStack(alignment: .trailing, spacing: 6) {
-                TextField("", text: $command, prompt: Text(program))
-                    .accessibilityLabel("\(name) command")
-                    .font(.ui(size: 12, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .frame(width: 320)
-                Button("Use Default") { command = "" }
-                    .controlSize(.small)
-                    .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityHint("Goes back to plain \(program).")
-            }
-        }
-    }
-}
-
 /// Which agent new tabs run, shown once there's more than one to choose.
 private struct AgentChoiceSettings: View {
     @AppStorage(Agents.defaultAgentKey) private var defaultAgent = AgentID.claude.rawValue
-    /// Bumped when a switch changes, so the rows under it redraw.
+    /// Bumped when a switch changes, so the rows redraw.
     @State private var refresh = 0
-    /// Tells the page, whose Advanced rows depend on the switches too.
-    var changed: () -> Void = {}
     var check = SetupCheck.shared
 
     var body: some View {
@@ -1053,13 +1019,12 @@ private struct AgentChoiceSettings: View {
         SettingsGroup(title: "Coding Agents",
                       footer: "Workbench is built for Claude Code. Codex and Antigravity support is in beta: the everyday work is there, and a few things, like their own questions and plans, still happen in the terminal. Installing an agent here runs its own installer in a small terminal.") {
             ForEach(check.agents) { agent in
-                AgentStatusRow(agent: agent)
+                AgentStatusRow(agent: agent, provider: Agents.provider(agent.id), isOffered: Agents.isOffered(agent.id))
             }
             // A switch for an agent that's here but you'd rather not see.
             ForEach(Agents.optional.filter { AgentPrograms.isInstalled($0.program) }, id: \.id) { agent in
                 AgentSwitchRow(name: agent.name, isOn: Agents.isOffered(agent.id), key: Agents.switchKey(for: agent.id)) {
                     refresh += 1
-                    changed()
                 }
             }
             // An agent that needs Workbench's hooks installed, with your say-so.
@@ -1087,9 +1052,34 @@ private struct AgentChoiceSettings: View {
     }
 }
 
-/// One agent: whether it's ready, and a way to install it or sign in.
+/// One agent: whether it's ready, a way to install it or sign in, and an
+/// inline disclosure for the command its new tabs run.
 private struct AgentStatusRow: View {
     let agent: AgentSetup
+    let provider: (any AgentProvider)?
+    let isOffered: Bool
+    @AppStorage private var command: String
+    @State private var isCommandOpen = false
+    @State private var isCommandHovering = false
+    @Environment(AppStore.self) private var store
+    @Environment(\.settingsHighlight) private var highlight
+
+    init(agent: AgentSetup, provider: (any AgentProvider)?, isOffered: Bool) {
+        self.agent = agent
+        self.provider = provider
+        self.isOffered = isOffered
+        _command = AppStorage(wrappedValue: "", provider?.commandKey ?? "agentCommand.\(agent.id.rawValue)")
+    }
+
+    private var trimmedCommand: String {
+        command.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasCustomCommand: Bool { !trimmedCommand.isEmpty }
+
+    private var commandTitle: String? {
+        provider.map { "\($0.name) command" }
+    }
 
     private var detail: String {
         switch agent.state {
@@ -1100,39 +1090,171 @@ private struct AgentStatusRow: View {
         }
     }
 
+    @ViewBuilder private var statusAccessory: some View {
+        switch agent.state {
+        case .checking:
+            ProgressView().controlSize(.small)
+        case .ready:
+            Label("Ready", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(Theme.Status.done)
+                .font(.ui(size: 12, weight: .medium))
+        case .signedOut:
+            AgentSetupButton(agent: agent, action: .signIn)
+        case .notInstalled:
+            AgentSetupButton(agent: agent, action: .install)
+        }
+    }
+
     var body: some View {
-        SettingsRow(title: agent.title, detail: detail) {
-            switch agent.state {
-            case .checking:
-                ProgressView().controlSize(.small)
-            case .ready:
-                Label("Ready", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Theme.Status.done)
-                    .font(.ui(size: 12, weight: .medium))
-            case .signedOut:
-                AgentSetupButton(agent: agent, action: .signIn)
-            case .notInstalled:
-                AgentSetupButton(agent: agent, action: .install)
+        let warnings = provider.map { ClaudeCommandCheck.warnings(for: command, provider: $0) } ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsRow(title: agent.title, detail: detail) {
+                HStack(spacing: 10) {
+                    statusAccessory
+                    if isOffered, let provider {
+                        commandToggleButton(for: provider)
+                    }
+                }
+            }
+            if isOffered, let provider, !isCommandOpen, hasCustomCommand {
+                commandPreviewChip(for: provider, warnings: warnings)
+            }
+            if isOffered, let provider, isCommandOpen {
+                commandEditor(for: provider, warnings: warnings)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .onChange(of: store.settingsTarget, initial: true) { _, target in
+            if isOffered, let commandTitle, let target, target.page == .claude, target.target == commandTitle {
+                withAnimation(Theme.Motion.layout) { isCommandOpen = true }
+            }
+        }
+        .onChange(of: isOffered) { _, offered in
+            if !offered { isCommandOpen = false }
+        }
+    }
+
+    private func commandToggleButton(for provider: any AgentProvider) -> some View {
+        Button {
+            withAnimation(Theme.Motion.layout) { isCommandOpen.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.right")
+                    .font(.ui(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isCommandOpen ? 90 : 0))
+                    .frame(width: 9)
+                Text("Command")
+                    .font(.ui(size: 12, weight: .medium))
+                    .foregroundStyle(isCommandOpen || hasCustomCommand ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                .fill(Color.primary.opacity(isCommandOpen || isCommandHovering ? 0.06 : 0.03)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                .strokeBorder(Color.primary.opacity(isCommandOpen ? 0.14 : 0.07)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableChip)
+        .onHover { isCommandHovering = $0 }
+        .animation(Theme.Motion.hover, value: isCommandHovering)
+        .accessibilityLabel("\(provider.name) command")
+        .accessibilityValue(isCommandOpen ? "Open" : (hasCustomCommand ? trimmedCommand : "Default"))
+    }
+
+    private func commandPreviewChip(for provider: any AgentProvider, warnings: [String]) -> some View {
+        Button {
+            withAnimation(Theme.Motion.layout) { isCommandOpen = true }
+        } label: {
+            HStack(spacing: 6) {
+                if !warnings.isEmpty {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.ui(size: 11))
+                        .foregroundStyle(Theme.Status.waiting)
+                }
+                Text("Runs")
+                    .font(.ui(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(trimmedCommand)
+                    .font(.ui(size: 11, design: .monospaced))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                .fill(Color.primary.opacity(0.045)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                .strokeBorder(warnings.isEmpty ? Color.primary.opacity(0.07) : Theme.Status.waiting.opacity(0.45)))
+        }
+        .buttonStyle(.pressableChip)
+        .accessibilityLabel("\(provider.name) command: \(trimmedCommand)")
+        .accessibilityHint("Opens the launch command editor.")
+    }
+
+    private func commandEditor(for provider: any AgentProvider, warnings: [String]) -> some View {
+        let title = "\(provider.name) command"
+        let isHighlighted = highlight == title
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.ui(size: 12, weight: .medium))
+                SettingsInfoButton(title: title,
+                                   text: "For example, your own wrapper script, or \(provider.program) with options you always want. Workbench adds its own options after it, so a wrapper needs to pass them on to \(provider.program). It never changes \(provider.name)'s own settings.")
+            }
+            HStack(spacing: 8) {
+                TextField("", text: $command, prompt: Text(provider.program))
+                    .accessibilityLabel(title)
+                    .font(.ui(size: 12, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                Button("Use Default") { command = "" }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(!hasCustomCommand)
+                    .accessibilityHint("Goes back to plain \(provider.program).")
+            }
+            Text("What new \(provider.name) tabs run. Leave it empty for plain \(provider.program).")
+                .font(.ui(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(warnings, id: \.self) { warning in
+                        Label {
+                            Text(warning)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Theme.Status.waiting)
+                        }
+                        .font(.ui(size: 12))
+                    }
+                }
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            .fill(isHighlighted ? Theme.accent.opacity(0.16) : Color.primary.opacity(0.03)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            .strokeBorder(isHighlighted ? Theme.accent.opacity(0.55) : Color.primary.opacity(0.07)))
+        .settingsTarget(isHighlighted)
     }
 }
 
 private struct ClaudeSettings: View {
-    @Environment(AppStore.self) private var store
     @AppStorage(AppStore.newTabsShowChatKey) private var newTabsShowChat = false
     @AppStorage(Recaps.enabledKey) private var writesRecaps = true
-    @AppStorage(Agents.claude.commandKey) private var claudeCommand = ""
     /// Empty until the first artifact click asks.
     @AppStorage(ArtifactLinks.targetKey) private var artifactTarget = ""
 
-    /// Bumped when an agent is switched on or off, so its command row
-    /// comes and goes.
-    @State private var refresh = 0
-
     var body: some View {
-        let _ = refresh
-        AgentChoiceSettings { refresh += 1 }
+        AgentChoiceSettings()
         SettingsGroup(title: "Agent Tabs") {
             SettingsRow(title: "Show new agent tabs as",
                         detail: "Chat shows the conversation with cards for questions and permissions.",
@@ -1168,44 +1290,7 @@ private struct ClaudeSettings: View {
         if FeedbackAgent.isAvailable {
             FeedbackAgentSettings()
         }
-        SettingsAdvanced(page: .claude, summary: "Your own agent commands, and where worktrees go.") {
-            SettingsGroup(title: "Commands") {
-                SettingsRow(title: "Claude command",
-                            detail: "What new Claude tabs run. Leave it empty for plain claude.",
-                            more: "For example, claude --permission-mode acceptEdits or your own wrapper script. Workbench adds its own options after it, so a wrapper needs to pass them on to claude.") {
-                    VStack(alignment: .trailing, spacing: 6) {
-                        TextField("", text: $claudeCommand, prompt: Text("claude"))
-                            .accessibilityLabel("Command")
-                            .font(.ui(size: 12, design: .monospaced))
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            .frame(width: 320)
-                        Button("Use Default") { claudeCommand = "" }
-                            .controlSize(.small)
-                            .disabled(claudeCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .accessibilityHint("Goes back to plain claude.")
-                    }
-                }
-                let warnings = ClaudeCommandCheck.warnings(for: claudeCommand)
-                if !warnings.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(warnings, id: \.self) { warning in
-                            Label {
-                                Text(warning)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(Theme.Status.waiting)
-                            }
-                            .font(.ui(size: 12))
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                ForEach(Agents.offered.filter { $0.id != AgentID.standard }, id: \.id) { agent in
-                    AgentCommandRow(name: agent.name, program: agent.program, key: agent.commandKey)
-                }
-            }
+        SettingsAdvanced(page: .claude, summary: "Where worktrees go and whether removed ones go to the Trash.") {
             WorktreeFolderSettings()
         }
     }

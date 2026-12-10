@@ -1,11 +1,11 @@
 import Foundation
 
-/// Looks over the command typed in Settings > Claude > Command for mistakes
-/// that would break Claude tabs, or start Claude without Workbench's own
+/// Looks over the command typed in Settings > Agents for mistakes that
+/// would break agent tabs, or start an agent without Workbench's own
 /// options. It only warns: the command still runs as typed.
 nonisolated enum ClaudeCommandCheck {
-    /// Options Workbench passes itself, or that stop a tab from working
-    /// like a normal Claude session.
+    /// Options Workbench passes itself for Claude, or that stop a tab from
+    /// working like a normal Claude session.
     static let managedOptions: [String: String] = [
         "-p": "-p makes Claude print one reply and quit.",
         "--print": "--print makes Claude print one reply and quit.",
@@ -15,33 +15,46 @@ nonisolated enum ClaudeCommandCheck {
         "--continue": "Workbench resumes sessions itself, so leave out --continue.",
     ]
 
+    /// Plain-language problems with `command` for an agent provider.
+    @MainActor
+    static func warnings(for command: String, provider: any AgentProvider,
+                         exists: (String) -> Bool = programExists) -> [String] {
+        warnings(for: command, agentName: provider.name, program: provider.program,
+                 managedOptions: provider.managedCommandOptions, exists: exists)
+    }
+
     /// Plain-language problems with `command`, most serious first. Empty
     /// when it looks fine. `exists` says whether a program name or path
     /// can be run on this Mac.
-    static func warnings(for command: String, exists: (String) -> Bool = programExists) -> [String] {
+    static func warnings(for command: String,
+                         agentName: String = "Claude",
+                         program expectedProgram: String = "claude",
+                         managedOptions: [String: String] = managedOptions,
+                         exists: (String) -> Bool = programExists) -> [String] {
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return [] }
         let scan = scan(command)
         var result: [String] = []
 
         if let quote = scan.openQuote {
-            result.append("A \(quote) quote isn't closed, so the tab will wait for more input instead of starting Claude.")
+            result.append("A \(quote) quote isn't closed, so the tab will wait for more input instead of starting \(agentName).")
         } else if command.hasSuffix("\\") {
-            result.append("It ends with \\, so the tab will wait for more input instead of starting Claude.")
+            result.append("It ends with \\, so the tab will wait for more input instead of starting \(agentName).")
         }
         if scan.hasComment {
-            result.append("Everything after # is ignored by the shell, including the options Workbench adds, so Workbench won't see what Claude is doing.")
+            result.append("Everything after # is ignored by the shell, including the options Workbench adds, so Workbench won't see what \(agentName) is doing.")
         }
         if let op = scan.operators.first {
-            result.append("Workbench adds its options to the end of the line, so with \(op) they reach the last command instead of claude.")
+            result.append("Workbench adds its options to the end of the line, so with \(op) they reach the last command instead of \(expectedProgram).")
         }
         // The program is the first word that isn't a VAR=value setting.
-        if scan.openQuote == nil,
-           let program = scan.words.first(where: { !isAssignment($0) }), !exists(program) {
-            result.append("Workbench can't find \(program) on this Mac. If it's a shell alias or function, you can ignore this.")
+        let programIndex = scan.words.firstIndex(where: { !isAssignment($0) })
+        if scan.openQuote == nil, let index = programIndex, !exists(scan.words[index]) {
+            result.append("Workbench can't find \(scan.words[index]) on this Mac. If it's a shell alias or function, you can ignore this.")
         }
         var seen = Set<String>()
-        for word in scan.words {
+        let arguments = programIndex.map { scan.words.dropFirst($0 + 1) } ?? scan.words[...]
+        for word in arguments {
             let name = String(word.split(separator: "=", maxSplits: 1).first ?? "")
             if let note = managedOptions[name], seen.insert(note).inserted { result.append(note) }
         }

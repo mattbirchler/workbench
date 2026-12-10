@@ -25,6 +25,8 @@ struct SettingsTransferTests {
         let defaults = defaults()
         defaults.set(true, forKey: "newClaudeTabsShowChat")
         defaults.set("claude --permission-mode plan", forKey: "claudeCommand")
+        defaults.set("codex --model o3", forKey: "codexCommand")
+        defaults.set("agy --model gemini-4-neon", forKey: "antigravityCommand")
         defaults.set("/Users/old/Worktrees", forKey: "worktreesFolder")
         defaults.set(1.25, forKey: "chatTextScale")
         defaults.set(30, forKey: "usage.days")
@@ -42,6 +44,8 @@ struct SettingsTransferTests {
         let archive = try export([.projects, .settings], from: try oldMac())
         #expect(Set(archive.sections.keys) == [.projects, .settings])
         #expect(archive.sections[.settings]?.preferences["claudeCommand"] == .string("claude --permission-mode plan"))
+        #expect(archive.sections[.settings]?.preferences["codexCommand"] == .string("codex --model o3"))
+        #expect(archive.sections[.settings]?.preferences["antigravityCommand"] == .string("agy --model gemini-4-neon"))
         #expect(archive.sections[.settings]?.preferences["newClaudeTabsShowChat"] == .bool(true))
         #expect(archive.sections[.settings]?.preferences["usage.days"] == .int(30))
         // Nothing outside the lists, like window sizes.
@@ -70,6 +74,8 @@ struct SettingsTransferTests {
         #expect(!state.contains("old"))
         #expect(FileManager.default.fileExists(atPath: support.appendingPathComponent("remote-macs.json").path))
         #expect(defaults.string(forKey: "claudeCommand") == "claude --permission-mode plan")
+        #expect(defaults.string(forKey: "codexCommand") == "codex --model o3")
+        #expect(defaults.string(forKey: "antigravityCommand") == "agy --model gemini-4-neon")
         #expect(defaults.string(forKey: "worktreesFolder") == "/Users/new/Worktrees")
         #expect(defaults.bool(forKey: "newClaudeTabsShowChat"))
         #expect(defaults.double(forKey: "chatTextScale") == 1.25)
@@ -133,7 +139,7 @@ struct SettingsTransferTests {
             Chime.enabledKey, Chime.Kind.finished.key, Chime.Kind.needsYou.key,
             TerminalTheme.sourceKey, TerminalTheme.lightThemeKey, TerminalTheme.darkThemeKey, TerminalTheme.matchKey,
             ChatTypography.textFontKey, ChatTypography.codeFontKey, ChatTypography.scaleKey,
-            AppStore.newTabsShowChatKey, Agents.claude.commandKey, Recaps.enabledKey, SessionKeeper.enabledKey,
+            AppStore.newTabsShowChatKey, Agents.claude.commandKey, Agents.codex.commandKey, Agents.antigravity.commandKey, Recaps.enabledKey, SessionKeeper.enabledKey,
             TerminalManager.resumesAtLaunchKey, WorktreeCleaner.autoCleanKey, Worktrees.chosenFolderKey, Editors.chosenKey,
             Updater.installsWhenIdleKey, PlanUsageMonitor.budgetKey, PlanUsageMonitor.shownKey, PlanUsageMonitor.paceKey,
             MacActivity.shownKey, SimulatorWatch.shownKey, Analytics.optedOutKey,
