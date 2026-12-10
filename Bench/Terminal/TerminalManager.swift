@@ -344,6 +344,8 @@ final class TerminalSession: TerminalSurfaceDelegate {
     @ObservationIgnored var wasOnScreen = false
     @ObservationIgnored var sawOnScreen = false
     @ObservationIgnored var looksOffScreen = 0
+    /// Looks in a row that found the agent idle while its hooks said working.
+    @ObservationIgnored var idleLooks = 0
     /// The tab is waiting because of a question read off its screen.
     @ObservationIgnored private var askingOnScreen = false
 
@@ -617,6 +619,18 @@ final class TerminalManager {
             let screen = session.view.visibleText()
             let onScreen = agent.driver.isOnScreen(screen)
             session.noteApproval(onScreen: onScreen ? agent.driver.approval(in: screen) : nil)
+            // A turn you interrupt ends with no hook. A few looks in a
+            // row at an agent with nothing to do, while the hooks still
+            // say it's working, and the turn is over.
+            if onScreen, session.claudeState == .working, agent.driver.isIdle(in: screen) {
+                session.idleLooks += 1
+                if session.idleLooks >= 3 {
+                    session.idleLooks = 0
+                    session.markTurnOver(reason: "its terminal is waiting for a message")
+                }
+            } else {
+                session.idleLooks = 0
+            }
             if onScreen {
                 session.looksOffScreen = 0
                 session.sawOnScreen = true
