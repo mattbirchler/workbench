@@ -1,0 +1,1 @@
+Added `subtract`, `multiply`, and `divide` functions to [calc.py](file:///Users/me/fixture-app/calc.py), updating the task checklist as each step progressed.

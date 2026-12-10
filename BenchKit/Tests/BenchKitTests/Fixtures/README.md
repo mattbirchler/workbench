@@ -27,6 +27,9 @@ for the tests that pin how Workbench reads them (`*GoldenTests`).
   installed, so it has the note the plugin hands over. Covers a command
   turned down with the question's "No" and one left running in the
   background.
+- `antigravity/steps.jsonl`: one prompt run with `agy -p` (1.5.27), asked
+  to keep a list of steps. Covers `update_steps`, its task list, from the
+  first step under way to all of them done.
 
 The Antigravity ones are `transcript_full.jsonl` as written, with the
 project's path replaced by `/Users/me/fixture-app`.

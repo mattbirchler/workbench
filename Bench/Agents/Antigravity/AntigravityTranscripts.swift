@@ -141,6 +141,11 @@ nonisolated struct AntigravityTranscripts: AgentTranscripts {
                 for (offset, call) in (step["tool_calls"] as? [[String: Any]] ?? []).enumerated() {
                     guard let name = call["name"] as? String else { continue }
                     let (tool, input) = AntigravityTranscriptFormat.claudeShaped(tool: name, arguments: AntigravityTranscriptFormat.arguments(call["args"]))
+                    // Its step list goes to the checklist, not the trail.
+                    if ToolKind(name: tool) == .checklist {
+                        stats.checklist.replace(input["todos"] as? [[String: Any]] ?? [], at: time)
+                        continue
+                    }
                     if let kind = ToolKind(name: tool), kind == .edit || kind == .write, let path = input["file_path"] as? String, !path.isEmpty {
                         stats.editedFiles[(path as NSString).standardizingPath] = time
                     }

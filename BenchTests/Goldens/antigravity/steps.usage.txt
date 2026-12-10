@@ -1,0 +1,7 @@
+model: gemini-4-hydrogen-low shown as Gemini 4 Hydrogen
+effort: low
+context: 13555, peak 13555, written 1043
+edited: /Users/me/fixture-app/calc.py
+interrupted: false
+checklist: [completed] Add subtract function to calc.py, [completed] Add multiply function to calc.py, [completed] Add divide function to calc.py
+last activity: 1796904626
