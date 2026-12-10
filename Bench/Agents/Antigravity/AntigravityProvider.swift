@@ -21,6 +21,15 @@ struct AntigravityProvider: AgentProvider {
     let program = "agy"
     /// What new Antigravity tabs run in place of plain `agy`.
     let commandKey = "antigravityCommand"
+    nonisolated var managedCommandOptions: [String: String] {
+        [
+            "-p": "-p makes Antigravity print one reply and quit.",
+            "--prompt": "--prompt makes Antigravity print one reply and quit.",
+            "-r": "Workbench resumes sessions itself, so leave out -r.",
+            "--resume": "Workbench resumes sessions itself, so leave out --resume.",
+            "--conversation": "Workbench resumes sessions itself, so leave out --conversation.",
+        ]
+    }
     let missingProgramNote = "Workbench could not find the Antigravity CLI. Install it from https://antigravity.google then open a new Antigravity tab."
 
     /// One account, the one `agy` is signed in to.

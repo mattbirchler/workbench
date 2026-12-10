@@ -27,7 +27,12 @@ struct SettingsIndexTests {
     }
 
     @Test func everyWordHasToMatch() {
-        #expect(SettingsIndex.search("codex command").first?.title == "Codex command")
+        let codex = SettingsIndex.search("codex command").first
+        #expect(codex?.title == "Codex command")
+        #expect(codex?.isAdvanced == false)
+        let agy = SettingsIndex.search("antigravity command").first
+        #expect(agy?.title == "Antigravity command")
+        #expect(agy?.isAdvanced == false)
         #expect(SettingsIndex.search("codex zebra").isEmpty)
         #expect(SettingsIndex.search("   ").isEmpty)
     }

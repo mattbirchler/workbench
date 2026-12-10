@@ -63,16 +63,18 @@ enum SettingsIndex {
         .init(page: .notifications, title: "Your push key", keywords: "apns p8 key id team id", anchor: "Your Push Key", isAdvanced: true),
 
         // Agents
-        .init(page: .claude, title: "Coding Agents", keywords: "claude code codex install sign in version"),
+        .init(page: .claude, title: "Coding Agents", keywords: "claude code codex antigravity agy install sign in version"),
         .init(page: .claude, title: "Use Codex", keywords: "openai agent switch"),
-        .init(page: .claude, title: "New tabs run", keywords: "default agent claude codex"),
+        .init(page: .claude, title: "Use Antigravity", keywords: "google gemini agy agent switch"),
+        .init(page: .claude, title: "New tabs run", keywords: "default agent claude codex antigravity"),
+        .init(page: .claude, title: "Claude command", keywords: "default launch startup session wrapper script flags permission mode custom"),
+        .init(page: .claude, title: "Codex command", keywords: "default launch startup session wrapper script flags custom"),
+        .init(page: .claude, title: "Antigravity command", keywords: "agy default launch startup session wrapper script flags custom"),
         .init(page: .claude, title: "Show new agent tabs as", keywords: "chat terminal view"),
         .init(page: .claude, title: "Open artifacts", keywords: "links browser tab pages claude.ai"),
         .init(page: .claude, title: "Keep agents working while Workbench restarts", keywords: "keep working quit update background sessions"),
         .init(page: .claude, title: "Clean up merged agents automatically", keywords: "worktree branch delete merged"),
         .init(page: .claude, title: "Recaps when an agent finishes", keywords: "summary written background"),
-        .init(page: .claude, title: "Claude command", keywords: "wrapper script flags permission mode custom", isAdvanced: true),
-        .init(page: .claude, title: "Codex command", keywords: "wrapper script flags custom", isAdvanced: true),
         .init(page: .claude, title: "Move removed worktrees to the Trash", keywords: "delete folder keep", isAdvanced: true),
         .init(page: .claude, title: "Where new worktrees go", keywords: "folder location path", isAdvanced: true),
 
