@@ -81,8 +81,13 @@ nonisolated struct CodexTerminalDriver: AgentTerminalDriver {
         let lines = screen.components(separatedBy: "\n")
         let listTitle = "Update Model Permissions"
         let confirmationTitle = "Enable full access?"
-        guard let end = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-              lines[end].trimmingCharacters(in: .whitespaces) == "enter select · esc back",
+        // The list takes the bottom of the screen, but the full access
+        // confirmation is a dialog over the middle, with the message box
+        // still showing under it. Either way the key hints end it.
+        // Anything after them is Codex's message box, not a shell prompt
+        // left under a picker Codex drew before it quit.
+        guard let end = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "enter select · esc back" }),
+              lines[(end + 1)...].allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) || showsMessageBox(in: screen),
               let heading = lines[..<end].lastIndex(where: { [listTitle, confirmationTitle].contains($0.trimmingCharacters(in: .whitespaces)) }) else { return nil }
 
         let isConfirmation = lines[heading].trimmingCharacters(in: .whitespaces) == confirmationTitle

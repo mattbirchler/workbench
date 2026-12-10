@@ -1314,7 +1314,6 @@ private struct Composer: View {
             ProfilePill(permissions: permissions, agentName: session.agentTitle,
                         canOpen: session.canReply && session.activity != .working) {
                 modelPicker = nil
-                focused = true
             }
         }
     }
@@ -1958,9 +1957,10 @@ private struct Composer: View {
             // and Escape throws the recording away.
             if focused.wrappedValue, Dictation.shared.keyDown(event) { return nil }
             // While the agent's permissions picker shows: up and down move,
-            // Return or a number picks, Escape backs out of it. Other keys
-            // type as usual.
-            if focused.wrappedValue, let controls = permissionControls.wrappedValue, let picker = controls.picker {
+            // Return or a number picks, Escape backs out of it. Not only
+            // while the box has focus: it can't keep focus while the picker
+            // is open, as it can't send.
+            if let controls = permissionControls.wrappedValue, let picker = controls.picker {
                 let count = picker.options.count
                 let row = min(permissionRow.wrappedValue, count - 1)
                 let plain = modifiers.subtracting([.numericPad, .function]).isEmpty
@@ -2594,6 +2594,21 @@ private struct PermissionList: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
     }
 
+    private var longestLabel: String { picker.options.map(\.label).max { $0.count < $1.count } ?? "" }
+
+    private func name(_ label: String, current: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.ui(size: 13, weight: .semibold))
+                .foregroundStyle(palette.ink)
+            if current {
+                Image(systemName: "checkmark")
+                    .font(.ui(size: 10, weight: .bold))
+                    .foregroundStyle(palette.accent)
+            }
+        }
+    }
+
     private func row(_ option: TerminalPermissionPicker.Option, index: Int) -> some View {
         let isCurrent = index == picker.current
         return Button { pick(index) } label: {
@@ -2601,17 +2616,11 @@ private struct PermissionList: View {
                 Text("\(index + 1).")
                     .font(.ui(size: 12).monospacedDigit())
                     .foregroundStyle(palette.inkMuted)
-                HStack(spacing: 4) {
-                    Text(option.label)
-                        .font(.ui(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.ink)
-                    if isCurrent {
-                        Image(systemName: "checkmark")
-                            .font(.ui(size: 10, weight: .bold))
-                            .foregroundStyle(palette.accent)
-                    }
-                }
-                .frame(minWidth: 96, alignment: .leading)
+                // Every row's name takes the width of the longest, with
+                // its checkmark, so the descriptions line up.
+                name(longestLabel, current: true)
+                    .hidden()
+                    .overlay(alignment: .leading) { name(option.label, current: isCurrent) }
                 if let detail = option.detail {
                     Text(detail)
                         .font(.ui(size: 12))

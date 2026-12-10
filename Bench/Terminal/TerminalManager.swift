@@ -1091,10 +1091,10 @@ final class TerminalManager {
     }
 
     /// The permission profile last seen as current, or nil before the
-    /// picker has been opened.
+    /// picker has been opened. One picked in the list counts once the
+    /// picker closes, not while a confirmation still asks about it.
     func permissionProfile(tabID: UUID) -> String? {
-        guard let session = sessions[tabID] else { return nil }
-        return session.pickedProfile ?? session.permissionProfile
+        sessions[tabID]?.permissionProfile
     }
 
     func openPermissionPicker(tabID: UUID) async -> String? {
