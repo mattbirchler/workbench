@@ -99,6 +99,44 @@ struct CodexTerminalDriverTests {
         }
     }
 
+    @Test func readsSessionPermissionProfilesAndUsesTheirPrintedNumbers() throws {
+        let screen = """
+            Update Model Permissions
+
+            › 2. Ask for approval (current)  Read and edit workspace files and run commands,
+                                             with approval required for internet access.
+                 Full Access                 Unavailable on this server
+              3. project-review              Configured permission profile
+
+              enter select · esc back
+            """
+        let picker = try #require(driver.permissionPicker(in: screen))
+        #expect(picker.question.options.map(\.label) == ["Ask for approval (current)", "project-review", "Close permissions"])
+        #expect(picker.question.options[0].description == "Read and edit workspace files and run commands, with approval required for internet access.")
+        #expect(picker.keys == [.digit(2), .digit(3), .escape])
+        #expect(driver.permissionPicker(in: screen + "\nme@mac Bench %") == nil)
+        #expect(driver.permissionPicker(in: try self.screen("composer-empty")) == nil)
+    }
+
+    @Test func keepsTheSeparateFullAccessConfirmation() throws {
+        let screen = """
+                Enable full access?
+            ›   When Codex runs with full access, it can edit any file on your   h…
+                computer and run commands with network, without your approval.
+
+            › 1. Yes, continue anyway  Apply full access for this session
+              2. Cancel                Go back without enabling full access
+
+              enter select · esc back
+            """
+        let picker = try #require(driver.permissionPicker(in: screen))
+        #expect(picker.question.question == "Enable full access?")
+        #expect(picker.question.options.map(\.label) == ["Yes, continue anyway", "Cancel"])
+        #expect(picker.question.options[0].description == "When Codex runs with full access, it can edit any file on your computer and run commands with network, without your approval.")
+        #expect(picker.keys == [.digit(1), .digit(2)])
+        #expect(driver.permissionPicker(in: screen.replacingOccurrences(of: "2. Cancel", with: "   Cancel")) == nil)
+    }
+
     @Test func knowsItsTitlesAndKeys() {
         #expect(driver.isWorkingMark("⠋".unicodeScalars.first!))
         #expect(!driver.isWorkingMark("[".unicodeScalars.first!))

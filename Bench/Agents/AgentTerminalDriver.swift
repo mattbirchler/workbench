@@ -71,6 +71,9 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     func isQueueHint(_ box: String) -> Bool
     /// The permission mode on screen.
     func permissionMode(in screen: String?) -> PermissionMode?
+    /// A command that opens the agent's permission profiles in a picker.
+    var permissionPickerCommand: String? { get }
+    func permissionPicker(in screen: String?) -> TerminalPermissionPicker?
     /// A question the agent asks in its terminal before a session starts,
     /// like whether to trust the folder. It comes before any hook runs,
     /// so the screen is the only place to find it.
@@ -88,6 +91,12 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     func planApproval(in screen: String?) -> CompanionQuestion?
     /// The keys that answer the agent's multiple-choice picker.
     func answerSteps(questions: [CompanionQuestion], answers: [CompanionAnswer]) -> Result<[AnswerStep], AnswerProblem>
+}
+
+nonisolated struct TerminalPermissionPicker {
+    static let questionHeader = "Permissions"
+    let question: CompanionQuestion
+    let keys: [TerminalSurfaceView.SpecialKey]
 }
 
 /// One thing to do in an agent's picker: press a key, or type text.
@@ -143,4 +152,6 @@ nonisolated extension AgentTerminalDriver {
     func approval(in screen: String?) -> ScreenApproval? { nil }
     func isOnScreen(_ screen: String?) -> Bool { true }
     func isIdle(in screen: String?) -> Bool { false }
+    var permissionPickerCommand: String? { nil }
+    func permissionPicker(in screen: String?) -> TerminalPermissionPicker? { nil }
 }

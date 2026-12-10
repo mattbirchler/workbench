@@ -21,6 +21,9 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// When `claude` was typed into this tab's new shell, which takes a
     /// moment to get to it. nil for a session joined while already running.
     @ObservationIgnored private(set) var launchedClaudeAt: Date?
+    @ObservationIgnored fileprivate var isOpeningPermissionPicker = false
+    /// Chat replies that have been staged but haven't pressed Return yet.
+    @ObservationIgnored fileprivate var pendingReplies = 0
 
     /// Title set by the running program (e.g. Claude's task summary),
     /// without the spinner Claude Code puts in front while it works. The
@@ -475,6 +478,11 @@ extension TerminalSession {
         if finishedUnseen { return .done }
         if needsAttention { return .attention }
         return .idle
+    }
+
+    fileprivate func submitPendingReply() {
+        view.press(.returnKey)
+        pendingReplies -= 1
     }
 }
 
@@ -1056,6 +1064,55 @@ final class TerminalManager {
         return "Couldn't switch to \(target.name). Show the terminal to change it there."
     }
 
+    func hasPermissionPicker(tabID: UUID) -> Bool {
+        guard let session = sessions[tabID], session.remoteHost == nil else { return false }
+        return session.agent?.driver.permissionPickerCommand != nil
+    }
+
+    func permissionPicker(tabID: UUID) -> TerminalPermissionPicker? {
+        guard let session = sessions[tabID], session.remoteHost == nil,
+              let driver = session.agent?.driver, driver.permissionPickerCommand != nil else { return nil }
+        return driver.permissionPicker(in: session.view.visibleText())
+    }
+
+    func openPermissionPicker(tabID: UUID) async -> String? {
+        let name = words(tabID).product
+        guard let session = sessions[tabID], session.remoteHost == nil,
+              let driver = session.agent?.driver, let command = driver.permissionPickerCommand,
+              !session.isWorking, session.claudeState != .waiting, session.pendingReplies == 0,
+              agentIsUp(session, tabID: tabID) else { return "Open permissions when \(name) is idle." }
+        guard !session.isOpeningPermissionPicker, permissionPicker(tabID: tabID) == nil else { return nil }
+        let unavailable = "Couldn't open \(name) permissions. Show the terminal to check what \(name) is displaying."
+        guard driver.messageBox(in: session.view.visibleText()) == "" else { return unavailable }
+
+        session.isOpeningPermissionPicker = true
+        defer { session.isOpeningPermissionPicker = false }
+        session.view.sendText(command)
+        try? await Task.sleep(for: .milliseconds(driver.returnDelay))
+        // Return must submit this command in the composer, even if the
+        // terminal changed while the paste was being processed.
+        guard !Task.isCancelled, sessions[tabID] === session,
+              !session.isWorking, session.claudeState != .waiting,
+              driver.messageBox(in: session.view.visibleText()) == command else { return unavailable }
+        session.view.press(.returnKey)
+        for _ in 0..<20 {
+            if permissionPicker(tabID: tabID) != nil { return nil }
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled || sessions[tabID] !== session { break }
+        }
+        return unavailable
+    }
+
+    func answerPermissionPicker(_ answers: [CompanionAnswer], question: CompanionQuestion, tabID: UUID) -> String? {
+        guard let session = sessions[tabID], let picker = permissionPicker(tabID: tabID), picker.question == question else {
+            return "The permissions picker changed. Check the available options."
+        }
+        guard answers.count == 1, answers[0].selected.count == 1, answers[0].other == nil,
+              let choice = answers[0].selected.first, picker.keys.indices.contains(choice) else { return "Pick one of the choices." }
+        session.view.press(picker.keys[choice])
+        return nil
+    }
+
     /// Text without any spacing, to compare what's on screen (which wraps)
     /// with what was sent.
     nonisolated private static func squeezed(_ text: String) -> String {
@@ -1177,12 +1234,14 @@ final class TerminalManager {
     @discardableResult
     func reply(_ text: String, tabID: UUID) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let session = sessions[tabID], session.claudeState == .done else { return false }
+        guard !text.isEmpty, let session = sessions[tabID], session.claudeState == .done,
+              !session.isOpeningPermissionPicker, permissionPicker(tabID: tabID) == nil else { return false }
         let driver = session.agent?.driver
+        session.pendingReplies += 1
         session.view.sendText(ComposerToken.readyToSend(driver?.typed(text) ?? text))
         // Let Claude take in the pasted text before pressing Return.
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(driver?.returnDelay ?? 200)) { [weak session] in
-            session?.view.press(.returnKey)
+            session?.submitPendingReply()
         }
         return true
     }
@@ -1210,6 +1269,11 @@ final class TerminalManager {
         guard session.remoteHost == nil else { return "This tab is logged in to \(session.remoteHost!). Messages can only be sent to \(words(tabID).name) on this Mac." }
         if let prompt = startupPrompt(tabID: tabID) {
             return "\(words(tabID).product) \(prompt.blocker). Answer that first."
+        }
+        if session.isOpeningPermissionPicker { return "\(words(tabID).product) is opening its permissions picker." }
+        if permissionPicker(tabID: tabID) != nil {
+            return here ? "Close the permissions picker before sending a message."
+                : "Close the permissions picker on the Mac before sending a message."
         }
         // Claude restarted by hand in this tab (`claude --continue`) has no
         // hooks, but its message box on screen says typing is safe.
@@ -1270,10 +1334,11 @@ final class TerminalManager {
         let driver = session.agent?.driver
         let pause = driver?.returnDelay ?? 200
         let typed = ComposerToken.readyToSend(driver?.typed(text) ?? text)
+        session.pendingReplies += 1
         if pictures.isEmpty {
             session.view.sendText(typed)
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(pause)) { [weak session] in
-                session?.view.press(.returnKey)
+                session?.submitPendingReply()
             }
             return nil
         }
@@ -1291,7 +1356,7 @@ final class TerminalManager {
             try? await Task.sleep(for: .milliseconds(400 + 150 * pictures.count))
             if !text.isEmpty { session?.view.sendText(typed) }
             try? await Task.sleep(for: .milliseconds(max(250, pause)))
-            session?.view.press(.returnKey)
+            session?.submitPendingReply()
         }
         return nil
     }
