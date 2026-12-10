@@ -163,6 +163,13 @@ enum AgentSessions {
         return id
     }
 
+    /// Ends a tab's session the way an agent's own hooks do when it
+    /// quits: its record and its state go. For an agent with no such hook.
+    static func forget(tabID: UUID) {
+        try? FileManager.default.removeItem(at: sessionsFolder.appendingPathComponent("\(tabID.uuidString).json"))
+        try? FileManager.default.removeItem(at: stateFolder.appendingPathComponent(tabID.uuidString))
+    }
+
     /// Deletes records for tabs that no longer exist.
     static func prune(keeping tabIDs: Set<UUID>) {
         let keep = Set(tabIDs.map { "\($0.uuidString).json" })
