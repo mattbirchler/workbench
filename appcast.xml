@@ -6,6 +6,22 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.12</title>
+      <pubDate>Thu, 10 Dec 2026 12:44:29 GMT</pubDate>
+      <sparkle:version>78</sparkle:version>
+      <sparkle:shortVersionString>0.12</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.12 adds a third agent: Google&#x27;s Antigravity, in beta.</p>
+<p><strong>Gemini 4 Neon in Workbench.</strong> If you have the Antigravity CLI (<code>agy</code>) installed, Workbench now offers it next to Claude Code and Codex. You get the same chat, approval cards, past sessions and recaps, plus your Antigravity plan limits in the sidebar rings. Workbench asks before installing the small plugin it needs, and that plugin does nothing outside Workbench. A few things are still missing (agy&#x27;s own multiple-choice questions, side questions, attached pictures), so it&#x27;s a beta for now.</p>
+<p><strong>Codex got some love too.</strong> You can switch Codex&#x27;s permission mode from the chat, its startup messages show up there, and the rings show your Codex limits while a Codex tab is in front.</p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Settings has a launch command for each agent, so you can add your own flags.</li><li>When an agent asks a question, it takes the place of the message box.</li><li>The message box&#x27;s status line names the step that&#x27;s running and how long it&#x27;s taken.</li><li>Colors and corners are more consistent across the app, and the Overview page matches your theme.</li><li>The Start page and setup screens are cleaner.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.12-78/Workbench-0.12-78.zip" type="application/octet-stream" sparkle:edSignature="fyfBZJqh1KMkj5HWjbpy9mUDAuhuELAyaN0T4O2yh8fW3SxzGHhZcjmz7Gc3ApFWWfCc5WLmJsGvuvW0Vk8uDA==" length="38928973"/>
+    </item>
+    <item>
       <title>Workbench 0.11.5</title>
       <pubDate>Wed, 09 Dec 2026 23:27:06 GMT</pubDate>
       <sparkle:version>77</sparkle:version>
