@@ -36,6 +36,7 @@ import UniformTypeIdentifiers
     var sendQueueNow: (() -> Void)? { get }
     /// Switches Claude Code's permission mode, where that's possible.
     var setPermissionMode: ((PermissionMode) -> Void)? { get }
+    var openPermissionPicker: (() -> Void)? { get }
     /// The slash commands to suggest while typing. Ones that open in the
     /// terminal are only offered where there's a terminal to show.
     var slashCommands: [SlashCommand] { get }
@@ -60,7 +61,7 @@ import UniformTypeIdentifiers
     func close()
     func reply(_ text: String, attachments: [CompanionAttachment])
     func answer(allow: Bool)
-    func answer(_ answers: [CompanionAnswer])
+    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion])
     func clearProblem()
     func dismissSideQuestion()
 }
@@ -106,6 +107,7 @@ struct RemoteChatSource: ChatSource {
         let id = sessionID
         return { client.setPermissionMode(sessionID: id, mode: $0) }
     }
+    var openPermissionPicker: (() -> Void)? { nil }
     var takeBackQueue: ((_ queued: [String], _ keep: [String]) -> Void)? {
         guard let client, client.canEditQueue else { return nil }
         let id = sessionID
@@ -129,7 +131,9 @@ struct RemoteChatSource: ChatSource {
         client?.reply(sessionID: sessionID, text: text, attachments: attachments)
     }
     func answer(allow: Bool) { client?.answer(sessionID: sessionID, allow: allow) }
-    func answer(_ answers: [CompanionAnswer]) { client?.answerQuestions(sessionID: sessionID, answers: answers) }
+    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion]) {
+        client?.answerQuestions(sessionID: sessionID, answers: answers)
+    }
     func clearProblem() { client?.clearProblem(sessionID: sessionID) }
     var sideQuestion: SideQuestion? { client?.sideQuestions[sessionID] }
     var askSideQuestion: ((String) -> String?)? {
@@ -577,7 +581,7 @@ private struct ChatBody: View {
                         .transition(ChatMotion.card)
                 }
                 if let questions = session.questions {
-                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle, since: session.since) { answers in source.answer(answers) }
+                    QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: source.messages), agentName: session.agentTitle, since: session.since) { answers in source.answer(answers, to: questions) }
                         .id(questions)
                         .transition(ChatMotion.card)
                 }
@@ -664,6 +668,7 @@ private struct ChatBody: View {
                          runChatCommand: source.showTerminal == nil ? nil : { run($0) },
                          sentMessages: turns.sentTexts,
                          setPermissionMode: source.setPermissionMode,
+                         openPermissionPicker: source.openPermissionPicker,
                          showsStartingBeam: !startsSlowly,
                          liveStep: LiveStep.current(in: source.messages, for: session))
                     .transition(ChatMotion.card)
@@ -1286,10 +1291,25 @@ struct ImageDropCatcher: NSViewRepresentable {
 private struct Composer: View {
     @Environment(\.companionPalette) private var palette
 
-    /// The permission mode, beside the model, when Claude reports one.
+    /// Permission controls beside the model.
     @ViewBuilder private var modePill: some View {
         if let raw = session.permissionMode, let mode = PermissionMode(rawValue: raw), let setPermissionMode {
             ModePill(mode: mode, set: setPermissionMode)
+        } else if let openPermissionPicker {
+            Button(action: openPermissionPicker) {
+                HStack(spacing: 3) {
+                    Image(systemName: "shield").font(.ui(size: 9, weight: .semibold))
+                    Text("Permissions").font(.ui(size: 11, weight: .medium))
+                    Image(systemName: "chevron.up.chevron.down").font(.ui(size: 8, weight: .semibold))
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.pressable)
+            .foregroundStyle(palette.inkMuted)
+            .disabled(!session.canReply || session.activity == .working)
+            .help("Toggle between permission modes")
         }
     }
 
@@ -1323,6 +1343,7 @@ private struct Composer: View {
     var sentMessages: [String] = []
     /// Switches Claude Code's permission mode, where that's possible.
     var setPermissionMode: ((PermissionMode) -> Void)?
+    var openPermissionPicker: (() -> Void)?
     /// False once Claude has been starting for a while, when the light
     /// around the box stops and the chat points at the terminal instead.
     var showsStartingBeam = true

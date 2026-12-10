@@ -100,6 +100,16 @@ final class LocalChatSource: ChatSource {
             }
         }
     }
+    var openPermissionPicker: (() -> Void)? {
+        guard session != nil, terminals.hasPermissionPicker(tabID: tab.id) else { return nil }
+        return { [weak self] in
+            guard let self else { return }
+            Task {
+                self.sendProblem = await self.terminals.openPermissionPicker(tabID: self.tab.id)
+                self.refreshSession()
+            }
+        }
+    }
     var interrupt: (() -> Void)? { { [weak self] in self.map { $0.terminals.interrupt(tabID: $0.tab.id) } } }
 
     func open() {
@@ -141,8 +151,13 @@ final class LocalChatSource: ChatSource {
         refreshSession()
     }
 
-    func answer(_ answers: [CompanionAnswer]) {
-        sendProblem = terminals.answerQuestions(answers, tabID: tab.id)
+    func answer(_ answers: [CompanionAnswer], to questions: [CompanionQuestion]) {
+        if let question = questions.first, question.header == TerminalPermissionPicker.questionHeader,
+           terminals.hasPermissionPicker(tabID: tab.id) {
+            sendProblem = terminals.answerPermissionPicker(answers, question: question, tabID: tab.id)
+        } else {
+            sendProblem = terminals.answerQuestions(answers, tabID: tab.id)
+        }
         refreshSession()
     }
 
