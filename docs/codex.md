@@ -12,7 +12,7 @@ Workbench runs OpenAI's Codex in the same tabs it runs Claude Code in, with the 
 
 ## What works
 
-Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands. The folder trust and hook review prompts as cards. Model and effort switching (for the session only). Compact and Clear. Side questions. Recaps and task splitting through `codex exec` when Codex is your default agent. Agents on a branch, and `bench agent --with codex`. Token totals in spend.
+Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands. The folder trust and hook review prompts as cards. Model and effort switching (for the session only). Compact and Clear. Side questions. Recaps and task splitting through `codex exec` when Codex is your default agent. Agents on a branch, and `bench agent --with codex`. Token totals in spend. Plan limits in the sidebar's rings while a Codex tab is in front.
 
 ## What doesn't yet
 
@@ -22,7 +22,6 @@ Starting, resuming and past sessions. Working, waiting and done states. The chat
 - Pictures attached to a message.
 - Subagents as a list.
 - Costs. Spend shows tokens only.
-- Plan limits are read (`CodexPlanLimits`) but not shown.
 - Picking the agent when starting a session from the phone. It uses the Mac's default.
 
 ## Testing
