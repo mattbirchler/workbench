@@ -54,7 +54,7 @@ nonisolated struct AgentSetup: Identifiable, Sendable, Equatable {
 
     /// Every agent this version knows, in the order they're shown. Each
     /// is described beside its provider.
-    static var all: [AgentSetup] { [.claude, .codex] }
+    static var all: [AgentSetup] { [.claude, .codex, .antigravity] }
 
     /// Everything but `state` is fixed for an agent.
     static func == (a: AgentSetup, b: AgentSetup) -> Bool { a.id == b.id && a.state == b.state }
