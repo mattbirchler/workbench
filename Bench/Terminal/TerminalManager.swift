@@ -363,18 +363,20 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// The tab is waiting because of a question read off its screen.
     @ObservationIgnored private var askingOnScreen = false
 
-    /// What the screen shows of an allow-or-deny question, for an agent
-    /// whose hooks don't say when it asks. While the hooks say working
-    /// and a question is up, the tab is waiting. Once the question is
-    /// gone (you answered it in the terminal), it's back to what the
-    /// hooks say.
-    func noteApproval(onScreen approval: ScreenApproval?) {
-        if let approval {
+    /// What the screen shows of a question, for an agent whose hooks
+    /// don't say when it asks: an allow-or-deny question's words, or the
+    /// agent's multiple-choice picker (`asking`), whose questions came
+    /// with the tool call. While the hooks say working and a question is
+    /// up, the tab is waiting. Once the question is gone (you answered it
+    /// in the terminal), it's back to what the hooks say.
+    func noteApproval(onScreen approval: ScreenApproval?, asking: Bool = false) {
+        let words = approval?.question ?? (asking ? pickerWords : nil)
+        if let words {
             guard details?.state == .working else { return }
             // Kept, so the hooks' unchanged "working" doesn't undo this.
             answeredDetails = details
             details?.state = .waiting
-            details?.question = approval.question
+            details?.question = words
             details?.questionAt = Date()
             askingOnScreen = true
             setClaudeState(.waiting)
@@ -385,6 +387,15 @@ final class TerminalSession: TerminalSurfaceDelegate {
             answeredDetails = nil
             setClaudeState(before.state)
         }
+    }
+
+    /// What the multiple-choice picker asks, from the tool call that
+    /// opened it.
+    private var pickerWords: String {
+        guard let asked = details?.askedQuestions, !asked.isEmpty, details?.tool == .question else {
+            return "\((agent ?? Agents.standard).name) is asking you a question"
+        }
+        return asked.count == 1 ? asked[0].question : "There are \(asked.count) questions for you."
     }
 
     func terminal(_ view: TerminalSurfaceView, didChangeDirectory path: String) {}
@@ -640,7 +651,8 @@ final class TerminalManager {
             }
             let screen = session.view.visibleText()
             let onScreen = agent.driver.isOnScreen(screen)
-            session.noteApproval(onScreen: onScreen ? agent.driver.approval(in: screen) : nil)
+            let approval = onScreen ? agent.driver.approval(in: screen) : nil
+            session.noteApproval(onScreen: approval, asking: onScreen && approval == nil && agent.driver.asksQuestion(in: screen))
             // A turn you interrupt ends with no hook. A few looks in a
             // row at an agent with nothing to do, while the hooks still
             // say it's working, and the turn is over.

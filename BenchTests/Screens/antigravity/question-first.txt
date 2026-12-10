@@ -1,0 +1,41 @@
+Accessing workspace:
+
+/Users/me/App
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                                        accept-edits · Gemini 4 Hydrogen · low
+1u
+
+      ▄▀▀▄        Antigravity CLI 1.5.28
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Low)
+   ▄▀▀    ▀▀▄     /Users/me/App
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool (not plain text) to ask me two questions in one call. First: which color do I
+  prefer, single choice, options Red, Green, Blue. Second: which fruits do I like, multiple choice, options
+  Apple, Banana, Cherry. After I answer, reply with my answers in one sentence and stop.
+
+? Which color do you prefer?
+? Which fruits do you like?
+
+Question
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which color do you prefer?
+
+> 1. Red
+  2. Green
+  3. Blue
+  4. Write-in...
+
+  ↑/↓ Navigate · → Next · enter Select · esc Skip
+esc to cancel                                                           accept-edits · Gemini 4 Hydrogen · low

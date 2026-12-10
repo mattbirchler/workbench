@@ -13,6 +13,11 @@ struct AntigravityTerminalDriverTests {
         "trust", "trust-second", "trust-declined", "starting", "composer-empty", "composer-typed", "composer-cleared",
         "composer-manual", "composer-auto", "composer-plan", "shortcuts", "thinking", "approval", "approval-edit",
         "working", "working-typed", "working-queued", "done", "denied", "interrupted", "quit",
+        "question-first", "question-multi", "question-multi-picked", "question-back", "question-write-in",
+        "question-lone", "question-skipped", "question-answered",
+    ]
+    nonisolated private static let asking = [
+        "question-first", "question-multi", "question-multi-picked", "question-back", "question-write-in", "question-lone",
     ]
 
     private func screen(_ name: String) throws -> String {
@@ -144,6 +149,69 @@ struct AntigravityTerminalDriverTests {
         let prompt = try #require(driver.startupPrompt(in: try screen("trust")))
         let words = [prompt.question.question, prompt.blocker] + prompt.question.options.flatMap { [$0.label, $0.description ?? ""] }
         #expect(!words.contains { $0.contains("—") })
+    }
+
+    // MARK: Its own questions
+
+    @Test(arguments: all)
+    func itsQuestionPickerIsToldFromEverythingElse(name: String) throws {
+        #expect(driver.asksQuestion(in: try screen(name)) == Self.asking.contains(name), "\(name)")
+    }
+
+    /// `ask_question` can offer a "Yes" and a "No" of its own, which
+    /// aren't a permission to answer with Allow or Deny.
+    @Test func aQuestionWithYesAndNoIsntAnApproval() throws {
+        let yesNo = try screen("question-lone")
+            .replacingOccurrences(of: "1. Cat", with: "1. Yes").replacingOccurrences(of: "2. Dog", with: "2. No")
+        #expect(driver.asksQuestion(in: yesNo))
+        #expect(driver.approval(in: yesNo) == nil)
+    }
+
+    @Test func aQuestionIsntIdle() throws {
+        for name in Self.asking { #expect(!driver.isIdle(in: try screen(name)), "\(name)") }
+        #expect(driver.isIdle(in: try screen("question-answered")))
+    }
+
+    private func question(_ text: String, _ options: [String], multi: Bool = false) -> CompanionQuestion {
+        CompanionQuestion(question: text, options: options.map { .init(label: $0) }, multiSelect: multi)
+    }
+
+    /// Recorded: "2" on the first question picked Green and moved on,
+    /// "1" and "3" checked Apple and Cherry, and Return sent both.
+    @Test func answersAChoiceThenCheckedOptions() throws {
+        let questions = [question("Which color?", ["Red", "Green", "Blue"]), question("Which fruits?", ["Apple", "Banana", "Cherry"], multi: true)]
+        let steps = try driver.answerSteps(questions: questions, answers: [.init(selected: [1]), .init(selected: [2, 0])]).get()
+        #expect(steps == [.key(.digit(2)), .key(.digit(1)), .key(.digit(3)), .key(.returnKey)])
+    }
+
+    /// Recorded: a lone question's number sends it straight away.
+    @Test func aLoneChoiceIsJustItsNumber() throws {
+        let steps = try driver.answerSteps(questions: [question("Which pet?", ["Cat", "Dog"])], answers: [.init(selected: [1])]).get()
+        #expect(steps == [.key(.digit(2))])
+    }
+
+    /// Recorded: "4" opened Write-in, the words went in, and Return moved
+    /// on. Checked options stay checked beside a write-in.
+    @Test func yourOwnWordsGoInAfterWriteIn() throws {
+        let questions = [question("Which drinks?", ["Tea", "Coffee", "Water"], multi: true), question("Which color?", ["Red", "Blue"])]
+        let steps = try driver.answerSteps(questions: questions, answers: [.init(selected: [0], other: "Juice"), .init(selected: [], other: "Teal")]).get()
+        #expect(steps == [.key(.digit(1)), .key(.digit(4)), .text("Juice"), .key(.returnKey),
+                          .key(.digit(3)), .text("Teal"), .key(.returnKey)])
+    }
+
+    /// Right moves past a multiple-choice question that isn't the last.
+    @Test func checkedOptionsMoveOnWithRight() throws {
+        let questions = [question("Which drinks?", ["Tea", "Coffee"], multi: true), question("Which size?", ["Small", "Large"])]
+        let steps = try driver.answerSteps(questions: questions, answers: [.init(selected: [1]), .init(selected: [0])]).get()
+        #expect(steps == [.key(.digit(2)), .key(.rightArrow), .key(.digit(1))])
+    }
+
+    @Test func unansweredOrMismatchedAnswersAreTurnedDown() {
+        let one = [question("Which pet?", ["Cat", "Dog"])]
+        #expect(throws: AnswerProblem.self) { try driver.answerSteps(questions: one, answers: [.init(selected: [])]).get() }
+        #expect(throws: AnswerProblem.self) { try driver.answerSteps(questions: one, answers: []).get() }
+        #expect(throws: AnswerProblem.self) { try driver.answerSteps(questions: one, answers: [.init(selected: [0, 1])]).get() }
+        #expect(throws: AnswerProblem.self) { try driver.answerSteps(questions: one, answers: [.init(selected: [5])]).get() }
     }
 
     /// A turn you interrupt ends with no hook, so the app looks for

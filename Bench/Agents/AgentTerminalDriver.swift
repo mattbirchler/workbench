@@ -95,6 +95,10 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     var returnDelay: Int { get }
     /// The choices in the agent's plan approval picker.
     func planApproval(in screen: String?) -> CompanionQuestion?
+    /// True while the agent's own multiple-choice picker is on screen,
+    /// for an agent that's watched: its hooks say what it asked, but not
+    /// that it's waiting for the answer.
+    func asksQuestion(in screen: String?) -> Bool
     /// The keys that answer the agent's multiple-choice picker.
     func answerSteps(questions: [CompanionQuestion], answers: [CompanionAnswer]) -> Result<[AnswerStep], AnswerProblem>
 }
@@ -171,6 +175,7 @@ nonisolated extension AgentTerminalDriver {
     func approval(in screen: String?) -> ScreenApproval? { nil }
     func isOnScreen(_ screen: String?) -> Bool { true }
     func isIdle(in screen: String?) -> Bool { false }
+    func asksQuestion(in screen: String?) -> Bool { false }
     var permissionPickerCommand: String? { nil }
     func permissionPicker(in screen: String?) -> TerminalPermissionPicker? { nil }
     func bypassesPermissions(arguments: [String]) -> Bool { false }

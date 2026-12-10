@@ -1,0 +1,45 @@
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                                        accept-edits · Gemini 4 Hydrogen · low
+1u
+
+      ▄▀▀▄        Antigravity CLI 1.5.28
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Low)
+   ▄▀▀    ▀▀▄     /Users/me/App
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool (not plain text) to ask me two questions in one call. First: which color do I
+  prefer, single choice, options Red, Green, Blue. Second: which fruits do I like, multiple choice, options
+  Apple, Banana, Cherry. After I answer, reply with my answers in one sentence and stop.
+
+? Which color do you prefer?
+> Teal, obviously
+? Which fruits do you like?
+> Apple, Cherry
+
+  You prefer Teal (obviously) and like Apple and Cherry.
+
+────────────────────────────────────────────────────────────
+> Use ask_question to ask me exactly one single-choice question: which pet, options Cat, Dog. Then reply with
+  my answer and stop.
+
+? Which pet?
+
+Question
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which pet?
+
+> 1. Cat
+  2. Dog
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                                           accept-edits · Gemini 4 Hydrogen · low

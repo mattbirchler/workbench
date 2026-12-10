@@ -171,7 +171,8 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
         guard let layout = layout(screen), layout.hint == "esc to cancel",
               let rule = layout.lines.lastIndex(where: Self.isRule) else { return nil }
         let below = Array(layout.lines[(rule + 1)...])
-        guard below.contains(where: { $0.contains("↑/↓ Navigate") }) else { return nil }
+        // Its own questions can have a "Yes" and a "No" too.
+        guard below.contains(where: { $0.contains("↑/↓ Navigate") }), !below.contains(where: Self.isQuestionTitle) else { return nil }
         var choices: [(number: Int, label: String)] = []
         var question: String?
         for (index, line) in below.enumerated() {
@@ -185,6 +186,26 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
     }
 
     func planApproval(in screen: String?) -> CompanionQuestion? { nil }
+
+    /// "Question 1/2: Which color do you prefer?", over each of the
+    /// questions `ask_question` asks.
+    private static func isQuestionTitle(_ line: String) -> Bool {
+        line.wholeMatch(of: #/Question \d+/\d+: .+/#) != nil
+    }
+
+    /// `ask_question`'s picker, under the last rule, one question at a
+    /// time. Its hooks say what it asks, but not that it's waiting.
+    ///
+    ///     Question 1/2: Which color do you prefer?
+    ///     > 1. Red
+    ///       2. Green
+    ///       3. Write-in...
+    ///       ↑/↓ Navigate · → Next · enter Select · esc Skip
+    func asksQuestion(in screen: String?) -> Bool {
+        guard let layout = layout(screen), layout.hint == "esc to cancel",
+              let rule = layout.lines.lastIndex(where: Self.isRule) else { return false }
+        return layout.lines[(rule + 1)...].contains(where: Self.isQuestionTitle)
+    }
 
     /// "Do you trust the contents of this project?", which `agy` asks
     /// the first time it's run in a folder. Still asking, not left on
@@ -208,9 +229,38 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
                              answers: [.init(), .init(moves: [.downArrow], picked: "No, exit")])
     }
 
-    /// `agy`'s own multiple-choice questions aren't reported through its
-    /// hooks, so there are no cards to answer.
+    /// The keys that answer `ask_question`'s picker, a question at a time.
+    /// An option's number picks it on a single-choice question and moves
+    /// on, or sends the answers from the last one. On a multiple-choice
+    /// question the numbers check options, then Right moves on, or Return
+    /// sends from the last. The number after the options is "Write-in...":
+    /// your words, then Return, which moves on or sends the same way.
     func answerSteps(questions: [CompanionQuestion], answers: [CompanionAnswer]) -> Result<[AnswerStep], AnswerProblem> {
-        .failure(AnswerProblem(message: "Answer that in Antigravity's terminal."))
+        guard answers.count == questions.count else { return .failure(.init(message: "Those answers don't match Antigravity's questions.")) }
+        var steps: [AnswerStep] = []
+        for (index, (question, answer)) in zip(questions, answers).enumerated() {
+            let isLast = index == questions.count - 1
+            let other = answer.other?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+            let writeIn = other.flatMap { $0.isEmpty ? nil : $0 }
+            guard question.options.count < 9, answer.selected.allSatisfy(question.options.indices.contains) else {
+                return .failure(.init(message: "Answer that in Antigravity's terminal."))
+            }
+            guard writeIn != nil || !answer.selected.isEmpty else { return .failure(.init(message: "Answer every question first.")) }
+            if question.multiSelect {
+                steps += answer.selected.sorted().map { .key(.digit($0 + 1)) }
+                if let writeIn {
+                    steps += [.key(.digit(question.options.count + 1)), .text(writeIn), .key(.returnKey)]
+                } else {
+                    steps.append(.key(isLast ? .returnKey : .rightArrow))
+                }
+            } else if let writeIn {
+                guard answer.selected.isEmpty else { return .failure(.init(message: "Pick one option or write your own answer, not both.")) }
+                steps += [.key(.digit(question.options.count + 1)), .text(writeIn), .key(.returnKey)]
+            } else {
+                guard answer.selected.count == 1 else { return .failure(.init(message: "Pick one option for that question.")) }
+                steps.append(.key(.digit(answer.selected[0] + 1)))
+            }
+        }
+        return .success(steps)
     }
 }
