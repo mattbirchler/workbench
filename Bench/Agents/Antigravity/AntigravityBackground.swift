@@ -79,8 +79,9 @@ nonisolated struct AntigravityBackground: AgentBackground {
         guard !ids.isEmpty else { return }
         var environment = Tools.environment
         for key in environment.keys where key.hasPrefix("BENCH_") { environment[key] = nil }
-        _ = Tools.run(path, ["conversations", "clean", "--yes"] + ids, timeout: 20, environment: environment, requireSuccess: false)
         for id in ids {
+            // One at a time: an id it doesn't know stops the whole command.
+            _ = Tools.run(path, ["conversations", "clean", "--yes", id], timeout: 20, environment: environment, requireSuccess: false)
             try? FileManager.default.removeItem(at: AntigravityTranscripts.brain.appendingPathComponent(id))
             try? FileManager.default.removeItem(at: AntigravityTranscripts.home.appendingPathComponent("presence/\(id).lock"))
         }
