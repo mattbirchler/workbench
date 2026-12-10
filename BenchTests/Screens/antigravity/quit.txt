@@ -1,0 +1,25 @@
+
+Resume with -c (or command below):
+agy --conversation=c68b1a1c-4943-41f7-b06c-6cf2b8a3c567
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com (Plan)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Low)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> In hello.py change the word world to there. Use the edit tool once, nothing else.
+
+● Edited 1 file (hello.py) (ctrl+o to expand)
+
+  Replaced world with there in hello.py.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Resume with -c (or command below):
+agy --conversation=c68b1a1c-4943-41f7-b06c-6cf2b8a3c567
+me@mac fixture-app %
