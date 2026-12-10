@@ -5,7 +5,8 @@
 Workbench is a lean Mac terminal I made for working across a bunch of projects
 with Claude Code at once. Pick a project in the sidebar and you get terminals
 that open in its folder, plus a panel on the right that shows what's changing
-in git. OpenAI's Codex works in Workbench too (it's in beta).
+in git. OpenAI's Codex and Google's Antigravity work in Workbench too (both
+are in beta).
 
 The terminals are [libghostty](https://github.com/ghostty-org/ghostty), so
 Workbench picks up your existing Ghostty config: font, theme, keybindings, all
@@ -52,6 +53,23 @@ A few things are still Claude-only for now: Codex's multiple-choice questions an
 are answered in its terminal, and attaching pictures and switching permission
 modes from the chat don't work with Codex yet. See
 [docs/codex.md](docs/codex.md) for how it works and what's missing.
+
+## Antigravity (beta)
+
+Workbench can also run Google's Antigravity CLI (`agy`), which means Gemini 4
+Neon in a Workbench tab. It's offered on any Mac with `agy` installed, and you
+get the same chat, approval cards, past sessions and recaps as with Claude.
+Models and effort levels are in the message box, and the sidebar's rings show
+your Antigravity plan limits while one of its tabs is in front.
+
+Workbench follows `agy` through a small plugin it installs only when you say
+so, from Settings > Agents or from the prompt in an empty Antigravity chat.
+The plugin does nothing outside Workbench tabs.
+
+Some things don't work yet: Antigravity's own multiple-choice questions are
+answered in its terminal, and side questions, attached pictures, and costs (you
+get token counts) aren't there yet. See
+[docs/antigravity.md](docs/antigravity.md) for the details.
 
 ## Project icons
 
