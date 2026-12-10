@@ -162,6 +162,39 @@ struct CodexTerminalDriverTests {
         #expect(driver.permissionPicker(in: screen.replacingOccurrences(of: "2. Cancel", with: "   Cancel")) == nil)
     }
 
+    @Test func readsTheFullAccessDialogOverTheMessageBox() throws {
+        // As Codex 0.175 draws it: a dialog in the middle of the screen,
+        // with the message box and status line still under it.
+        let screen = """
+            >_ OpenAI Codex (v0.175.0)
+               ~/Apps/Bench/build/codex-fixtures/cproj
+
+
+                      Enable full access?
+                      When Codex runs with full access, it can edit any file on your
+                      computer and run commands with network, without your approval.
+                      Exercise caution when enabling full access. This significantly
+                      increases the risk of data loss, leaks, or unexpected behavior.
+
+
+                    › 1. Yes, continue anyway  Apply full access for this session
+                      2. Cancel                Go back without enabling full access
+
+                      enter select · esc back
+
+
+
+            › Ask Codex to do anything
+
+              GPT-6.2-Sol medium · ~/Apps/Bench/build/codex-fixtures/cproj
+            """
+        let picker = try #require(driver.permissionPicker(in: screen))
+        #expect(picker.isConfirmation)
+        #expect(picker.options.map(\.label) == ["Yes, continue anyway", "Cancel"])
+        #expect(picker.note?.hasSuffix("leaks, or unexpected behavior.") == true)
+        #expect(picker.options.map(\.key) == [.digit(1), .digit(2)])
+    }
+
     @Test func knowsItsTitlesAndKeys() {
         #expect(driver.isWorkingMark("⠋".unicodeScalars.first!))
         #expect(!driver.isWorkingMark("[".unicodeScalars.first!))
