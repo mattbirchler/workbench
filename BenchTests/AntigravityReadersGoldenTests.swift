@@ -8,7 +8,7 @@ import Testing
 /// Codex's are.
 @MainActor
 struct AntigravityReadersGoldenTests {
-    nonisolated private static let sessions = ["tools", "simple", "interactive", "denied"]
+    nonisolated private static let sessions = ["tools", "simple", "interactive", "denied", "steps"]
     private func file(_ session: String) -> URL { Golden.fixture("antigravity/\(session).jsonl") }
     private let reader = AntigravityTranscripts()
 
@@ -65,10 +65,26 @@ struct AntigravityReadersGoldenTests {
             context: \(stats.usage.contextTokens), peak \(stats.usage.peakTokens), written \(stats.usage.outputTokens)
             edited: \(stats.editedFiles.keys.sorted().joined(separator: ", "))
             interrupted: \(stats.interruptedAt != nil)
+            checklist: \(stats.checklist.items.map { "[\($0.status.rawValue)] \($0.title)" }.joined(separator: ", "))
             last activity: \(reader.lastActivity(in: file(session)).map { "\(Int($0.timeIntervalSince1970))" } ?? "(none)")
 
             """
         try Golden.check(text, "antigravity/\(session).usage.txt")
+    }
+
+    /// `update_steps` sends the whole list each time; the checklist follows
+    /// it as it goes, the way it follows Claude's.
+    @Test func theStepListBecomesTheChecklist() throws {
+        let lines = try Data(contentsOf: file("steps")).split(separator: UInt8(ascii: "\n"))
+        var stats = SessionStats()
+        // Up to the second list: the first step done, the second under way.
+        reader.read(lines: Data(lines.prefix(7).joined(separator: [UInt8(ascii: "\n")])), into: &stats)
+        #expect(stats.checklist.items.map(\.status) == [.completed, .inProgress, .pending])
+        #expect(stats.checklist.items.map(\.title) == ["Add subtract function to calc.py", "Add multiply function to calc.py",
+                                                       "Add divide function to calc.py"])
+        #expect(stats.checklist.items[1].startedAt != nil)
+        // Its updates stay out of what it's doing lately.
+        #expect(!stats.trail.actions.contains { $0.text.localizedCaseInsensitiveContains("to-do") })
     }
 
     @Test func aConversationsFolderComesFromAgysHistory() throws {

@@ -309,7 +309,9 @@ nonisolated struct ChecklistReplay: Sendable {
         updatedAt = time ?? updatedAt
     }
 
-    private mutating func replace(_ todos: [[String: Any]], at time: Date?) {
+    /// Puts a whole new list in place, as TodoWrite does. Other agents
+    /// that send their full list each time come through here too.
+    mutating func replace(_ todos: [[String: Any]], at time: Date?) {
         let previous = items
         items = todos.enumerated().map { index, todo in
             let title = Self.text(todo["content"]) ?? "Untitled step"

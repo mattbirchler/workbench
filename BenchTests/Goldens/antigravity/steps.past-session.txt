@@ -1,0 +1,4 @@
+id: steps
+agent: antigravity
+first prompt: Before you start, make a task list (your task.md checklist) with 3 steps and keep it updated as you go: 1) add a subtract function to calc.py, 2) add a multiply function, 3) add a divide function. Do the steps one at a time, marking each in progress then done.
+last prompt: Before you start, make a task list (your task.md checklist) with 3 steps and keep it updated as you go: 1) add a subtract function to calc.py, 2) add a multiply function, 3) add a divide function. Do the steps one at a time, marking each in progress then done.

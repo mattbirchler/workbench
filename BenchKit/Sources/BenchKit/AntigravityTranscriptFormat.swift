@@ -99,7 +99,24 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         case "write_file": return (ToolKind.write.name, ["file_path": text("Path"), "content": text("Content")])
         case "search_web": return (ToolKind.webSearch.name, ["query": arguments["Query"] as? String ?? text("query")])
         case "invoke_subagent": return (ToolKind.agent.name, ["description": text("toolSummary")])
+        case "update_steps": return (ToolKind.checklist.name, ["todos": todos(from: arguments["steps"])])
         default: return (tool, arguments)
+        }
+    }
+
+    /// `update_steps` sends the whole list each time, as Claude's
+    /// TodoWrite does: `{"steps": [{"title", "status"}]}`, with a status
+    /// of pending, in_progress, done, skipped or failed. Skipped and failed
+    /// steps are finished, so they count as done.
+    private static func todos(from steps: Any?) -> [[String: Any]] {
+        (steps as? [[String: Any]] ?? []).compactMap { step in
+            guard let title = step["title"] as? String, !title.isEmpty else { return nil }
+            let status = switch step["status"] as? String {
+            case "in_progress": "in_progress"
+            case "done", "skipped", "failed": "completed"
+            default: "pending"
+            }
+            return ["content": title, "status": status]
         }
     }
 
