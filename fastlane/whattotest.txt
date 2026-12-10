@@ -1,3 +1,6 @@
 New in 1.2.8:
 • Usage rings turn yellow or orange only when you're ahead of pace.
 • Code blocks in chat show their language.
+• Questions and permission requests now replace the message box.
+• Antigravity sessions from your Mac show up in chat (beta).
+• Smoother chat scrolling and a snappier message box.
