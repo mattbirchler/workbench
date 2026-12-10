@@ -304,6 +304,34 @@ public struct SessionsEmptyIllustration: View {
 }
 
 /// A clean working tree, as `git status` reports it.
+/// A symbol on a soft tile, for empty states that have no picture of
+/// their own.
+public struct SymbolEmptyIllustration: View {
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.motionLevel) private var motionLevel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let symbol: String
+    let appeared: Bool
+
+    public init(symbol: String, appeared: Bool) {
+        self.symbol = symbol
+        self.appeared = appeared
+    }
+
+    public var body: some View {
+        let settled = reduceMotion || motionLevel == .still || appeared
+        Image(systemName: symbol)
+            .font(.system(size: 26, weight: .regular))
+            .foregroundStyle(palette.inkMuted)
+            .frame(width: 64, height: 64)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.raised))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.hairline))
+            .scaleEffect(settled ? 1 : 0.94)
+            .opacity(settled ? 1 : 0)
+            .animation(.easeOut(duration: 0.25), value: appeared)
+    }
+}
+
 public struct ChangesEmptyIllustration: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.motionLevel) private var motionLevel
