@@ -181,8 +181,7 @@ struct DiffView: View {
             }
         } else if let lines, let layout {
             if lines.isEmpty {
-                ContentUnavailableView("No Differences", systemImage: "equal",
-                                       description: Text("This file has no text changes to show."))
+                EmptyState(title: "No Differences", message: "This file has no text changes to show.", symbol: "equal")
             } else {
                 VStack(spacing: 0) {
                     DiffTextView(layout: layout, path: change.path,

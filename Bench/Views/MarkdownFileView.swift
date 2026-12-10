@@ -110,14 +110,8 @@ struct MarkdownModeSwitch: View {
     @Binding var showsSource: Bool
 
     var body: some View {
-        Picker("Markdown", selection: $showsSource) {
-            Text("Preview").tag(false)
-            Text("Source").tag(true)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
+        UnderlineTabs(label: "Markdown", selection: $showsSource,
+                      options: [("Preview", false), ("Source", true)], size: Theme.TypeScale.bodySmall)
         .help("Show the file rendered, or as Markdown you can edit")
     }
 }

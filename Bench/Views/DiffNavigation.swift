@@ -62,14 +62,8 @@ struct ChangesFileSwitch: View {
     let select: (Mode) -> Void
 
     var body: some View {
-        Picker("View", selection: Binding(get: { mode }, set: { if $0 != mode { select($0) } })) {
-            Text("Changes").tag(Mode.changes)
-            Text("File").tag(Mode.file)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
+        UnderlineTabs(label: "View", selection: Binding(get: { mode }, set: { if $0 != mode { select($0) } }),
+                      options: [("Changes", Mode.changes), ("File", Mode.file)], size: Theme.TypeScale.bodySmall)
         .help("Show what changed, or the whole file")
     }
 }

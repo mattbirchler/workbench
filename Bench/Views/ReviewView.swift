@@ -179,14 +179,8 @@ struct ReviewView: View {
     @ViewBuilder private var sourceSwitch: some View {
         if target.commit == nil, tabID != nil, store != nil,
            target.turn != nil || project.tabs.contains(where: { $0.kind == .agent }) {
-            Picker("Show", selection: Binding(get: { target.turn == nil ? Source.branch : .turn }, set: { show($0) })) {
-                Text("Latest Turn").tag(Source.turn)
-                Text("Branch").tag(Source.branch)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .fixedSize()
+            UnderlineTabs(label: "Show", selection: Binding(get: { target.turn == nil ? Source.branch : .turn }, set: { show($0) }),
+                          options: [("Latest Turn", Source.turn), ("Branch", Source.branch)], size: Theme.TypeScale.bodySmall)
             .help("Show what the agent's latest turn changed, or everything on this branch")
         }
     }

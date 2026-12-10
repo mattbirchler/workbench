@@ -85,11 +85,7 @@ struct KeyboardShortcutsView: View {
             VStack(alignment: .leading, spacing: 22) {
                 ForEach(Self.groups) { group in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(group.title)
-                            .font(.ui(size: Theme.TypeScale.meta, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                            .accessibilityAddTraits(.isHeader)
+                        SectionHeader(group.title)
                         VStack(spacing: 0) {
                             ForEach(group.keys) { key in
                                 HStack(alignment: .firstTextBaseline, spacing: 16) {

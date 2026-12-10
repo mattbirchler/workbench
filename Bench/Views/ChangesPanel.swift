@@ -62,8 +62,7 @@ struct ChangesPanel: View {
                 } else {
                     // The inspector shows the files instead; this only
                     // shows for a moment if a repository goes away.
-                    ContentUnavailableView("Not a Git Repository", systemImage: "folder",
-                                           description: Text(project.name))
+                    EmptyState(title: "Not a Git Repository", message: project.name, symbol: "folder", size: .compact)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {

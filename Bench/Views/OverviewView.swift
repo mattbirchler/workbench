@@ -158,14 +158,14 @@ struct OverviewView: View {
                 }
                 .controlSize(.small)
             }
-            DayTabs(daysBack: $daysBack)
+            UnderlineTabs(label: "Day", selection: $daysBack, options: [("Today", 0), ("Yesterday", 1)])
         }
     }
 
     private func sessionsHeading(_ items: [OverviewItem]) -> some View {
         let count = { (states: [TabActivity]) in items.filter { states.contains($0.activity) }.count }
         return HStack(spacing: 10) {
-            DayHeading("Right now")
+            SectionHeader("Right now")
                 .help("The sessions open now. Closed ones count in the day above.")
             CountChip(count: count([.waiting]), label: "needs you", color: ActivityBackground.waiting, text: Theme.Status.waiting)
             CountChip(count: count([.working, .remoteWorking]), label: "working", color: ActivityBackground.working, text: Theme.Status.working)
@@ -181,49 +181,6 @@ struct OverviewView: View {
                 .help(showsLiveActivity ? "Take these sessions out of the menu bar (⌥⌘L)" : "Keep these sessions in the menu bar as a Live Activity (⌥⌘L)")
             }
         }
-    }
-}
-
-/// Today and Yesterday as plain text tabs with the open one underlined,
-/// like the tabs over the main view and in the right sidebar.
-private struct DayTabs: View {
-    @Binding var daysBack: Int
-
-    var body: some View {
-        HStack(spacing: 0) {
-            tab("Today", 0)
-            tab("Yesterday", 1)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Day")
-    }
-
-    private func tab(_ title: String, _ value: Int) -> some View {
-        DayTab(title: title, isSelected: daysBack == value) { daysBack = value }
-    }
-}
-
-private struct DayTab: View {
-    let title: String
-    let isSelected: Bool
-    let select: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: select) {
-            Text(title)
-                .font(.ui(size: Theme.TypeScale.ui, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { TabUnderline(isOpen: isSelected) }
-        .onHover { isHovering = $0 }
-        .animation(Theme.Motion.hover, value: isHovering)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

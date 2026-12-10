@@ -431,9 +431,7 @@ struct SettingsGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title)
-                    .font(.ui(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeader(title)
                     .padding(.leading, 4)
                     .settingsTarget(isHighlighted)
             }

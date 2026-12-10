@@ -27,8 +27,7 @@ struct ImageDiffView: View {
             case let (old?, nil):
                 ImagePane(title: "Deleted", image: old, tint: .red)
             case (nil, nil):
-                ContentUnavailableView("Can't Preview Image", systemImage: "photo",
-                                       description: Text("This image couldn't be loaded."))
+                EmptyState(title: "Can't Preview Image", message: "This image couldn't be loaded.", symbol: "photo")
             }
         }
         .padding(16)

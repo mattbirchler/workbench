@@ -381,14 +381,11 @@ struct FileContentView: View {
         case .image(let data):
             ImageFileView(data: data)
         case .binary(let size):
-            ContentUnavailableView("Binary File", systemImage: "doc",
-                                   description: Text(size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file."))
+            EmptyState(title: "Binary File", message: size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file.", symbol: "doc")
         case .tooLarge(let size):
-            ContentUnavailableView("File Too Large", systemImage: "doc",
-                                   description: Text("At \(FileContent.size(size)), it's too big to show here."))
+            EmptyState(title: "File Too Large", message: "At \(FileContent.size(size)), it's too big to show here.", symbol: "doc")
         case .missing:
-            ContentUnavailableView("File Not Found", systemImage: "questionmark.folder",
-                                   description: Text("It may have been moved or deleted."))
+            EmptyState(title: "File Not Found", message: "It may have been moved or deleted.", symbol: "questionmark.folder")
         }
     }
 }
@@ -418,7 +415,7 @@ private struct ImageFileView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .some(.none):
-                ContentUnavailableView("Can't Show This Image", systemImage: "photo")
+                EmptyState(title: "Can't Show This Image", symbol: "photo")
             }
         }
         .task(id: data) { decoded = .some(NSImage(data: data)) }

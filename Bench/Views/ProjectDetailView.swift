@@ -45,7 +45,7 @@ struct ProjectDetailView: View {
     @ViewBuilder private var content: some View {
         Group {
             if let error = terminals.startupError {
-                ContentUnavailableView("Terminal Unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+                EmptyState(title: "Terminal Unavailable", message: error, symbol: "exclamationmark.triangle")
             } else if !store.showsStartPage(project), let tab = project.selectedTab {
                 // One view for a lone tab and a split pair, so a tab's view
                 // carries over when it's split or unsplit. Building a new

@@ -194,7 +194,7 @@ struct OverviewDay: View {
             "Latest"
         }
         return VStack(alignment: .leading, spacing: 10) {
-            DayHeading(title, count: fresh.isEmpty ? nil : fresh.count)
+            SectionHeader(title, count: fresh.isEmpty ? nil : fresh.count)
             VStack(spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, event in
                     if index > 0 { Divider().opacity(0.6) }
@@ -251,7 +251,7 @@ struct OverviewDay: View {
         let most = max(top.first?.day.workingTime ?? 1, 1)
         let cost = daysBack == 0 ? UsageLedger.shared.cost(since: dayStart) : 0
         return VStack(alignment: .leading, spacing: 10) {
-            DayHeading("Where the day went")
+            SectionHeader("Where the day went")
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(top) { row in
                     let (project, day) = (row.project, row.day)
@@ -522,11 +522,7 @@ private struct DayTimelinePanel: View {
 
 /// The card behind each part of the day.
 private struct DayPanel: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(UsagePanel.fill)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
-    }
+    var body: some View { CardBackground() }
 }
 
 private struct DayTile<Value: View>: View {
@@ -554,32 +550,6 @@ private struct DayTile<Value: View>: View {
         // around it too made it the loudest thing on the page.
         .background(DayPanel())
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A section's name in sentence case, with an optional count after it,
-/// the way the right sidebar heads its sections.
-struct DayHeading: View {
-    let text: String
-    var count: Int?
-    init(_ text: String, count: Int? = nil) {
-        self.text = text
-        self.count = count
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(text)
-                .fontWeight(.semibold)
-            if let count {
-                Text(verbatim: "\(count)")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .font(.ui(size: Theme.TypeScale.ui))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -83,21 +83,9 @@ struct UsageView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Show", selection: $showsTokens) {
-                Text("Cost").tag(false)
-                Text("Tokens").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Picker("Range", selection: $days) {
-                Text("7 days").tag(7)
-                Text("30 days").tag(30)
-                Text("90 days").tag(90)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            UnderlineTabs(label: "Show", selection: $showsTokens, options: [("Cost", false), ("Tokens", true)])
+            Divider().frame(height: 14).padding(.horizontal, 6)
+            UnderlineTabs(label: "Range", selection: $days, options: [("7 days", 7), ("30 days", 30), ("90 days", 90)])
         }
     }
 
@@ -107,12 +95,10 @@ struct UsageView: View {
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else if !ledger.buckets.isEmpty {
             // There's usage, only none this recent: say that, not "yet".
-            ContentUnavailableView("Nothing in \(range.label)", systemImage: "chart.bar",
-                                   description: Text("Pick a longer range to see earlier usage."))
+            EmptyState(title: "Nothing in \(range.label)", message: "Pick a longer range to see earlier usage.", symbol: "chart.bar")
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
-            ContentUnavailableView("No Claude Code usage yet", systemImage: "chart.bar",
-                                   description: Text("Usage from Claude Code sessions on this Mac shows up here, from any app or terminal."))
+            EmptyState(title: "No Claude Code usage yet", message: "Usage from Claude Code sessions on this Mac shows up here, from any app or terminal.", symbol: "chart.bar")
                 .frame(maxWidth: .infinity, minHeight: 240)
         }
     }
@@ -249,11 +235,7 @@ struct UsageView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var panel: some View {
-        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(UsagePanel.fill)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
-    }
+    private var panel: some View { CardBackground() }
 }
 
 /// Panels match the sidebars when following the terminal theme.
@@ -461,7 +443,7 @@ private struct StatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
+        .card()
     }
 }
 
@@ -518,7 +500,7 @@ private struct UsageTable: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
+        .card()
     }
 }
 
@@ -552,7 +534,7 @@ private struct PlanCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
+            .card()
         }
     }
 }
@@ -620,7 +602,7 @@ private struct SpendCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(UsagePanel.fill))
+            .card()
         }
         .onAppear { draft = Self.text(budget) }
         .onChange(of: editing) { _, now in if !now { save() } }
