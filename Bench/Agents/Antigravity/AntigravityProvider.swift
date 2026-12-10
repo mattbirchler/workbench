@@ -9,8 +9,8 @@ import Foundation
 /// Workbench what it's doing once you've installed Workbench's plugin
 /// (`AntigravityPlugin`: `agy` takes no hooks for a single launch),
 /// and its conversations are read for the chat, recaps, past sessions
-/// and the meters. Still to come: working its terminal, and background
-/// work.
+/// and the meters, its terminal is worked from the chat, and it answers
+/// Workbench's own questions (recaps, splitting a message into tasks).
 ///
 /// To try it: `defaults write <Workbench's bundle id> antigravityEnabled -bool true`.
 struct AntigravityProvider: AgentProvider {
@@ -107,6 +107,9 @@ nonisolated enum AntigravityModelList {
         }
         return loaded ?? Listed()
     }
+
+    /// The quick, cheap one, for a sentence or two. Nil leaves it to `agy`.
+    static var small: String? { current.models.first { $0.alias.contains("hydrogen") }?.alias }
 
     private static func refresh() {
         guard let output = Tools.runInShell("agy models 2>/dev/null", timeout: 20) else { return }
