@@ -55,4 +55,52 @@ struct RepoMonitorTests {
         try "one\nTOO\n".write(to: root.appendingPathComponent("a.txt"), atomically: false, encoding: .utf8)
         #expect(await revision(of: monitor, after: settled, within: 5) > settled)
     }
+
+    @Test func ignoredFoldersHandlesMoreThan4096Directories() async throws {
+        let root = try repo()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let client = GitClient(root: root)
+
+        let ignored = (0..<5000).map { "node_modules/pkg-\($0)/dist/" }
+        let tracked = ["src/components/", "src/hooks/"]
+        let result = await client.ignoredFolders(ignored + tracked)
+
+        #expect(result.count == ignored.count)
+        #expect(result.contains("node_modules/pkg-0/dist/"))
+        #expect(result.contains("node_modules/pkg-4999/dist/"))
+        #expect(!result.contains("src/components/"))
+        #expect(!result.contains("src/hooks/"))
+    }
+
+    @Test func ignoredFoldersHandlesBrokenPipeOutsideGitRepo() async throws {
+        let nonRepo = FileManager.default.temporaryDirectory.appendingPathComponent("bench-nonrepo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: nonRepo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: nonRepo) }
+
+        // Large payload (> pipe buffer) ensures writing stdin when git exits immediately
+        // with "not a git repository" does not terminate the process with SIGPIPE.
+        let folders = (0..<5000).map { "node_modules/pkg-\($0)/nested/folder/" }
+        let result = await GitClient(root: nonRepo).ignoredFolders(folders)
+        #expect(result.isEmpty)
+    }
+
+    @Test func runRejectsTooManyArgumentsInsteadOfCrashing() async throws {
+        let root = try repo()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let tooMany = Array(repeating: "a.txt", count: GitClient.maxProcessArguments + 10)
+        await #expect(throws: GitClient.Failure.self) {
+            _ = try await GitClient(root: root).run(["status", "--"] + tooMany)
+        }
+    }
+
+    @Test func changedPathsChunksLargePathLists() async throws {
+        let root = try repo()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // "a.txt" is already modified in repo(); mix it with thousands of non-existent paths.
+        let paths = (0..<5000).map { "missing-\($0).txt" } + ["a.txt"]
+        let changed = await GitClient(root: root).changedPaths(among: paths)
+        #expect(changed == ["a.txt"])
+    }
 }
