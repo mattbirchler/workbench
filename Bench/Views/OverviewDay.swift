@@ -86,9 +86,9 @@ struct OverviewDay: View {
             if let parentID = project.parentID, store.project(parentID) != nil { store.selectedProjectID = parentID }
             return
         }
-        // The tab that needs you, or is working, when there is one.
+        // The tab that needs you, or the project's first session.
         let tab = items.first { $0.project.id == project.id && $0.activity == .waiting }
-            ?? items.first { $0.project.id == project.id && $0.activity != .idle }
+            ?? items.first { $0.project.id == project.id }
         store.selectedProjectID = project.id
         if let tab { store.selectTab(tab.tab.id, in: project.id) }
     }
