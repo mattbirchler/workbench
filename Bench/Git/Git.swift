@@ -46,7 +46,11 @@ nonisolated struct GitClient: Sendable {
         var description: String
     }
 
-    nonisolated func run(_ args: [String], okExitCodes: Set<Int32> = [0]) async throws -> Data {
+    /// Foundation's NSConcreteTask throws an uncatchable ObjC NSInvalidArgumentException
+    /// when `Process.arguments` exceeds 4,096 entries, even via `try process.run()`.
+    static let maxProcessArguments = 4096
+
+    nonisolated func run(_ args: [String], input: Data? = nil, okExitCodes: Set<Int32> = [0]) async throws -> Data {
         let root = root
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -54,14 +58,21 @@ nonisolated struct GitClient: Sendable {
                     continuation.resume(throwing: Failure(description: "git isn't installed. Install Apple's command line tools from Workbench's Setup settings."))
                     return
                 }
+                let arguments = ["-c", "core.quotepath=off", "--no-optional-locks"] + args
+                guard arguments.count <= Self.maxProcessArguments else {
+                    continuation.resume(throwing: Failure(description: "git \(args.first ?? "") had too many arguments (\(arguments.count))"))
+                    return
+                }
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: git)
-                process.arguments = ["-c", "core.quotepath=off", "--no-optional-locks"] + args
+                process.arguments = arguments
                 process.currentDirectoryURL = root
                 var env = ProcessInfo.processInfo.environment
                 env["GIT_TERMINAL_PROMPT"] = "0"
                 env["LC_ALL"] = "C"
                 process.environment = env
+                let inputPipe = input.map { _ in Pipe() }
+                if let inputPipe { process.standardInput = inputPipe }
                 let out = Pipe()
                 let err = Pipe()
                 process.standardOutput = out
@@ -72,9 +83,24 @@ nonisolated struct GitClient: Sendable {
                     continuation.resume(throwing: error)
                     return
                 }
+                let io = DispatchGroup()
+                if let input, let writer = inputPipe?.fileHandleForWriting {
+                    // Don't let an early git exit (e.g. non-repo) kill the app with SIGPIPE,
+                    // and write concurrently with reading stdout so large inputs can't deadlock.
+                    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    io.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        defer {
+                            try? writer.close()
+                            io.leave()
+                        }
+                        try? writer.write(contentsOf: input)
+                    }
+                }
                 // Read before waiting so large outputs can't fill the pipe and deadlock.
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 let errData = err.fileHandleForReading.readDataToEndOfFile()
+                io.wait()
                 process.waitUntilExit()
                 if okExitCodes.contains(process.terminationStatus) {
                     continuation.resume(returning: data)
@@ -87,10 +113,35 @@ nonisolated struct GitClient: Sendable {
     }
 
     /// Which of these folders (relative, ending in "/") git ignores.
+    /// Passes paths over stdin with NUL separators so large bursts (like a
+    /// React build or install) never hit NSTask's 4,096-argument limit.
     nonisolated func ignoredFolders(_ folders: [String]) async -> Set<String> {
-        guard !folders.isEmpty,
-              let data = try? await run(["check-ignore", "--"] + folders, okExitCodes: [0, 1]) else { return [] }
-        return Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+        guard !folders.isEmpty else { return [] }
+        var stdin = Data()
+        for folder in folders {
+            stdin.append(contentsOf: folder.utf8)
+            stdin.append(0)
+        }
+        guard let data = try? await run(["check-ignore", "--stdin", "-z"], input: stdin, okExitCodes: [0, 1]) else { return [] }
+        return Set(Self.nulFields(data))
+    }
+
+    /// Which of `paths` (relative to `root`) have uncommitted changes in git,
+    /// or nil when `root` isn't a git repository or git fails. Chunks paths so
+    /// large edit lists stay well below NSTask's 4,096-argument limit.
+    nonisolated func changedPaths(among paths: [String], chunkSize: Int = 500) async -> Set<String>? {
+        guard !paths.isEmpty else { return [] }
+        let step = max(1, chunkSize)
+        var changed: Set<String> = []
+        for start in stride(from: 0, to: paths.count, by: step) {
+            let chunk = Array(paths[start..<min(start + step, paths.count)])
+            guard let data = try? await run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"] + chunk) else {
+                return nil
+            }
+            let status = Self.parseStatus(data)
+            changed.formUnion((status.staged + status.unstaged).map(\.path))
+        }
+        return changed
     }
 
     nonisolated func string(_ args: [String]) async throws -> String {

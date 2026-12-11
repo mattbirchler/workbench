@@ -132,9 +132,8 @@ struct ChangesPanel: View {
             guard let other = store.project(id) else { continue }
             let prefix = other.path.hasSuffix("/") ? other.path : other.path + "/"
             let relative = files.keys.map { String($0.dropFirst(prefix.count)) }
-            if let data = try? await GitClient(root: other.url).run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"] + relative) {
-                let status = GitClient.parseStatus(data)
-                counts[id] = Set((status.staged + status.unstaged).map(\.path)).count
+            if let changed = await GitClient(root: other.url).changedPaths(among: relative) {
+                counts[id] = changed.count
             } else {
                 counts[id] = files.keys.filter { FileManager.default.fileExists(atPath: $0) }.count
             }
