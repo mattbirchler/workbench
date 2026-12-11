@@ -218,33 +218,7 @@ private struct OverviewCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Clicking the top of the card opens the tab. The rest holds
-            // buttons and a text field that need their own clicks.
-            VStack(alignment: .leading, spacing: 8) {
-                headerRow
-                Text(item.task ?? (item.session == nil ? "Not running" : "Waiting for a prompt"))
-                    .font(.ui(size: 15, weight: .semibold))
-                    .foregroundStyle(item.task == nil ? .secondary : .primary)
-                    .lineLimit(2)
-                    // The whole task where it's cut off; "Open this tab" otherwise.
-                    .help(item.task ?? "Open this tab")
-                if let prompt = item.details?.prompt, prompt != item.task {
-                    Text("You: “\(prompt)”")
-                        .font(.ui(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(prompt)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
-            .help("Open this tab")
-            // One button to VoiceOver, reading the project and its task.
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens this tab")
+            header
             activityBox
             // Cards in a row share its height; the footer sits at the bottom
             // so the context meters line up across the row. (A Spacer here
@@ -271,11 +245,52 @@ private struct OverviewCard: View {
         }
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
+        // The whole card opens the tab. The buttons and the reply field
+        // inside keep their own clicks.
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .onTapGesture(perform: open)
+        .help("Open this tab")
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open Tab", open)
     }
 
     // MARK: Pieces
+
+    /// The top of the card: project, task and your prompt. Clicking it
+    /// opens the tab, as does clicking anywhere else on the card.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            headerRow
+            taskTitle
+            if let prompt = item.details?.prompt, prompt != item.task {
+                Text("You: “\(prompt)”")
+                    .font(.ui(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(prompt)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        // One button to VoiceOver, reading the project and its task.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens this tab")
+    }
+
+    /// The card's headline: what it's working on, or why it's quiet.
+    private var taskTitle: some View {
+        let task = item.task
+        let placeholder = item.session == nil ? "Not running" : "Waiting for a prompt"
+        return Text(task ?? placeholder)
+            .font(.ui(size: 15, weight: .semibold))
+            .foregroundStyle(task == nil ? .secondary : .primary)
+            .lineLimit(2)
+            // The whole task where it's cut off; "Open this tab" otherwise.
+            .help(task ?? "Open this tab")
+    }
 
     private var headerRow: some View {
         HStack(spacing: 8) {
