@@ -116,6 +116,26 @@ struct AppActions {
 
     var canToggleChat: Bool { store.selectedProject?.selectedTab?.kind == .agent }
 
+    /// Puts the cursor in the message box of the Claude tab on screen.
+    /// A tab showing its terminal turns to the chat first, which takes
+    /// the cursor by itself; a chat already on screen is asked for it
+    /// (`focusMessageBox`), since its cursor may have gone elsewhere —
+    /// to the sidebar, another pane of the split, or a browser tab.
+    func focusComposer() {
+        guard let project = store.selectedProject, let tab = project.selectedTab, tab.kind == .agent else { return }
+        if tab.showsChat != true {
+            toggleChat()
+            return
+        }
+        var focus: [UUID] = [tab.id]
+        if let partner = project.partner(of: tab.id), project.tabs.first(where: { $0.id == partner })?.kind == .agent {
+            focus.append(partner)
+        }
+        NotificationCenter.default.post(name: .focusComposer, object: nil, userInfo: [ComposerFocus.tabsKey: focus])
+    }
+
+    var canFocusComposer: Bool { store.selectedProject?.selectedTab?.kind == .agent }
+
     /// The Claude tab on screen that's working: the current tab, or the
     /// other half of its split.
     private var workingClaudeTab: UUID? {
@@ -295,6 +315,10 @@ struct AppActions {
                                             shortcut: "⌘T", keywords: ["page", "start", "recent"]) { newTab() })
             actions.append(CommandBarAction(id: "new-claude-tab", title: "New \(Agents.standard.name) Tab", symbol: "sparkle",
                                             keywords: ["session", "start"]) { newTab(.agent) })
+            if canFocusComposer {
+                actions.append(CommandBarAction(id: "focus-message-box", title: "Focus Message Box", symbol: "square.and.pencil",
+                                                shortcut: "⌘I", keywords: ["chat", "type", "compose", "cursor"]) { focusComposer() })
+            }
             actions.append(CommandBarAction(id: "new-shell-tab", title: "New Shell Tab", symbol: "terminal",
                                             shortcut: "⇧⌘T", keywords: ["terminal"]) { newTab(.shell) })
             if canOpenBrowserTab {
@@ -352,6 +376,20 @@ struct AppActions {
                                         shortcut: "⌘,", keywords: ["preferences"]) { openSettings() })
         return actions
     }
+}
+
+extension Notification.Name {
+    /// ⌘I: asks the message boxes of the named tabs for the cursor.
+    /// Posted rather than called, because the chats live in views of
+    /// their own (kept ones outside the pane hierarchy), which the menu
+    /// can't reach.
+    static let focusComposer = Notification.Name("BenchFocusComposer")
+}
+
+/// The user info key naming the tabs whose message box should take the
+/// cursor: an array of tab IDs.
+enum ComposerFocus {
+    static let tabsKey = "tabs"
 }
 
 /// One action row in the command bar.

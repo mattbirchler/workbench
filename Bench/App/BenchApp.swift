@@ -655,6 +655,11 @@ struct BenchCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .option])
             .disabled(!actions.canToggleChat)
+            // Works from the terminal too, where it turns the chat on to
+            // take the cursor.
+            Button("Focus Message Box") { actions.focusComposer() }
+                .keyboardShortcut("i")
+                .disabled(!actions.canFocusComposer)
             // Works with a message typed, where Escape belongs to the
             // message box.
             Button("Stop Agent") { actions.stopClaude() }

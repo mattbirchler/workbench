@@ -40,6 +40,7 @@ struct KeyboardShortcutsView: View {
                 Key(action: "Past sessions", keys: "⌘Y"),
             ]),
             Group(title: "Talking to your agent", keys: [
+                Key(action: "Type to your agent", keys: "⌘I"),
                 Key(action: "Send", keys: "Return"),
                 Key(action: "New line", keys: "⇧Return"),
                 Key(action: "Send now, even while the agent is busy", keys: "⌃Return"),
