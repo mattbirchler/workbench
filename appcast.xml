@@ -6,6 +6,19 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.12.1</title>
+      <pubDate>Fri, 11 Dec 2026 18:19:20 GMT</pubDate>
+      <sparkle:version>79</sparkle:version>
+      <sparkle:shortVersionString>0.12.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+<p>Workbench 0.12.1 is a small one:</p>
+<ul><li>Antigravity&#x27;s questions work better in the chat. You can answer them right there.</li><li>Fixed a crash in projects with lots of folders (more than 4,096).</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.12.1-79/Workbench-0.12.1-79.zip" type="application/octet-stream" sparkle:edSignature="PRu0R1AZ0AQsPMqTegA5+1yPhBbF1UwYayuAuA3XwDnUGcrE7ZMmpKYEDuKb5UzjelytFSRW2ydys9iLeUqMBQ==" length="38935321"/>
+    </item>
+    <item>
       <title>Workbench 0.12</title>
       <pubDate>Thu, 10 Dec 2026 12:44:29 GMT</pubDate>
       <sparkle:version>78</sparkle:version>
