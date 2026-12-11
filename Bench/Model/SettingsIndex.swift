@@ -53,6 +53,7 @@ enum SettingsIndex {
         .init(page: .sidebar, title: "Show running simulators in the sidebar", keywords: "xcode ios simulator count"),
         .init(page: .sidebar, title: "Show plan usage in the sidebar", keywords: "claude limits rings weekly 5-hour meters"),
         .init(page: .sidebar, title: "Mark how far into each window you are", keywords: "pace tick plan usage"),
+        .init(page: .sidebar, title: "Hide inactive branches and worktrees", keywords: "branches worktrees agents tabs idle"),
         .init(page: .sidebar, title: "Usage and costs", keywords: "tokens spend price api money"),
         .init(page: .sidebar, title: "Show Workbench in the menu bar", keywords: "icon status item"),
         .init(page: .sidebar, title: "Show sessions as a Live Activity", keywords: "menu bar dynamic island"),
