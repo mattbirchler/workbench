@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workbench for Claude Code</title>
 <meta name="description" content="A free, open source Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex and Antigravity work too, in beta.">
-<meta name="theme-color" content="#111522">
+<meta name="theme-color" content="#050d29">
 <meta property="og:title" content="Workbench for Claude Code">
 <meta property="og:description" content="Run Claude across all your projects, control Claude Code running on a headless Mac, and keep an eye on everything from your iPhone.">
 <meta property="og:image" content="assets/img/mac-chat.webp">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Martian+Mono:wdth,wght@75..112.5,300..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=DM+Sans:wght@400..750&display=swap">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/home.css">
 <script src="assets/site.js"></script>
@@ -47,7 +47,8 @@
     <a class="brand" href="./"><img src="assets/img/app-icon.webp" alt="" width="30" height="30"><span>Workbench</span></a>
     <nav class="nav" aria-label="Main">
       <a class="nav-hide" href="#features">Features</a>
-      <a href="releases.html">Version history</a>
+      <a class="nav-hide" href="#iphone">iPhone</a>
+      <a href="releases.html">Releases</a>
       <a class="nav-hide" href="support.html">Support</a>
       <a class="nav-gh" href="https://github.com/mattbirchler/workbench" aria-label="Workbench on GitHub"><svg class="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>GitHub</span></a>
       <a class="btn btn-primary btn-small" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">Download</a>
@@ -59,10 +60,10 @@
 
 <!-- ================= Hero ================= -->
 <section class="hero">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <h1 class="display hero-title">A coding interface for how we work today<span class="caret" aria-hidden="true"></span></h1>
-      <p class="lede">Run Claude Code across all your projects, drive it on a headless Mac from your laptop, and check in from your iPhone when you're away from your desk. Codex and Antigravity (with Gemini 4 Neon) work too, in beta.</p>
+  <div class="hero-copy">
+    <div class="wrap">
+      <h1 class="display hero-title">A coding interface for how we work today</h1>
+      <p class="lede">Run Claude Code across projects on your Mac. Review changes as they happen and answer questions from your iPhone.</p>
       <div class="hero-cta">
         <a class="btn btn-primary" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">
           <svg aria-hidden="true"><use href="#download"/></svg>Download for Mac
@@ -70,46 +71,13 @@
         <a class="btn btn-ghost" href="https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868">
           <svg aria-hidden="true"><use href="#phone"/></svg>Get the iPhone app
         </a>
-        <span class="brew-break" aria-hidden="true"></span>
-        <div class="brew">
-          <code><span aria-hidden="true">$ </span>brew install mattbirchler/tap/workbench</code>
-          <button type="button" data-copy="brew install mattbirchler/tap/workbench" aria-label="Copy the Homebrew command">
-            <svg aria-hidden="true"><use href="#copy"/></svg><span class="brew-done" aria-live="polite"></span>
-          </button>
-        </div>
-        <p class="hero-meta">Free and <a class="inline-link" href="https://github.com/mattbirchler/workbench">open source</a>. <span class="ver">Version <span data-latest-version>0.9.1</span>,</span> for Apple silicon Macs on macOS&nbsp;26 or later.</p>
       </div>
-    </div>
-
-    <div class="icon3d" aria-hidden="true">
-      <div class="i3-aura"></div>
-      <div class="i3-shadow"></div>
-      <div class="i3-float">
-        <div class="i3-spin">
-          <div class="i3-obj">
-            <i class="i3-edge" style="--i:1"></i><i class="i3-edge" style="--i:2"></i><i class="i3-edge" style="--i:3"></i><i class="i3-edge" style="--i:4"></i><i class="i3-edge" style="--i:5"></i><i class="i3-edge" style="--i:6"></i><i class="i3-edge" style="--i:7"></i><i class="i3-edge" style="--i:8"></i><i class="i3-edge" style="--i:9"></i><i class="i3-edge" style="--i:10"></i><i class="i3-edge" style="--i:11"></i><i class="i3-edge" style="--i:12"></i><i class="i3-edge" style="--i:13"></i><i class="i3-edge" style="--i:14"></i>
-            <div class="i3-face"></div>
-            <svg class="i3-layer i3-prompt" viewBox="0 0 1024 1024"><path d="M263.128,296.247 L443.128,478.247 A48,48 0 0 1 443.128,545.753 L263.128,727.753 A48,48 0 0 1 194.872,660.247 L341.480,512 L194.872,363.753 A48,48 0 0 1 263.128,296.247 Z" fill="url(#i3-prompt-fill)"/><defs><linearGradient id="i3-prompt-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9D2E8"/></linearGradient></defs></svg>
-            <svg class="i3-layer i3-glyph" viewBox="0 0 1024 1024">
-              <path d="M669.0,512.0 C704.0,442.0 704.0,337.0 669.0,337.0 C634.0,337.0 634.0,442.0 669.0,512.0Z" fill="#F07890"/>
-              <path d="M669.0,512.0 C743.2,487.3 817.5,413.0 792.7,388.3 C768.0,363.5 693.7,437.8 669.0,512.0Z" fill="#F0A070"/>
-              <path d="M669.0,512.0 C739.0,547.0 844.0,547.0 844.0,512.0 C844.0,477.0 739.0,477.0 669.0,512.0Z" fill="#E8D47C"/>
-              <path d="M669.0,512.0 C693.7,586.2 768.0,660.5 792.7,635.7 C817.5,611.0 743.2,536.7 669.0,512.0Z" fill="#7CE0A8"/>
-              <path d="M669.0,512.0 C634.0,582.0 634.0,687.0 669.0,687.0 C704.0,687.0 704.0,582.0 669.0,512.0Z" fill="#70D4E8"/>
-              <path d="M669.0,512.0 C594.8,536.7 520.5,611.0 545.3,635.7 C570.0,660.5 644.3,586.2 669.0,512.0Z" fill="#7CA4F0"/>
-              <path d="M669.0,512.0 C599.0,477.0 494.0,477.0 494.0,512.0 C494.0,547.0 599.0,547.0 669.0,512.0Z" fill="#B48CF0"/>
-              <path d="M669.0,512.0 C644.3,437.8 570.0,363.5 545.3,388.3 C520.5,413.0 594.8,487.3 669.0,512.0Z" fill="#F078C8"/>
-            </svg>
-            <div class="i3-gloss"></div>
-          </div>
-        </div>
-      </div>
+      <p class="hero-meta">Free and <a href="#open-source">open source</a> · macOS 26+ · Apple silicon</p>
     </div>
   </div>
 
   <div class="wrap stage">
     <div class="aw" role="img" aria-label="The Workbench window: a sidebar of projects where Recipes is working, Field Notes is waiting on you, and Website is done; Claude's chat writing ShoppingList.swift with diffs shown inline; and a checklist and changed files on the right.">
-      <div class="aw-glow" aria-hidden="true"></div>
       <div class="aw-frame" aria-hidden="true">
         <!-- Sidebar -->
         <aside class="aw-side">
@@ -372,7 +340,7 @@
   </div>
 </section>
 
-<section class="feature phone">
+<section class="feature phone" id="iphone">
   <div class="wrap">
     <div class="feature-text wide">
       <h2 class="display">Keep up from your iPhone.</h2>
