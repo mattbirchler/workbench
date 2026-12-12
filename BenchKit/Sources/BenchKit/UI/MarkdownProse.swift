@@ -81,6 +81,7 @@ struct ProseText: View {
     // Only the color scheme, not the whole environment: reading all of it
     // redrew every reply on screen whenever anything in it changed.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.markdownFind) private var find
     let blocks: [MarkdownText.Block]
     let fonts: ProseFonts
     /// One color for everything, for text on a colored bubble.
@@ -99,12 +100,15 @@ struct ProseText: View {
         var blocks: [MarkdownText.Block]
         var fonts: ProseFonts
         var colors: ProseColors
+        var find: MarkdownFind?
     }
 
     private func text(colors: ProseColors) -> NSAttributedString {
-        let key = Key(blocks: blocks, fonts: fonts, colors: colors)
+        let find = find.flatMap { $0.query.isEmpty ? nil : $0 }
+        let key = Key(blocks: blocks, fonts: fonts, colors: colors, find: find)
         if built.key != key {
-            built.text = ProseBuilder(fonts: fonts, colors: colors).build(blocks)
+            let text = ProseBuilder(fonts: fonts, colors: colors).build(blocks)
+            built.text = find?.highlighted(text) ?? text
             built.key = key
         }
         return built.text
