@@ -220,7 +220,8 @@ public struct LayerMotion: NSViewRepresentable {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 return low + (high - low) * Double(seed >> 33) / Double(1 << 31)
             }
-            let zone = min(Double(size.height) * 0.42, 340)
+            // About as high as the forest, so nothing falls past the page's buttons.
+            let zone = min(Double(size.height) * 0.3, 250)
             let top = Double(size.height) - zone - 10
             let slow = CAFrameRateRange(minimum: 10, maximum: 24, preferred: 20)
             let t = now
