@@ -473,7 +473,22 @@ final class ProseNSTextView: NSTextView {
                 window.postEvent(up, atStart: true)
             }
         }
+        if event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command, .control]) {
+            releaseSelection(under: point)
+        }
         super.mouseDown(with: event)
+    }
+
+    /// Drops the selection when a press lands inside it, so the press
+    /// starts a new selection. Otherwise a press there and a nudge of the
+    /// mouse drags the selected text, and letting go over the message box
+    /// drops it into the draft (BIR-699). People select as they read, so
+    /// that happened without them noticing. Copy still takes a selection
+    /// out, and Control-click still opens the menu on it.
+    func releaseSelection(under point: NSPoint) {
+        let index = characterIndexForInsertion(at: point)
+        let inside = selectedRanges.map(\.rangeValue).contains { $0.length > 0 && NSLocationInRange(index, $0) }
+        if inside { setSelectedRange(NSRange(location: index, length: 0)) }
     }
 
     override func copy(_ sender: Any?) {
