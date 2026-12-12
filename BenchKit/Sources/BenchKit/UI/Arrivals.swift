@@ -173,8 +173,9 @@ public extension View {
             .accessibilityHidden(progress == 0)
     }
 
-    /// Animates rows coming in at the end of a chat. Only a few new ones at
-    /// the end count, so opening or switching conversations doesn't animate.
+    /// Animates rows coming in at the end of a chat, and a few going out
+    /// of it. Only a few at a time count, so opening or switching
+    /// conversations doesn't animate.
     func animatesArrivals(_ ids: [String]) -> some View {
         modifier(Arrivals(ids: ids))
     }
@@ -192,9 +193,17 @@ private struct Arrivals: ViewModifier {
         return kept == previous.filter(Set(ids).contains) && kept.count >= previous.count - 1
     }
 
+    /// A few rows went and nothing else changed: a queued message taken
+    /// back or edited, or one that couldn't be sent. They fade out and the
+    /// rows around them close the gap, rather than blinking away.
+    private var isDeparture: Bool {
+        guard let previous, ids.count < previous.count, previous.count - ids.count <= 4 else { return false }
+        return ids == previous.filter(Set(ids).contains)
+    }
+
     func body(content: Content) -> some View {
         content
-            .animation(isArrival ? ChatMotion.arrive : nil, value: ids)
+            .animation(isArrival || isDeparture ? ChatMotion.arrive : nil, value: ids)
             .onAppear { previous = ids }
             .onChange(of: ids) { _, new in previous = new }
     }
