@@ -24,143 +24,250 @@
     }, 1000);
   }
 
-  // ---------- The live session ----------
+  // The demo uses local examples only. No requests or commands leave the page.
+  const sessions = {
+    claude: {
+      name: "Claude", branch: "shopping-list", status: "Working",
+      prompt: "Add a recipe’s ingredients to my shopping list in one tap.",
+      reply: "I’ll link each item to its recipe so removing one recipe keeps the rest of your list intact.",
+      steps: ["Create the shopping list", "Save items with their recipes", "Add the button to each recipe", "Build the list screen", "Test removing a recipe"],
+      files: {
+        "ShoppingList.swift": [
+          "import Foundation", "import Observation", "", "@Observable", "final class ShoppingList {",
+          "    struct Item: Identifiable {", "        let id = UUID()", "        let name: String",
+          "        let recipeID: Recipe.ID", "        var isChecked = false", "    }", "",
+          "    private(set) var items: [Item] = []", "",
+          "    func add(_ recipe: Recipe) {", "        for name in recipe.ingredients {",
+          "            items.append(Item(name: name, recipeID: recipe.id))", "        }", "    }", "}",
+        ],
+        "RecipeDetailView.swift": [
+          ".toolbar {", "    Button {", "        store.shoppingList.add(recipe)", "    } label: {",
+          '        Label("Add to List", systemImage: "cart.badge.plus")', "    }", "}",
+        ],
+        "RecipeStore.swift": ["let shoppingList = ShoppingList()"],
+      },
+      followUp: "The button is in the toolbar. I’ll build the app before moving on to the list screen.",
+      command: "xcodebuild -scheme Recipes build",
+    },
+    codex: {
+      name: "Codex", branch: "notebook-export", status: "Needs you",
+      prompt: "When I export a walk, keep its date, location and photos with the notes.",
+      reply: "The exporter was only saving the text. I added a heading for each walk and a relative link for each photo.",
+      steps: ["Keep dates and place names", "Link photos in Markdown", "Run the export tests"],
+      files: {
+        "NotebookExporter.swift": [
+          "func markdown(for entry: Entry) -> String {", "    let date = entry.date.formatted()",
+          '    let heading = "## \\(date) · \\(entry.place)"', "    let links = entry.photos.map { photo in",
+          '        "![Walk](photos/\\(photo.lastPathComponent))"', "    }",
+          '    return ([heading, entry.text] + links)', '        .joined(separator: "\\n\\n")', "}",
+        ],
+        "ExportTests.swift": ["@Test func keepsPlaceName() {", "    let entry = Entry.sample", "    let text = exporter.markdown(for: entry)", "    #expect(text.contains(entry.place))", "}"],
+      },
+      followUp: "Can I run the export tests, including the case where a walk has no photos?",
+      command: "swift test --filter ExportTests",
+    },
+    antigravity: {
+      name: "Antigravity", branch: "pricing-page", status: "Done",
+      prompt: "Give the website a pricing page. Include Free, Pro and Team, and add it to the main navigation.",
+      reply: "I used the existing page layout so the navigation and typography stay consistent.",
+      steps: ["Check the site layout", "Build three pricing options", "Update navigation", "Verify the production build"],
+      files: {
+        "pricing.astro": [
+          "---", 'import Layout from "../layouts/Layout.astro"', "---", '<Layout title="Pricing">',
+          "  <h1>Choose your plan</h1>", '  <section class="plans">', "    <article>Free · $0</article>",
+          "    <article>Pro · $8 a month</article>", "    <article>Team · $20 a seat</article>", "  </section>", "</Layout>",
+        ],
+        "Header.astro": ['<a href="/pricing">Pricing</a>'],
+      },
+      followUp: "The build passed. All three plans are on /pricing, and the new header link works on desktop and mobile.",
+      command: "npm run build",
+    },
+  };
 
-  const win = $(".aw");
-  if (win) runSession(win);
+  const stage = $(".stage");
+  const chat = $(".conversation");
+  const diff = $(".diff");
+  const chatTab = $('[data-view="chat"]');
+  const diffTab = $('[data-view="diff"]');
+  const spark = '<svg class="spark" aria-hidden="true"><use href="#spark"/></svg>';
+  let answer = null;
+  let active = "claude";
+  let built = false;
 
-  function runSession(win) {
-    const chat = $("[data-chat]", win);
-    const steps = Object.fromEntries($$("[data-step]", chat).map((el) => [el.dataset.step, el]));
-    const files = $$("[data-file]", win);
-    const lineSets = Object.fromEntries($$("[data-lines]", win).map((el) => [el.dataset.lines, $$(":scope > span", el)]));
-    const counts = (key) => $$(`[data-count="${key}"]`, win);
-    const more = $("[data-more]", win);
-    const total = $("[data-total]", win);
-    const status = $("[data-cmd-status]", win);
-    const check3 = $('[data-check="3"]', win);
-    const check4 = $('[data-check="4"]', win);
-    const checkCount = $("[data-check-count]", win);
-    const checkBar = $("[data-check-bar]", win);
-    const progress = $("[data-progress]", win);
-    const progressStep = $('.aw-progress i[data-step="3"]', win);
-    const timer3 = $("small[data-timer]", check3);
-
-    let visible = true;
-    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { threshold: 0.15 }).observe(win);
-
-    // Waits, but holds still while the window is off screen or the tab is hidden.
-    const sleep = async (ms) => {
-      let left = ms;
-      while (left > 0) {
-        await new Promise((r) => setTimeout(r, 100));
-        if (visible && !document.hidden) left -= 100;
-      }
-    };
-
-    const show = (el) => { el.classList.remove("pending"); el.classList.add("enter"); };
-    const setCount = (key, n) => counts(key).forEach((el) => { el.textContent = `+${n}`; });
-
-    function reset() {
-      Object.values(steps).forEach((el) => el.classList.add("pending"));
-      files.forEach((el) => el.classList.add("pending"));
-      Object.values(lineSets).flat().forEach((el) => { el.hidden = true; el.classList.remove("new"); });
-      more.hidden = true;
-      setCount("diff1", 0);
-      setCount("diff2", 0);
-      total.textContent = "+2";
-      status.classList.remove("ok");
-      status.innerHTML = '<svg class="spark spin"><use href="#spark"/></svg>Running';
-      check3.className = "active";
-      check4.className = "";
-      check3.querySelector("span").append(timer3);
-      timer3.dataset.timer = 562;
-      timer3.textContent = format(562);
-      checkCount.textContent = "2 of 5";
-      checkBar.style.setProperty("--done", "0.4");
-      progress.textContent = "2/5";
-      progressStep.classList.remove("on");
-    }
-
-    async function type(key, startTotal, finalCount) {
-      const lines = lineSets[key];
-      for (let i = 0; i < lines.length; i++) {
-        lines[i].hidden = false;
-        lines[i].classList.add("new");
-        setCount(key, i + 1);
-        total.textContent = `+${startTotal + i + 1}`;
-        await sleep(reduceMotion ? 0 : 120);
-      }
-      if (finalCount) {
-        setCount(key, finalCount);
-        total.textContent = `+${startTotal + finalCount}`;
-      }
-    }
-
-    function finish() {
-      // The end state, for reduced motion and as the resting frame.
-      Object.values(steps).forEach((el) => el.classList.remove("pending"));
-      files.forEach((el) => el.classList.remove("pending"));
-      Object.values(lineSets).flat().forEach((el) => { el.hidden = false; });
-      more.hidden = false;
-      setCount("diff1", 31);
-      setCount("diff2", 5);
-      total.textContent = "+38";
-    }
-
-    if (reduceMotion) { finish(); return; }
-
-    (async function loop() {
-      for (;;) {
-        reset();
-        await sleep(900);
-
-        show(steps.diff1);
-        files.filter((f) => f.dataset.file === "diff1").forEach(show);
-        await sleep(350);
-        await type("diff1", 2, 0);
-        more.hidden = false;
-        setCount("diff1", 31);
-        total.textContent = "+33";
-        await sleep(1300);
-
-        show(steps.msg2);
-        await sleep(1500);
-
-        show(steps.diff2);
-        files.filter((f) => f.dataset.file === "diff2").forEach(show);
-        await sleep(350);
-        await type("diff2", 33, 0);
-        await sleep(900);
-
-        // The button's in: tick the checklist.
-        check3.className = "done";
-        check4.className = "active";
-        timer3.dataset.timer = 0;
-        timer3.textContent = format(0);
-        check4.querySelector("span").append(timer3);
-        checkCount.textContent = "3 of 5";
-        checkBar.style.setProperty("--done", "0.6");
-        progress.textContent = "3/5";
-        progressStep.classList.add("on");
-        await sleep(900);
-
-        show(steps.msg3);
-        await sleep(700);
-        show(steps.cmd);
-        await sleep(3200);
-        status.classList.add("ok");
-        status.innerHTML = '<svg class="check"><use href="#check"/></svg>Build succeeded';
-        await sleep(5200);
-
-        chat.style.transition = "opacity 500ms";
-        chat.style.opacity = "0";
-        await sleep(520);
-        reset();
-        chat.style.opacity = "1";
-      }
-    })();
+  // Escape the sample code before adding the syntax colors.
+  function code(lines) {
+    return lines.map((line, index) => {
+      const html = line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+        .replace(/"[^"]*"|\b(import|let|var|struct|class|final|func|private|return|for|in|false)\b|\b[A-Z]\w*/g,
+          (word, keyword) => `<span class="${keyword ? "kw" : word.startsWith('"') ? "str" : "type"}">${word}</span>`);
+      return `<span style="--line-index:${index}">${html}</span>`;
+    }).join("");
   }
+
+  function view(file) {
+    if (file) {
+      const lines = sessions[active].files[file];
+      diffTab.textContent = file;
+      diff.innerHTML = `<strong>${file}</strong> · Changes <em>+${lines.length}</em><pre>${code(lines)}</pre>`;
+      diff.scrollTop = 0;
+    }
+    chat.hidden = !!file;
+    diff.hidden = !file;
+    chatTab.setAttribute("aria-pressed", !file);
+    diffTab.setAttribute("aria-pressed", !!file);
+  }
+
+  function renderSession(id) {
+    active = id;
+    $(".aw").dataset.agent = id;
+    const s = sessions[id];
+    const model = $(`.models [data-session="${id}"]`);
+    const files = Object.entries(s.files);
+    const answered = id === "codex" && answer;
+    const status = answered ? "Done" : s.status;
+    const waiting = status === "Needs you";
+    const done = status === "Done";
+    const skipped = answered && answer === "deny";
+    const buildPassed = id === "claude" && built;
+    const count = done && !skipped ? s.steps.length : buildPassed ? 3 : 2;
+    const total = files.reduce((sum, [, lines]) => sum + lines.length, 0);
+    const result = answer === "deny" ? "Skipped the tests. The changes are ready for your review." : "All 8 export tests passed, including walks with no photos.";
+    $$("[data-session]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.session === id));
+    $("[data-waiting]").hidden = !!answer;
+    $('.projects [data-session="codex"]').classList.toggle("waiting", !answer);
+    $("[data-request]").textContent = answer ? result : "Codex wants to run the export tests.";
+    chatTab.innerHTML = `${$("svg", model).outerHTML} ${s.name} <b class="${waiting ? "ask" : done ? "ok" : "busy"}">${status}</b>`;
+    diffTab.textContent = files[0][0];
+
+    const changes = files.map(([file, lines]) => `<button data-file="${file}">${file}<em>+${lines.length}</em></button>`).join("");
+    $(".inspector").innerHTML = `
+      <div class="panel-tabs"><strong>Changes ${files.length}</strong> Files　 Artifacts</div>
+      <section><strong>⌄ Checklist</strong><span>${count} of ${s.steps.length}</span>
+        <div class="meter"><i style="width:${100 * count / s.steps.length}%"></i></div>
+        ${s.steps.map((step, i) => `<div class="step ${i < count ? "checked" : i === count && !skipped ? "current" : ""}">${step}</div>`).join("")}
+      </section>
+      <section><strong><svg aria-hidden="true"><use href="#branch"/></svg> ${s.branch}</strong> → main
+        <div class="branch-status">Not pushed yet</div>
+        <div class="actions"><b>Commit</b><b>Push</b></div>
+      </section>
+      <section><div class="scope"><strong>All changes ${files.length}</strong> Last turn</div>
+        <strong>⌄ Unstaged</strong> ${files.length}<em>+${total}</em>${changes}
+      </section>`;
+
+    const [file, lines] = files[0];
+    chat.innerHTML = `
+      <div class="messages">
+        <div class="prompt">${s.prompt}</div>
+        <p>${spark}${s.reply}</p>
+        <div class="edit">
+          <button data-file="${file}">Edited <code>${file}</code> <em>+${lines.length}</em> ›</button>
+          <pre>${code(lines.slice(0, 9))}</pre>
+        </div>
+        ${files.slice(1).map(([name, content]) => `<button data-file="${name}">Edited <code>${name}</code> <em>+${content.length}</em> ›</button>`).join("")}
+        <p>${spark}${answered ? result : s.followUp}</p>
+        ${waiting ? "" : `<div class="command"><code>${s.command}</code> ${done || buildPassed ? `<em>${skipped ? "Skipped" : "✓ Passed"}</em>` : spark}</div>`}
+      </div>
+      ${waiting ? `<div class="permission"><strong>Codex wants to run</strong><code>${s.command}</code>
+        <button data-answer="deny">Deny</button><button data-answer="allow">Allow</button></div>` :
+        `<div class="composer">
+          ${done ? "" : `<strong>●　${$("[data-action]").textContent}</strong>`}
+          ${done ? "Message " + s.name : "Queue a message for when Claude finishes this step"}
+          <div><span>${$("small", model).textContent} ⌃</span> ${done ? "↑" : "◼"}</div>
+        </div>`}
+      ${answered ? '<button class="replay" data-answer="reset">Replay permission request</button>' : ""}`;
+    view(null);
+    if (answered) $(".messages").scrollTop = $(".messages").scrollHeight;
+  }
+
+  $(".aw").hidden = false;
+  renderSession(active);
+  // Play the build once as the demo comes into view. Update in place so a
+  // visitor reading a diff doesn't lose their scroll position or focus.
+  function finishBuild() {
+    built = true;
+    $(".projects").classList.add("advanced");
+    $("[data-action]").textContent = "Editing ShoppingListView.swift";
+    $("[data-task]").textContent = "Building the list screen";
+    $(".progress span").textContent = "3/5";
+    if (active !== "claude") return;
+    $(".command .spark").outerHTML = "<em>✓ Passed</em>";
+    $(".composer strong").textContent = "●　Editing ShoppingListView.swift";
+    $(".meter i").style.width = "60%";
+    $(".inspector section > span").textContent = "3 of 5";
+    const current = $(".step.current");
+    current.className = "step checked";
+    current.nextElementSibling.classList.add("current");
+  }
+  if (!reduceMotion) {
+    const playback = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio < 0.4) return;
+      playback.disconnect();
+      entry.target.classList.add("in-view");
+      setTimeout(finishBuild, 5200);
+    }, { threshold: 0.4 });
+    playback.observe($(".aw"));
+  }
+  stage.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    const { session, file, answer: choice, view: tab } = button.dataset;
+    if (session) {
+      renderSession(session);
+      if (button.closest(".models") && $(".aw").getBoundingClientRect().top < 0) {
+        stage.scrollIntoView();
+      }
+    }
+    if (tab) view(tab === "diff" ? diffTab.textContent : null);
+    if (file) {
+      view(file);
+      diffTab.focus({ preventScroll: true });
+    }
+    if (choice) {
+      answer = choice === "reset" ? null : choice;
+      renderSession("codex");
+      $(".replay, [data-answer]", chat).focus({ preventScroll: true });
+    }
+  });
+
+  // Change the scene when each stretch of the page comes into view.
+  const scenery = $(".scenery");
+  new IntersectionObserver(([entry]) => {
+    scenery.classList.toggle("by-lake", entry.isIntersecting);
+  }).observe($(".lakeside"));
+  new IntersectionObserver(([entry]) => {
+    scenery.classList.toggle("at-shore", entry.intersectionRatio >= 0.7);
+  }, { threshold: 0.7 }).observe($(".shore"));
+
+  // Screenshot galleries and full-size view.
+  $$("[data-gallery]").forEach((gallery) => {
+    const image = $("img", gallery);
+    const caption = $("figcaption", gallery);
+    if (caption) caption.textContent = $("button span", gallery).textContent;
+    $$("[data-image]", gallery).forEach((button) => {
+      button.addEventListener("click", () => {
+        $$("[data-image]", gallery).forEach((b) => b.setAttribute("aria-pressed", b === button));
+        image.src = `assets/img/${button.dataset.image}.webp`;
+        image.alt = button.dataset.alt || `Recipes in the ${button.textContent} theme`;
+        if (caption) caption.textContent = $("span", button).textContent;
+      });
+    });
+  });
+
+  const viewer = $(".viewer");
+  $$(".shot").forEach((image) => {
+    const button = document.createElement("button");
+    button.className = "zoom";
+    button.setAttribute("aria-haspopup", "dialog");
+    image.replaceWith(button);
+    button.append(image);
+    button.addEventListener("click", () => {
+      $("img", viewer).src = image.src;
+      $("img", viewer).alt = image.alt;
+      viewer.showModal();
+      viewer.scrollLeft = (viewer.scrollWidth - viewer.clientWidth) / 2;
+    });
+  });
+  viewer.addEventListener("click", () => viewer.close());
 
   // ---------- What's new ----------
 

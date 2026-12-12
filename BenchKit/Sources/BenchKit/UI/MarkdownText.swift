@@ -6,6 +6,7 @@ import SwiftUI
 public struct MarkdownText: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.markdownFonts) private var fonts
+    @Environment(\.markdownFind) private var find
     public let text: String
     /// Links and code take the color around them instead of their own,
     /// for text on a colored bubble.
@@ -103,19 +104,40 @@ public struct MarkdownText: View {
     }
 
     public var body: some View {
+        let segments = segments
+        let starts = findStarts(of: segments)
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                switch segment {
-                case .prose(let blocks):
-                    #if os(macOS)
-                    if let prose = fonts.prose { ProseText(blocks: blocks, fonts: prose, ink: inheritsColor ? ink : nil) }
-                    #endif
-                case .block(let block):
-                    blockView(block)
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                Group {
+                    switch segment {
+                    case .prose(let blocks):
+                        #if os(macOS)
+                        if let prose = fonts.prose { ProseText(blocks: blocks, fonts: prose, ink: inheritsColor ? ink : nil) }
+                        #endif
+                    case .block(let block):
+                        blockView(block)
+                    }
                 }
+                // Each segment counts its matches from where it starts.
+                .environment(\.markdownFind, starts.map { find?.shifted(by: $0[index]) } ?? nil)
             }
         }
         .textSelection(.enabled)
+    }
+
+    /// How many matches come before each segment, while finding.
+    private func findStarts(of segments: [Segment]) -> [Int]? {
+        guard let find, !find.query.isEmpty else { return nil }
+        var starts: [Int] = []
+        var total = 0
+        for segment in segments {
+            starts.append(total)
+            switch segment {
+            case .prose(let blocks): total += find.count(in: blocks)
+            case .block(let block): total += find.count(in: block)
+            }
+        }
+        return starts
     }
 
     @ViewBuilder private func blockView(_ block: Block) -> some View {
@@ -434,13 +456,21 @@ public struct MarkdownText: View {
 private struct CodeBlock: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.markdownFonts) private var fonts
+    @Environment(\.markdownFind) private var find
     let code: String
     let language: String?
+
+    private var shown: Text {
+        guard let find, !find.query.isEmpty else { return Text(code) }
+        var text = AttributedString(code)
+        find.highlight(&text)
+        return Text(text)
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 0) {
-                Text(code)
+                shown
                     .font(fonts.code)
                     // Always its full size, so the block scrolls sideways. On the
                     // Mac a long first line could otherwise squeeze the block to
@@ -554,17 +584,27 @@ private extension View {
 private struct InlineMarkdown: View {
     @Environment(\.markdownFonts) private var fonts
     @Environment(\.companionPalette) private var palette
+    @Environment(\.markdownFind) private var find
     let line: String
     var inheritsColor = false
 
     var body: some View {
         if inheritsColor {
-            Text(uncolored)
+            Text(marked(uncolored))
         } else if styled.links.isEmpty && styled.code.isEmpty {
-            Text(styled.text)
+            Text(marked(styled.text))
         } else {
-            Text(styled.text).modifier(InlineTargets(links: styled.links, code: styled.code))
+            let styled = styled
+            Text(marked(styled.text)).modifier(InlineTargets(links: styled.links, code: styled.code))
         }
+    }
+
+    /// The text with what's being looked for marked, if anything is.
+    private func marked(_ text: AttributedString) -> AttributedString {
+        guard let find, !find.query.isEmpty else { return text }
+        var text = text
+        find.highlight(&text)
+        return text
     }
 
     private var styled: InlineStyle {
@@ -807,24 +847,47 @@ public final class MarkdownCache {
 private struct MarkdownTable: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.markdownFonts) private var fonts
+    @Environment(\.markdownFind) private var find
     let header: [String]
     let rows: [[String]]
     @State private var width: CGFloat?
 
+    /// While finding, how many matches come before each cell, header first.
+    private var cellStarts: [Int]? {
+        guard let find, !find.query.isEmpty else { return nil }
+        var starts: [Int] = []
+        var total = 0
+        for cell in header + rows.flatMap({ $0 }) {
+            starts.append(total)
+            total += find.ranges(in: MarkdownFind.inlineText(cell)).count
+        }
+        return starts
+    }
+
+    private func cellFind(_ starts: [Int]?, _ index: Int) -> MarkdownFind? {
+        guard let starts, index < starts.count else { return nil }
+        return find?.shifted(by: starts[index])
+    }
+
     var body: some View {
+        let starts = cellStarts
+        // Where each row's cells start in the list of all cells.
+        let rowStarts = rows.indices.map { row in header.count + rows[..<row].reduce(0) { $0 + $1.count } }
         ScrollView(.horizontal, showsIndicators: false) {
             TableLayout(columns: header.count, available: width.map { $0 - 24 }) {
-                ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
                     InlineMarkdown(line: cell)
                         .font(fonts.tableHeader)
                         .foregroundStyle(palette.inkMuted)
                         .padding(.vertical, 7)
+                        .environment(\.markdownFind, cellFind(starts, column))
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
                         InlineMarkdown(line: cell)
                             .font(fonts.table)
                             .padding(.vertical, 7)
+                            .environment(\.markdownFind, cellFind(starts, rowStarts[rowIndex] + column))
                     }
                 }
                 // One line under each row but the last; the header's is stronger.

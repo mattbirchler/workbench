@@ -81,6 +81,7 @@ struct ProseText: View {
     // Only the color scheme, not the whole environment: reading all of it
     // redrew every reply on screen whenever anything in it changed.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.markdownFind) private var find
     let blocks: [MarkdownText.Block]
     let fonts: ProseFonts
     /// One color for everything, for text on a colored bubble.
@@ -99,12 +100,15 @@ struct ProseText: View {
         var blocks: [MarkdownText.Block]
         var fonts: ProseFonts
         var colors: ProseColors
+        var find: MarkdownFind?
     }
 
     private func text(colors: ProseColors) -> NSAttributedString {
-        let key = Key(blocks: blocks, fonts: fonts, colors: colors)
+        let find = find.flatMap { $0.query.isEmpty ? nil : $0 }
+        let key = Key(blocks: blocks, fonts: fonts, colors: colors, find: find)
         if built.key != key {
-            built.text = ProseBuilder(fonts: fonts, colors: colors).build(blocks)
+            let text = ProseBuilder(fonts: fonts, colors: colors).build(blocks)
+            built.text = find?.highlighted(text) ?? text
             built.key = key
         }
         return built.text
@@ -473,7 +477,22 @@ final class ProseNSTextView: NSTextView {
                 window.postEvent(up, atStart: true)
             }
         }
+        if event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command, .control]) {
+            releaseSelection(under: point)
+        }
         super.mouseDown(with: event)
+    }
+
+    /// Drops the selection when a press lands inside it, so the press
+    /// starts a new selection. Otherwise a press there and a nudge of the
+    /// mouse drags the selected text, and letting go over the message box
+    /// drops it into the draft (BIR-699). People select as they read, so
+    /// that happened without them noticing. Copy still takes a selection
+    /// out, and Control-click still opens the menu on it.
+    func releaseSelection(under point: NSPoint) {
+        let index = characterIndexForInsertion(at: point)
+        let inside = selectedRanges.map(\.rangeValue).contains { $0.length > 0 && NSLocationInRange(index, $0) }
+        if inside { setSelectedRange(NSRange(location: index, length: 0)) }
     }
 
     override func copy(_ sender: Any?) {
