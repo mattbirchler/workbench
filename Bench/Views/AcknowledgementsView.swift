@@ -63,7 +63,7 @@ struct AcknowledgementsView: View {
                     .font(.callout)
             }
             .padding(.vertical, 9)
-            if isOpen {
+            Fold(isOpen: isOpen) {
                 Text(entry.text)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)

@@ -1057,8 +1057,8 @@ private struct FolderRow: View {
                 Image(systemName: "chevron.right")
                     .font(.ui(size: 8, weight: .bold))
                     .foregroundStyle(.secondary)
+                    // At once, like the rows under it and the Files tree.
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(Theme.Motion.state, value: isExpanded)
                     .frame(width: 10)
                 Image(systemName: "folder.fill")
                     .font(.ui(size: 10))

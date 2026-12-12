@@ -376,7 +376,7 @@ struct NewAgentSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Setup")
             .accessibilityValue(showsSetup ? "Expanded" : setupSummary)
-            if showsSetup {
+            Fold(isOpen: showsSetup) {
                 VStack(alignment: .leading, spacing: 0) {
                     row("Copy files", symbol: nil, height: 28) {
                         TextField("Copy files", text: $setupFiles, prompt: Text(".env, .env.local").foregroundStyle(.tertiary))
@@ -400,7 +400,6 @@ struct NewAgentSheet: View {
                         .padding(.top, 4)
                         .padding(.bottom, 12)
                 }
-                .transition(.opacity)
             }
         }
         .background(Color.primary.opacity(0.04), in: shape)

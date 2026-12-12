@@ -248,8 +248,10 @@ struct TicketsPage: View {
                     } else {
                         ForEach(LinearIssue.grouped(shown)) { group in
                             Section {
-                                if !folded.contains(group.id) {
-                                    ForEach(group.issues) { row($0, widest: widest) }
+                                Fold(isOpen: !folded.contains(group.id)) {
+                                    VStack(spacing: 0) {
+                                        ForEach(group.issues) { row($0, widest: widest) }
+                                    }
                                 }
                             } header: {
                                 TicketGroupHeader(group: group, isFolded: folded.contains(group.id)) {

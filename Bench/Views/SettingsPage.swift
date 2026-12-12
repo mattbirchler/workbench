@@ -479,9 +479,9 @@ struct SettingsAdvanced<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(Theme.Motion.layout) { isOpen.toggle() }
+                withAnimation(Fold<EmptyView>.animation) { isOpen.toggle() }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right")
@@ -508,8 +508,9 @@ struct SettingsAdvanced<Content: View>: View {
             .onHover { isHovering = $0 }
             .accessibilityLabel("Advanced: \(summary)")
             .accessibilityValue(isOpen ? "Open" : "Closed")
-            if isOpen {
-                content
+            Fold(isOpen: isOpen) {
+                VStack(alignment: .leading, spacing: 22) { content }
+                    .padding(.top, 22)
             }
         }
         // A search result inside opens it.
@@ -1149,9 +1150,12 @@ private struct AgentStatusRow: View {
             if isOffered, let provider, !isCommandOpen, hasCustomCommand {
                 commandPreviewChip(for: provider, warnings: warnings)
             }
-            if isOffered, let provider, isCommandOpen {
-                commandEditor(for: provider, warnings: warnings)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            if isOffered, let provider {
+                // The gap above the editor is its own, so it grows with it.
+                Fold(isOpen: isCommandOpen) {
+                    commandEditor(for: provider, warnings: warnings).padding(.top, 10)
+                }
+                .padding(.top, -10)
             }
         }
         .onChange(of: store.settingsTarget, initial: true) { _, target in

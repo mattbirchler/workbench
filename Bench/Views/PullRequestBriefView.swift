@@ -290,7 +290,7 @@ struct PullRequestBriefView: View {
             .buttonStyle(.pressable)
             .help(looked ? "Mark as not looked at" : "Mark as looked at")
             .accessibilityLabel(looked ? "Looked at" : "Not looked at")
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
                 Button {
                     guard hasMore else { return }
                     if opened.contains(concern.id) { opened.remove(concern.id) } else { opened.insert(concern.id) }
@@ -312,8 +312,10 @@ struct PullRequestBriefView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(hasMore ? (isOpen ? "Hides the details" : "Shows the details") : "")
-                if isOpen {
-                    details(concern)
+                // The gap above the details is theirs, so a closed card
+                // has none of it.
+                Fold(isOpen: isOpen) {
+                    details(concern).padding(.top, 10)
                 }
             }
         }
