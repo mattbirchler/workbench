@@ -151,6 +151,7 @@ struct BenchApp: App {
         Task.detached(priority: .userInitiated) { Tools.resolveIfNeeded() }
         let store = AppStore()
         ArtifactLinks.store = store
+        WebLinks.store = store
         Analytics.launched([
             "projects": store.projects.filter { $0.parentID == nil }.count,
             "agents": store.projects.filter { $0.isWorktree && !$0.isExternalWorktree }.count,
@@ -845,8 +846,11 @@ struct SharedEnvironment: ViewModifier {
             .environment(feedbackAgent)
             .environment(offlineQueue)
             .environment(\.companionPalette, .mac)
-            // Claude's published pages open the way you chose.
-            .environment(\.openURL, OpenURLAction { ArtifactLinks.handle($0) ? .handled : .systemAction })
+            // Claude's published pages and web links open the way you chose.
+            .environment(\.openURL, OpenURLAction { url in
+                ArtifactLinks.open(url)
+                return .handled
+            })
             .followsMotionSetting()
     }
 }

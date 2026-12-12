@@ -89,8 +89,8 @@ struct MarkdownFileView: View {
     /// The file in pieces that draw one at a time.
     static func sections(of text: String) -> [String] { MarkdownFile.sections(of: text) }
 
-    /// Links to other files open in Workbench; anything else goes to the
-    /// app that handles it.
+    /// Links to other files open in Workbench; web pages open where you
+    /// chose in Settings, and anything else goes to the app that handles it.
     private func open(_ url: URL) -> OpenURLAction.Result {
         if url.scheme == nil || url.isFileURL {
             // A link to a heading in this file has nowhere to go yet.
@@ -101,7 +101,8 @@ struct MarkdownFileView: View {
             openFile(target.standardizedFileURL)
             return .handled
         }
-        return .systemAction
+        ArtifactLinks.open(url)
+        return .handled
     }
 }
 
