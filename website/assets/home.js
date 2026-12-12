@@ -248,6 +248,18 @@
     scenery.classList.toggle("at-shore", entry.intersectionRatio >= 0.7);
   }, { threshold: 0.7 }).observe($(".shore"));
 
+  // Play each illustration once, leaving the text still as it scrolls.
+  if (!reduceMotion) {
+    const illustrations = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        illustrations.unobserve(entry.target);
+        entry.target.classList.add("in-view");
+      }
+    });
+    $$(".shot, .agents, .phone-media, .term").forEach((el) => illustrations.observe(el));
+  }
+
   // Screenshot galleries and full-size view.
   $$("[data-gallery]").forEach((gallery) => {
     const image = $("img", gallery);
