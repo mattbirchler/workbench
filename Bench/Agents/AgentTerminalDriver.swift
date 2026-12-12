@@ -87,6 +87,10 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     /// True when the agent's message box is at the bottom of the screen,
     /// for an agent whose hooks say nothing until the first message.
     func showsMessageBox(in screen: String?) -> Bool
+    /// The model and effort the agent's own screen names, for an agent
+    /// whose hooks say nothing until the first message. The chat shows
+    /// them, and switches from them, before there's a conversation.
+    func modelStatus(in screen: String?) -> ScreenModel?
     /// A message as this agent takes it, for a command the chat words
     /// Claude's way, like `/effort high`.
     func typed(_ message: String) -> String
@@ -101,6 +105,14 @@ nonisolated protocol AgentTerminalDriver: Sendable {
     func asksQuestion(in screen: String?) -> Bool
     /// The keys that answer the agent's multiple-choice picker.
     func answerSteps(questions: [CompanionQuestion], answers: [CompanionAnswer]) -> Result<[AnswerStep], AnswerProblem>
+}
+
+/// The model an agent's screen names, and the effort beside it.
+nonisolated struct ScreenModel: Equatable {
+    /// As the chat names it, like "GPT-6.2 Sol".
+    var model: String
+    /// Like "medium". Nil when the screen doesn't say.
+    var effort: String?
 }
 
 /// An agent's list of permission profiles, open in its terminal, or the
@@ -176,6 +188,7 @@ nonisolated extension AgentTerminalDriver {
     func isOnScreen(_ screen: String?) -> Bool { true }
     func isIdle(in screen: String?) -> Bool { false }
     func asksQuestion(in screen: String?) -> Bool { false }
+    func modelStatus(in screen: String?) -> ScreenModel? { nil }
     var permissionPickerCommand: String? { nil }
     func permissionPicker(in screen: String?) -> TerminalPermissionPicker? { nil }
     func bypassesPermissions(arguments: [String]) -> Bool { false }

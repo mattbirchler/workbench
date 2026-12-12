@@ -110,6 +110,16 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
 
     func showsMessageBox(in screen: String?) -> Bool { box(in: screen) != nil }
 
+    /// The end of the footer: the model, then its effort when it takes
+    /// one ("accept-edits · Gemini 4 Hydrogen · low").
+    func modelStatus(in screen: String?) -> ScreenModel? {
+        guard var status = layout(screen)?.status else { return nil }
+        let effort = status.last.flatMap { EffortLevel(rawValue: $0.lowercased()) }
+        if effort != nil { status.removeLast() }
+        guard let model = status.last, !model.isEmpty else { return nil }
+        return ScreenModel(model: model, effort: effort?.rawValue)
+    }
+
     func isHint(_ box: String) -> Bool { box.hasSuffix("(shift+tab to cycle)") }
     func isQueueHint(_ box: String) -> Bool { false }
 

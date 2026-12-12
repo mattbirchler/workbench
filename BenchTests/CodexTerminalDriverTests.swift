@@ -46,6 +46,27 @@ struct CodexTerminalDriverTests {
         #expect(!driver.showsMessageBox(in: nil))
     }
 
+    @Test func readsTheModelAndEffortBeforeTheFirstMessage() throws {
+        #expect(driver.modelStatus(in: try screen("composer-empty")) == ScreenModel(model: "GPT-6.2 Sol", effort: "medium"))
+        #expect(driver.modelStatus(in: try screen("working-queued")) == ScreenModel(model: "GPT-6.2 Sol", effort: "medium"))
+        #expect(driver.modelStatus(in: try screen("trust")) == nil)
+        // A status line set up to start with something else isn't a model.
+        let words = """
+            › Ask Codex to do anything
+
+              3 files changed · ~/Apps/Recipes
+              ← for agents · ? for shortcuts
+            """
+        #expect(driver.modelStatus(in: words) == nil)
+        // One word could be anything, so it has to be a model Codex lists.
+        let branch = ScreenModel(model: "Main", effort: nil), sol = ScreenModel(model: "GPT-6.2 Sol", effort: "medium")
+        let listed = [ModelChoice(alias: "gpt-6.2-sol", name: "GPT-6.2 Sol")]
+        #expect(TerminalManager.listed(branch, in: listed) == nil)
+        #expect(TerminalManager.listed(sol, in: listed) == sol)
+        // Before Codex has said what it offers, its screen is taken at its word.
+        #expect(TerminalManager.listed(sol, in: []) == sol)
+    }
+
     @Test func readsTheFolderTrustPrompt() throws {
         let prompt = try #require(driver.startupPrompt(in: try screen("trust")))
         #expect(prompt.question.question == "Do you trust the files in ~/Apps/Bench/build/codex-fixtures/untrusted?"

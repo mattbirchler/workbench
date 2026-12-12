@@ -25,6 +25,18 @@ struct AntigravityTerminalDriverTests {
         return try String(contentsOf: folder.appendingPathComponent("\(name).txt"), encoding: .utf8)
     }
 
+    // MARK: The model
+
+    @Test func readsTheModelAndEffortBeforeTheFirstMessage() throws {
+        let hydrogen = ScreenModel(model: "Gemini 4 Hydrogen", effort: "low")
+        #expect(driver.modelStatus(in: try screen("composer-empty")) == hydrogen)
+        // Asking first shows no mode, and the first frame wraps.
+        #expect(driver.modelStatus(in: try screen("composer-manual")) == hydrogen)
+        #expect(driver.modelStatus(in: try screen("starting")) == hydrogen)
+        #expect(driver.modelStatus(in: try screen("working")) == hydrogen)
+        #expect(driver.modelStatus(in: try screen("quit")) == nil)
+    }
+
     // MARK: Whether it's there at all
 
     @Test(arguments: all)

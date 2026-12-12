@@ -1054,6 +1054,20 @@ final class TerminalManager {
         return session.agent?.driver.permissionMode(in: session.view.visibleText())
     }
 
+    /// The model and effort on the agent's screen, for an agent whose
+    /// hooks haven't named them yet: one that says nothing until the
+    /// first message. Nil when the screen names a model the agent
+    /// doesn't list, since that part of its screen may then be something else.
+    func screenModel(tabID: UUID) -> ScreenModel? {
+        guard let session = sessions[tabID], session.isAgent, session.remoteHost == nil, let agent = session.agent,
+              let shown = agent.driver.modelStatus(in: session.view.visibleText()) else { return nil }
+        return Self.listed(shown, in: agent.catalog.models)
+    }
+
+    nonisolated static func listed(_ shown: ScreenModel, in models: [ModelChoice]) -> ScreenModel? {
+        models.isEmpty || models.contains { $0.matches(shown.model) } ? shown : nil
+    }
+
     /// Switches the agent to `target` the way Shift-Tab does in its
     /// terminal, one press at a time, reading the mode line after each, so
     /// it stops on the right one whatever order this version uses. If the

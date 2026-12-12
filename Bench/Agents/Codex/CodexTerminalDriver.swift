@@ -59,6 +59,17 @@ nonisolated struct CodexTerminalDriver: AgentTerminalDriver {
 
     func showsMessageBox(in screen: String?) -> Bool { box(in: screen) != nil }
 
+    /// The start of the status line: "GPT-6.2-Sol medium". The model is
+    /// named the way its id is, so it reads as it does everywhere else.
+    func modelStatus(in screen: String?) -> ScreenModel? {
+        guard let status = box(in: screen)?.status, let first = status.components(separatedBy: " · ").first else { return nil }
+        let words = first.split(separator: " ").map(String.init)
+        guard let model = words.first, words.count <= 2 else { return nil }
+        let effort = words.count == 2 ? EffortLevel(rawValue: words[1].lowercased()) : nil
+        guard words.count == 1 || effort != nil else { return nil }
+        return ScreenModel(model: CodexModels.name(model.lowercased()), effort: effort?.rawValue)
+    }
+
     /// Codex has no `/effort`: effort is set through `/model`, for the
     /// session only.
     func typed(_ message: String) -> String {

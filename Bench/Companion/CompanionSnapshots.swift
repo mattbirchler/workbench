@@ -114,6 +114,9 @@ struct CompanionSnapshots {
         let problem = terminals.companionReplyProblem(tabID: tab.id, here: here)
         let trust = terminals.startupPrompt(tabID: tab.id)?.question
         let plan = trust == nil && details?.questions == nil ? terminals.planApproval(tabID: tab.id) : nil
+        // Before the first message, some agents' hooks haven't said which
+        // model it is, but their screen has.
+        let shown = session.model == nil || session.effort == nil ? terminals.screenModel(tabID: tab.id) : nil
         var snapshot = CompanionSession(
             id: tab.id,
             title: tab.customTitle ?? session.terminalTitle ?? tab.title,
@@ -126,7 +129,7 @@ struct CompanionSnapshots {
             stoppedAt: details?.stoppedAt,
             contextTokens: session.usage?.contextTokens,
             contextWindow: session.usage?.window,
-            model: session.model,
+            model: session.model ?? shown?.model,
             remoteHost: session.remoteHost,
             canReply: problem == nil,
             replyProblem: problem,
@@ -140,7 +143,7 @@ struct CompanionSnapshots {
             note: session.note,
             noteAt: session.noteAt,
             promptAt: details?.promptAt,
-            effort: session.effort,
+            effort: session.effort ?? shown?.effort,
             command: details?.command,
             permissionMode: terminals.permissionMode(tabID: tab.id)?.rawValue,
             isStarting: terminals.isStartingClaude(tabID: tab.id))
