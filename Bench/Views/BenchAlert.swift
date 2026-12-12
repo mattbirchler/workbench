@@ -92,8 +92,11 @@ final class BenchAlert {
                                 accessory: accessoryView, buttons: buttons, choose: choose)
             .environment(\.companionPalette, palette)
         let host = NSHostingView(rootView: content)
+        // Measured while the hosting view still reports a size; with its
+        // sizing options cleared it says 0 by 0.
+        let size = host.fittingSize
         host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.frame = NSRect(origin: .zero, size: size)
 
         panel.title = messageText
         panel.isOpaque = false
@@ -106,9 +109,13 @@ final class BenchAlert {
         if let scheme = theme.colorScheme {
             panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         }
+        // Placed by the measured size, not the view's frame: becoming the
+        // content of a window that's still 0 by 0 shrinks the view to
+        // nothing, and the alert was centered as if it were a point, then
+        // grew right and down from the middle of the window.
         panel.contentView = host
-        panel.setContentSize(host.frame.size)
-        panel.setFrameOrigin(Self.origin(for: host.frame.size, over: parent))
+        panel.setContentSize(size)
+        panel.setFrameOrigin(Self.origin(for: size, over: parent))
         panel.initialFirstResponder = initialFirstResponder
 
         panel.alphaValue = 0
