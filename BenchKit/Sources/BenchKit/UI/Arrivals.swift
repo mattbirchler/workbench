@@ -146,6 +146,18 @@ private struct Reveal: Layout {
     }
 }
 
+extension View {
+    /// For a row growing into a list that's already on screen: it takes up
+    /// `progress` of its height, so the rows under it and the chat above
+    /// move with it a frame at a time. Unlike `revealed`, it's only cut
+    /// off while `clips` is set: once the row is all there, anything it
+    /// draws past its own edges (a hover fill, a shadow) shows again.
+    func grownIn(_ progress: CGFloat, clips: Bool) -> some View {
+        Reveal(progress: progress) { self }
+            .clipShape(Rectangle().inset(by: clips ? 0 : -10_000))
+    }
+}
+
 public extension View {
     /// Takes up `progress` of its height, from none of it at 0 to all of
     /// it at 1, showing only the part it has room for and fading with it.

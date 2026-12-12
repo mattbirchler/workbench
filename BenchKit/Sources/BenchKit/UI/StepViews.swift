@@ -276,19 +276,37 @@ enum StepRunLayout {
     }
 }
 
-/// A step that joins a run already on screen fades in rather than
-/// popping. Steps in a run that's merely scrolling into view don't: only
-/// the one under way when it first appears counts as new.
+/// A step that joins a run already on screen grows in and fades, rather
+/// than popping: its line opens out over a moment, so the chat above it
+/// rises smoothly and doesn't step up a line at a time. Steps in a run
+/// that's merely scrolling into view don't: only the one under way when it
+/// first appears counts as new. With motion off, it only fades.
 private struct FadesInWhenNew: ViewModifier {
     @State private var shown: Bool
+    @State private var grown: Bool
+    /// All there, so nothing needs cutting off any more.
+    @State private var settled: Bool
+    @Environment(\.motionLevel) private var motionLevel
 
-    init(isNew: Bool) { _shown = State(initialValue: !isNew) }
+    init(isNew: Bool) {
+        _shown = State(initialValue: !isNew)
+        _grown = State(initialValue: !isNew)
+        _settled = State(initialValue: !isNew)
+    }
 
     func body(content: Content) -> some View {
         content
+            .grownIn(grown ? 1 : 0, clips: !settled)
             .opacity(shown ? 1 : 0)
             .onAppear {
-                if !shown { withAnimation(.easeOut(duration: 0.15)) { shown = true } }
+                guard !shown else { return }
+                if motionLevel == .still {
+                    grown = true
+                    settled = true
+                } else {
+                    withAnimation(.snappy(duration: 0.2)) { grown = true } completion: { settled = true }
+                }
+                withAnimation(.easeOut(duration: 0.15)) { shown = true }
             }
     }
 }
@@ -659,18 +677,18 @@ private struct EditRow: View {
             }
             .accessibilityLabel("\(isNewFile ? "Wrote" : "Edited") \(name), \(added) added, \(removed) removed")
             .accessibilityValue(hasLines ? (isOpen ? "Showing its lines" : "Lines hidden") : "")
-            if isOpen, hasLines {
+            // Folded away a frame at a time, so when the next step arrives
+            // the chat settles with it. An animation on this row alone
+            // moved only the row: everything around it jumped.
+            Fold(isOpen: isOpen && hasLines) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(edits) { EditLines(step: $0) }
                 }
                 .padding(.leading, 22)
                 .padding(.top, 2)
                 .padding(.bottom, 5)
-                .transition(.opacity)
             }
         }
-        // Folding as the next step arrives is a change of its own.
-        .animation(.snappy(duration: 0.2), value: isNewest)
     }
 }
 

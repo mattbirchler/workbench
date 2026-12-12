@@ -9,23 +9,23 @@ import SwiftUI
 /// everything below slid up over them. Here the rows stay until they've
 /// been covered, and are only then removed, so nothing folded away costs
 /// anything while it's hidden.
-struct Fold<Content: View>: View {
+public struct Fold<Content: View>: View {
     let isOpen: Bool
     @ViewBuilder var content: Content
     @State private var mounted: Bool
     @State private var progress: CGFloat
     @Environment(\.motionLevel) private var motionLevel
 
-    static var animation: Animation { .snappy(duration: 0.2) }
+    public static var animation: Animation { .snappy(duration: 0.2) }
 
-    init(isOpen: Bool, @ViewBuilder content: () -> Content) {
+    public init(isOpen: Bool, @ViewBuilder content: () -> Content) {
         self.isOpen = isOpen
         self.content = content()
         _mounted = State(initialValue: isOpen)
         _progress = State(initialValue: isOpen ? 1 : 0)
     }
 
-    var body: some View {
+    public var body: some View {
         Group {
             if mounted {
                 FoldReveal(progress: progress) { content }
