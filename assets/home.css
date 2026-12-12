@@ -45,6 +45,27 @@
     to { transform: translate(5vw, var(--rise)) rotate(9deg); }
   }
 
+  /* Brighten individual stars in the two Sunset paintings. */
+  .starlight i {
+    position: absolute;
+    width: 3px; height: 3px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 4px 1px #bbdcff, 0 0 10px 2px #91aaffaa;
+    animation: twinkle 6s ease-in-out infinite;
+  }
+  .starlight i:nth-child(1) { left: 6%; top: 10.5%; animation-delay: -1s; }
+  .starlight i:nth-child(2) { left: 17.9%; top: 17.8%; animation-delay: -4.5s; }
+  .starlight i:nth-child(3) { left: 24.6%; top: 14.3%; animation-delay: -2.8s; }
+  .starlight i:nth-child(4) { left: 70.5%; top: 13.4%; animation-delay: -5.4s; }
+  .starlight i:nth-child(5) { left: 82.1%; top: 9.3%; animation-delay: -2s; }
+  .starlight i:nth-child(6) { left: 89.6%; top: 18.8%; animation-delay: -3.6s; }
+  @keyframes twinkle {
+    0%, 40%, 100% { opacity: 0; transform: scale(.4); }
+    16% { opacity: .95; transform: scale(1); }
+  }
+
   /* Rotate the local x-axis so the bright tip travels along its trail. */
   .meteor {
     position: absolute;
@@ -154,6 +175,13 @@
       url(img/sunset-portrait.webp);
   }
   .moon { left: 14.2%; top: 96px; width: 22px; --rise: -16px; }
+  .starlight i { width: 2px; height: 2px; }
+  .starlight i:nth-child(1) { left: 7.7%; top: 17.7%; }
+  .starlight i:nth-child(2) { left: 24.6%; top: 15.2%; }
+  .starlight i:nth-child(3) { left: 40.9%; top: 12.8%; }
+  .starlight i:nth-child(4) { left: 64.2%; top: 15.2%; }
+  .starlight i:nth-child(5) { left: 71.4%; top: 12.3%; }
+  .starlight i:nth-child(6) { left: 80.7%; top: 16.9%; }
   .meteor { top: 72px; rotate: -18deg; }
   .meteor:nth-of-type(2) { left: 32%; top: 78px; rotate: 194deg; }
   .meteor:nth-of-type(3) { left: 75%; top: 80px; rotate: -12deg; }
@@ -414,8 +442,11 @@
 .inspector button { display: block; width: 100%; margin-top: 5px; padding: 4px; }
 .inspector button::before { content: "‹/›"; color: var(--muted); margin-right: 8px; }
 @media (prefers-reduced-motion: no-preference) {
+  /* Let the window settle behind the first few lines of the demo. */
+  .aw { animation: settle .75s cubic-bezier(.22, 1, .36, 1); }
   .aw.in-view .edit pre > span { animation: reveal .35s ease-out backwards; animation-delay: calc(var(--line-index) * 125ms); }
   @keyframes reveal { from { opacity: 0; transform: translateY(5px); } }
+  @keyframes settle { from { opacity: .45; transform: translateY(18px); } }
 }
 @media (max-width: 1080px) {
   .aw-frame { grid-template-columns: 200px minmax(0, 1fr) 225px; }
@@ -572,6 +603,55 @@
 .fine { --text-3: #bcc5dd; }
 .feature-text .availability { font-size: 15px; }
 @media (prefers-reduced-motion: no-preference) {
+  .shot.in-view, .term.in-view, .agents.in-view .agent, .phone-media.in-view figure {
+    animation: settle .6s cubic-bezier(.22, 1, .36, 1) backwards;
+  }
+  .agents.in-view .agent:nth-last-child(2), .phone-media.in-view figure:nth-child(2) { animation-delay: 80ms; }
+  .agents.in-view .agent:last-child, .phone-media.in-view figure:last-child { animation-delay: 160ms; }
+
+  /* Fireflies stay near the edges of the clearing. */
+  .forest i {
+    position: absolute;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: #fff6ba;
+    box-shadow: 0 0 5px 2px #ffcb64, 0 0 14px 5px #ffad3d80;
+    animation: firefly 9s ease-in-out infinite;
+  }
+  .forest i:nth-child(1) { left: 7%; top: 48%; animation-delay: -3s; }
+  .forest i:nth-child(2) { left: 12%; top: 65%; animation-delay: -7s; }
+  .forest i:nth-child(3) { left: 9%; top: 82%; animation-delay: -1s; }
+  .forest i:nth-child(4) { right: 8%; top: 39%; animation-delay: -6s; }
+  .forest i:nth-child(5) { right: 11%; top: 59%; animation-delay: -2s; }
+  .forest i:nth-child(6) { right: 7%; top: 75%; animation-delay: -8s; }
+  .forest i:nth-child(even) { animation-duration: 11s; animation-direction: reverse; }
+  .by-lake .forest i { animation-play-state: paused; }
+  @keyframes firefly {
+    0%, 75%, 100% { opacity: 0; transform: translate(0, 18px); }
+    25% { opacity: .95; transform: translate(14px, -6px); }
+    48% { opacity: .3; transform: translate(-6px, -26px); }
+    60% { opacity: .7; transform: translate(-12px, -19px); }
+  }
+
+  /* Two broken reflections beneath the cabin windows. Measure from the
+     lake's 93% background anchor so they also follow the portrait crop. */
+  .lake { --lake-width: 100%; }
+  .lake::before, .lake::after {
+    content: ""; position: absolute; top: 71%;
+    left: calc(93% - var(--lake-width) * .064);
+    width: calc(var(--lake-width) * .007); height: 2px;
+    translate: -50% -50%;
+    border-radius: 50%; background: #ffbd85;
+    box-shadow: 2px -6px 1px #ffa96a99, -2px 5px 1px #ff9a60, 1px 14px 1px #ff9a60aa;
+    animation: ripple 3.8s ease-in-out infinite paused;
+  }
+  .lake::after { left: calc(93% - var(--lake-width) * .05); animation-delay: -1.5s; }
+  .by-lake .lake::before, .by-lake .lake::after { animation-play-state: running; }
+  @keyframes ripple {
+    0%, 100% { opacity: 0; transform: translateY(-7px) scaleX(.4); }
+    38% { opacity: .48; transform: translateY(0) scaleX(1.2); }
+    80% { opacity: 0; transform: translateY(10px) scaleX(.7); }
+  }
+
   @supports (animation-timeline: scroll()) {
     .forest, .lake { animation: drift linear both; animation-timeline: scroll(root); }
     @keyframes drift {
@@ -582,7 +662,7 @@
 }
 @media (max-aspect-ratio: 4/3) {
   .forest, .lake { background-size: cover; }
-  .lake { background-position: 93% center; }
+  .lake { background-position: 93% center; --lake-width: 200vh; }
   .scenery::after { background: #080e24a6; }
 }
 #features .wrap { position: relative; }
