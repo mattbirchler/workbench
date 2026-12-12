@@ -780,6 +780,7 @@ struct ChatChecklistBar: View {
                         Text(items.current?.label ?? "Every step done")
                             .foregroundStyle(palette.ink.opacity(0.85))
                             .lineLimit(1)
+                            .fades(with: items.current?.label)
                         Spacer(minLength: 6)
                         if let running = agents?.filter(\.isRunning).count, running > 0 {
                             Label("\(running)", systemImage: "person.2")
@@ -790,6 +791,7 @@ struct ChatChecklistBar: View {
                         Text("\(items.doneCount)/\(items.count)")
                             .monospacedDigit()
                             .foregroundStyle(palette.inkMuted)
+                            .rolls(with: [items.doneCount, items.count])
                         Image(systemName: "chevron.up")
                             .font(.system(size: 10 * type.scale, weight: .semibold))
                             .foregroundStyle(palette.inkMuted)
@@ -848,11 +850,13 @@ struct ChatAgentsBar: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(palette.ink)
                         .fixedSize()
+                        .contentTransition(.numericText())
                     if let action = running.first?.action {
                         Text(action)
                             .foregroundStyle(palette.inkMuted)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .contentTransition(.opacity)
                     }
                     Spacer(minLength: 6)
                     Image(systemName: "chevron.up")
@@ -961,6 +965,7 @@ private struct ComposerStatus: View {
             Text(text)
                 .foregroundStyle(palette.ink(for: session.activity))
                 .lineLimit(1)
+                .fades(with: text)
                 .help(text)
             if let since = liveStep?.since ?? session.since {
                 ActiveTimer(since: since, activity: session.activity)

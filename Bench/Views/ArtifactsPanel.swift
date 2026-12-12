@@ -64,6 +64,7 @@ private struct InspectorTab: View {
                         .font(.ui(size: Theme.TypeScale.meta))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        .rolls(with: count)
                 }
             }
             .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)

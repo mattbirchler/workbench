@@ -193,7 +193,8 @@ private struct CountChip: View {
     var body: some View {
         if count > 0 {
             Text("\(count) \(label)")
-                .font(.ui(size: 12, weight: .semibold))
+                .font(.ui(size: 12, weight: .semibold).monospacedDigit())
+                .rolls(with: count)
                 .foregroundStyle(text)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
@@ -552,6 +553,7 @@ struct OverviewRow: View {
             if waiting > 0 {
                 Text("\(waiting)")
                     .font(.ui(size: 11, weight: .bold).monospacedDigit())
+                    .rolls(with: waiting)
                     // The waiting color is a dark amber in light mode and a
                     // light one in dark mode, so the count flips with it.
                     .foregroundStyle(Color(light: .white, dark: .black))
@@ -562,6 +564,7 @@ struct OverviewRow: View {
             } else if working > 0 {
                 Text("\(working)")
                     .font(.ui(size: 11, weight: .semibold).monospacedDigit())
+                    .rolls(with: working)
                     .foregroundStyle(.secondary)
                     .help("\(working) working")
             }

@@ -21,6 +21,7 @@ struct SectionHeader: View {
                 Text(verbatim: "\(count)")
                     .monospacedDigit()
                     .foregroundStyle(.tertiary)
+                    .rolls(with: count)
             }
         }
         .font(.ui(size: Theme.TypeScale.bodySmall))

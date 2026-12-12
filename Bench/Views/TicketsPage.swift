@@ -314,6 +314,7 @@ struct TicketsPage: View {
                 } else {
                     Text(count == 1 ? "1 selected" : "\(count) selected")
                         .font(.ui(size: 12, weight: .semibold).monospacedDigit())
+                        .rolls(with: count)
                     Button {
                         model.clearChosen()
                     } label: {

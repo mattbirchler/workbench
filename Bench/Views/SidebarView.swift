@@ -475,6 +475,7 @@ private struct MergedWorktreesLine: View {
                 .frame(width: 20, height: compact ? 16 : 18)
             HStack(spacing: 4) {
                 Text("\(worktrees.count) merged")
+                    .rolls(with: worktrees.count)
                 Image(systemName: "chevron.right")
                     .font(.ui(size: 8, weight: .semibold))
                     .rotationEffect(.degrees(isFolded ? 0 : 90))
@@ -625,6 +626,7 @@ struct InactiveHeader: View {
                 Text("\(count)")
                     .font(.ui(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.tertiary)
+                    .rolls(with: count)
                 Spacer()
                 if collapsed, let busiest {
                     ActivityIndicator(activity: busiest, size: 9)
@@ -698,6 +700,7 @@ private struct GroupHeader: View {
                     Text("\(entries.count)")
                         .font(.ui(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.tertiary)
+                        .rolls(with: entries.count)
                     Spacer(minLength: 4)
                     if collapsed, let busiest = busiestActivity {
                         ActivityIndicator(activity: busiest, size: 9)

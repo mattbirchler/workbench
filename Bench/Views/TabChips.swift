@@ -154,6 +154,8 @@ private struct TabStatusWord: View {
             .foregroundStyle(color)
             .lineLimit(1)
             .fixedSize()
+            // "Working" fades into "Needs you" as the tab's width eases.
+            .contentTransition(.opacity)
     }
 }
 

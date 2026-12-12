@@ -74,8 +74,8 @@ struct DiffView: View {
                 }
             }
             if !change.isImage {
-                Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.callout.monospacedDigit())
-                Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.callout.monospacedDigit())
+                Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.callout.monospacedDigit()).rolls(with: change.additions)
+                Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.callout.monospacedDigit()).rolls(with: change.deletions)
             }
             if !change.isImage {
                 Toggle(isOn: $wraps) {

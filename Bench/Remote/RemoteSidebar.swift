@@ -484,6 +484,7 @@ private struct RemoteGroupHeader: View {
                     Text("\(count)")
                         .font(.ui(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.tertiary)
+                        .rolls(with: count)
                     Spacer(minLength: 4)
                     if collapsed, let busiest {
                         ActivityIndicator(activity: busiest, size: 9)

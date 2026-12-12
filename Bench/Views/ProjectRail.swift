@@ -133,6 +133,7 @@ private struct RailOverviewButton: View {
                 if waiting > 0 {
                     Text("\(waiting)")
                         .font(.ui(size: 9, weight: .bold).monospacedDigit())
+                        .rolls(with: waiting)
                         .foregroundStyle(Color(light: .white, dark: .black))
                         .padding(.horizontal, 4)
                         .background(Capsule().fill(Theme.Status.waiting))

@@ -971,6 +971,7 @@ private struct Count: View {
         (Text("\(number)").fontWeight(.semibold) + Text(" \(word)"))
             .foregroundStyle(number > 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .monospacedDigit()
+            .rolls(with: number)
     }
 }
 
@@ -1226,8 +1227,8 @@ struct LineCounts: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if additions > 0 { Text("+\(additions)").foregroundStyle(Theme.Status.done) }
-            if deletions > 0 { Text("−\(deletions)").foregroundStyle(Theme.Status.failed) }
+            if additions > 0 { Text("+\(additions)").foregroundStyle(Theme.Status.done).rolls(with: additions) }
+            if deletions > 0 { Text("−\(deletions)").foregroundStyle(Theme.Status.failed).rolls(with: deletions) }
         }
         .font(.caption.monospacedDigit())
     }
