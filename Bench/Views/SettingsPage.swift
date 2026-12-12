@@ -45,7 +45,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// The line under the page's title.
     var subtitle: String {
         switch self {
-        case .general: "The editor your projects open in, what Workbench shares, and moving your setup to another Mac."
+        case .general: "The editor your projects open in, where links open, what Workbench shares, and moving your setup to another Mac."
         case .appearance: "Colors, fonts, and text size. The preview shows your choices as you make them."
         case .sidebar: "How your projects are sorted, and what the sidebar and the menu bar show while you work."
         case .notifications: "How Workbench gets your attention when an agent finishes or needs you, here and on your iPhone."
@@ -631,6 +631,9 @@ private struct GeneralSettings: View {
         SettingsGroup(title: "Editor") {
             EditorRow()
         }
+        SettingsGroup(title: "Links") {
+            WebLinksRow()
+        }
         SettingsGroup(title: "Privacy") {
             SettingsRow("Share anonymous usage data",
                         detail: "Counts of what you use and crash reports. Never your code or prompts.",
@@ -823,6 +826,33 @@ private struct EditorRow: View {
             .labelsHidden()
             .fixedSize()
         }
+    }
+}
+
+/// Where web links you click in chats, terminals and files open.
+private struct WebLinksRow: View {
+    @AppStorage(WebLinks.targetKey) private var chosen = ""
+    @State private var browsers: [InstalledBrowser] = []
+
+    var body: some View {
+        SettingsRow(title: "Open web links in",
+                    detail: "Where links you click in chats, terminals, and files go.",
+                    more: "A Workbench tab opens next to the one you're in. Links to apps, mail, and files still open in the app that handles them. Artifacts have their own setting under Agents, and when they open in a browser they use the one you pick here.") {
+            Picker("Open web links in", selection: $chosen) {
+                Text(WebLinks.defaultBrowserName.map { "Default Browser (\($0))" } ?? "Default Browser")
+                    .tag(WebLinkTarget.defaultBrowser.rawValue)
+                Text("A Workbench Tab").tag(WebLinkTarget.workbench.rawValue)
+                if !browsers.isEmpty { Divider() }
+                ForEach(browsers) { Text($0.name).tag($0.bundleID) }
+                // Picked before, and uninstalled since.
+                if case .app(let id) = WebLinkTarget(rawValue: chosen), !browsers.contains(where: { $0.bundleID == id }) {
+                    Text("Missing Browser").tag(id)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+        }
+        .onAppear { browsers = WebLinks.installedBrowsers() }
     }
 }
 
