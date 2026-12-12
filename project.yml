@@ -186,8 +186,6 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         DEAD_CODE_STRIPPING: YES
         OTHER_LDFLAGS: "-lc++"
-        # libghostty is built for Apple silicon only.
-        ARCHS: arm64
 
   # The Mac app's Live Activity: the sessions dashboard in the menu bar.
   # Live Activities need macOS 27.3, and Xcode 27.3 to build them in. An
@@ -226,7 +224,6 @@ targets:
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
-        ARCHS: arm64
 
   # Tests for the Mac app's own model and companion code. BenchKit has its
   # own tests under BenchKit/Tests. Run with `make test`.
@@ -261,7 +258,6 @@ targets:
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
-        ARCHS: arm64
 
   # The session keeper and tab relay (see bench-session/main.swift).
   bench-session:
@@ -277,7 +273,6 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
-        ARCHS: arm64
 
   # The iPhone companion. Installed on Matt's own phone only.
   BenchPhone:

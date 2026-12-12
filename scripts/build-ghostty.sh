@@ -16,7 +16,8 @@ mkdir -p "$VENDOR"
 if [ ! -x "$VENDOR/zig/zig" ] || [ "$("$VENDOR/zig/zig" version)" != "$ZIG_VERSION" ]; then
   echo "Downloading Zig $ZIG_VERSION"
   rm -rf "$VENDOR/zig" && mkdir -p "$VENDOR/zig"
-  curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz" \
+  case "$(uname -m)" in arm64) ZIG_ARCH=aarch64 ;; *) ZIG_ARCH=x86_64 ;; esac
+  curl -sSfL "https://ziglang.org/download/$ZIG_VERSION/zig-$ZIG_ARCH-macos-$ZIG_VERSION.tar.xz" \
     | tar -xJ -C "$VENDOR/zig" --strip-components 1
 fi
 
@@ -67,11 +68,13 @@ echo "Building libghostty (this takes a few minutes)"
 # signals from PostHog's once a terminal starts, and only save reports to
 # ~/.local/state/ghostty/crash, so crashes never reached Workbench's
 # crash reports.
+# -Dxcframework-target=universal: one library with both arm64 and x86_64
+# slices, so Workbench runs on Intel Macs too.
 "$VENDOR/zig/zig" build \
   -Doptimize=ReleaseFast \
   -Dsentry=false \
   -Demit-xcframework=true \
-  -Dxcframework-target=native \
+  -Dxcframework-target=universal \
   -Demit-macos-app=false
 
 rm -rf "$VENDOR/GhosttyKit.xcframework" "$VENDOR/ghostty-resources"

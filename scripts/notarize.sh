@@ -19,6 +19,13 @@ KEY="${ASC_KEY_PATH/#\~/$HOME}"
 [[ "$KEY" = /* ]] || KEY="$PWD/fastlane/$KEY"
 [[ -f "$KEY" ]] || { echo "Can't find the API key at $KEY." >&2; exit 1; }
 
+# Releases are universal, so libghostty needs its Intel slice too. Copies
+# built before Intel support were Apple silicon only.
+for lib in vendor/GhosttyKit.xcframework/*/*.a(N); do
+  [[ " $(lipo -archs "$lib") " == *" x86_64 "* ]] \
+    || { echo "$lib has no Intel slice. Run make ghostty to rebuild it." >&2; exit 1; }
+done
+
 rm -rf "$OUT" && mkdir -p "$OUT"
 xcodegen generate --quiet
 
