@@ -29,6 +29,10 @@ cd website && python3 -m http.server 8787   # then open http://localhost:8787
   artwork, followed by the forest and lake as you scroll. The interactive Mac
   preview uses local sample sessions in `assets/home.js`. All its commands,
   test results and permission prompts are simulated.
+- Every other page opens with the top of the same Sunset behind its title
+  (`.page-head` in `assets/site.css`). The header, type, buttons and footer
+  are in `site.css` too, so all the pages share them. `home.css` is only the
+  landing page's own sections.
 - `releases.html`: the version history, loaded in the browser from both
   repos' releases on GitHub and merged, newest first. New releases show up on their own, with the same notes that
   `make publish` posts.
