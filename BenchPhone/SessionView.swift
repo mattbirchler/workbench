@@ -1828,7 +1828,7 @@ private struct ComposeBar: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.8)))
                         }
                         TextField(isShellCommand ? "Command to run" : isSideQuestion ? "Ask a side question" : !session.canReply ? "Can't send right now" : session.activity == .working ? "Queue a message for \(session.agentTitle)" : "Message \(session.agentTitle)",
-                                  text: $field, axis: .vertical)
+                                  text: $field, selection: $selection, axis: .vertical)
                             // An iPad has room for a pasted paragraph or two;
                             // an iPhone keeps it short, above the keyboard.
                             .lineLimit(1...(horizontalSizeClass == .regular ? 14 : 6))
@@ -1843,11 +1843,22 @@ private struct ComposeBar: View {
                             .focused(focused)
                             .disabled(!session.canReply)
                             // With a hardware keyboard (an iPad's, usually),
-                            // Return sends and Shift-Return starts a new line,
-                            // as on the Mac. The on-screen keyboard is unchanged.
+                            // Return sends and Shift-Return (or Option-Return)
+                            // starts a new line, as on the Mac. The field
+                            // adds no line itself, and ends editing on any
+                            // hardware Return even when it's handled here,
+                            // so the line goes in from here and the field
+                            // is focused again. (Sending puts the keyboard
+                            // away, as before.) The on-screen keyboard is
+                            // unchanged.
                             .onKeyPress(.return, phases: .down) { press in
-                                guard !press.modifiers.contains(.shift), !press.modifiers.contains(.option) else { return .ignored }
-                                if canSend { submit() }
+                                if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
+                                    insertNewline()
+                                    // After the field lets go: a moment later.
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focused.wrappedValue = true }
+                                } else if canSend {
+                                    submit()
+                                }
                                 return .handled
                             }
                             // Also with a hardware keyboard: Escape, or
@@ -2117,6 +2128,25 @@ private struct ComposeBar: View {
     /// typed has landed in what it's bound to. Bound to the draft through
     /// a mapping, it kept showing the `!` beside the chip.
     @State private var field = ""
+    /// Where the cursor is in the field, so Shift-Return can put a new
+    /// line there.
+    @State private var selection: TextSelection?
+
+    /// Puts a line break in place of what's selected, or at the cursor,
+    /// and leaves the cursor after it. With no cursor known, it goes at
+    /// the end.
+    private func insertNewline() {
+        var text = field
+        var range = text.endIndex..<text.endIndex
+        if case .selection(let selected)? = selection?.indices,
+           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
+            range = selected
+        }
+        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
+        text.replaceSubrange(range, with: "\n")
+        field = text
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset + 1))
+    }
 
     /// Works the draft out from what was typed, then takes the `!` (and a
     /// space typed after it out of habit) back out of the field.
