@@ -118,3 +118,79 @@ enum WebLinks {
         return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 }
+
+// MARK: - Open With
+
+extension WebLinks {
+    /// The right-click menu for a link: open it the usual way, in a
+    /// Workbench tab, or in any installed browser, or copy it.
+    static func menu(for url: URL) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(LinkMenuItem("Open Link") { ArtifactLinks.open(url) })
+        if canOpenInWorkbench {
+            menu.addItem(LinkMenuItem("Open in Workbench Tab") { _ = openInWorkbench(url) })
+        }
+        let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
+        openWith.submenu = openWithMenu(for: url)
+        menu.addItem(openWith)
+        menu.addItem(.separator())
+        menu.addItem(LinkMenuItem("Copy Link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        })
+        return menu
+    }
+
+    /// Every installed browser, with the default one marked.
+    static func openWithMenu(for url: URL) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let defaultID = defaultBrowserID
+        for browser in installedBrowsers() {
+            let title = browser.bundleID == defaultID ? "\(browser.name) (Default)" : browser.name
+            let item = LinkMenuItem(title) { open(url, with: browser) }
+            let icon = NSWorkspace.shared.icon(forFile: browser.url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+        }
+        if menu.items.isEmpty {
+            let none = NSMenuItem(title: "No Browsers Found", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        return menu
+    }
+
+    static func open(_ url: URL, with browser: InstalledBrowser) {
+        NSWorkspace.shared.open([url], withApplicationAt: browser.url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private static var canOpenInWorkbench: Bool {
+        store?.selectedProject != nil && store?.selectedRemote == nil
+    }
+
+    private static var defaultBrowserID: String? {
+        guard let probe = URL(string: "https://example.com"),
+              let url = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return nil }
+        return Bundle(url: url)?.bundleIdentifier
+    }
+}
+
+/// A menu item that runs a closure, so menus can be built without a target.
+@MainActor
+func LinkMenuItem(_ title: String, run: @escaping () -> Void) -> NSMenuItem {
+    let action = MenuAction(run)
+    let item = NSMenuItem(title: title, action: #selector(MenuAction.go), keyEquivalent: "")
+    item.target = action
+    // The item keeps its action alive; `target` alone is weak.
+    item.representedObject = action
+    return item
+}
+
+private final class MenuAction: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func go() { run() }
+}
