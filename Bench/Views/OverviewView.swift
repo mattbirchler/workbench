@@ -537,6 +537,7 @@ struct OverviewRow: View {
     @Environment(AppStore.self) private var store
     @Environment(TerminalManager.self) private var terminals
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         let items = OverviewView.items(store: store, terminals: terminals)
@@ -574,7 +575,7 @@ struct OverviewRow: View {
         // The same selection as the project rows below it.
         .background {
             RoundedRectangle(cornerRadius: selected ? SelectionRing.radius - SelectionRing.inset : SelectionRing.radius, style: .continuous)
-                .fill(selected ? Theme.Fill.selected : Color.primary.opacity(isHovering ? 0.05 : 0))
+                .fill(selected ? Theme.Fill.selected : isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
                 .padding(selected ? SelectionRing.inset : 0)
         }
         .overlay { SelectionRing(isOn: selected) }
@@ -583,8 +584,10 @@ struct OverviewRow: View {
         .animation(.easeOut(duration: 0.15), value: selected)
         .contentShape(Rectangle())
         .onTapGesture { store.showOverview(from: .sidebar) }
+        .onPressing { isPressed = $0 }
         .onHover { isHovering = $0 }
         .animation(Theme.Motion.hover, value: isHovering)
+        .pressAnimation(isPressed)
         .help("Every agent session at a glance")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

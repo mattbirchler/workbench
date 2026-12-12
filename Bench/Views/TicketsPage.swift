@@ -418,6 +418,7 @@ private struct TicketRow: View {
     let toggle: () -> Void
     let open: () -> Void
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         // Not a button itself, so the ticket's name can be one inside it.
@@ -457,12 +458,14 @@ private struct TicketRow: View {
         .padding(.leading, TicketsLayout.margin - 24)
         .padding(.trailing, TicketsLayout.margin)
         .frame(height: TicketsLayout.rowHeight)
-        .background(isChosen ? Theme.Fill.selected : isHovering ? Theme.Fill.hover : Color.clear)
+        .background(isChosen ? Theme.Fill.selected : isPressed ? Theme.Fill.pressed : isHovering ? Theme.Fill.hover : Color.clear)
+        .pressAnimation(isPressed)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Fill.hairline).frame(height: 1).padding(.leading, TicketsLayout.margin)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: isRunning ? open : toggle)
+        .onPressing { isPressed = $0 }
         .onHover { isHovering = $0 }
         .help(isRunning ? "Go to the agent working on \(issue.identifier)" : "")
         .contextMenu {

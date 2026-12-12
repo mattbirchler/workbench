@@ -546,6 +546,8 @@ struct SidebarRowChrome: ViewModifier {
     let activity: TabActivity
     let isSelected: Bool
     let isHovering: Bool
+    /// The pointer is down on the row.
+    var isPressed = false
 
     func body(content: Content) -> some View {
         content
@@ -558,7 +560,7 @@ struct SidebarRowChrome: ViewModifier {
                 let radius = SelectionRing.radius - inset
                 ZStack {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(isSelected ? Theme.Fill.selected : Color.primary.opacity(isHovering ? 0.05 : 0))
+                        .fill(isSelected ? Theme.Fill.selected : isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
                     ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
                 }
                 .padding(inset)
@@ -567,6 +569,7 @@ struct SidebarRowChrome: ViewModifier {
             .animation(.easeOut(duration: 0.15), value: isSelected)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .pressAnimation(isPressed)
     }
 }
 

@@ -725,6 +725,7 @@ struct RemoteProjectRow: View {
     /// Recent and Inactive: a smaller icon, a lighter name, no status line.
     var compact = false
     @State private var isHovering = false
+    @State private var isPressed = false
     /// What a request sent from here (Clean Up, Discard, a new icon) was,
     /// while it waits on that Mac, so this row shows the problem if it fails.
     @State private var pendingFailure: String?
@@ -736,8 +737,9 @@ struct RemoteProjectRow: View {
     var body: some View {
         let client = macs.client(for: host)
         SidebarRowBody(model: model(client: client), isSelected: isSelected, compact: compact, actions: actions(client: client))
-            .modifier(SidebarRowChrome(activity: project.activity.tabActivity, isSelected: isSelected, isHovering: isHovering))
+            .modifier(SidebarRowChrome(activity: project.activity.tabActivity, isSelected: isSelected, isHovering: isHovering, isPressed: isPressed))
             .onTapGesture { store.selectedRemote = RemoteSelection(host: host, projectID: project.id) }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
             // The same button and selected traits as this Mac's rows.
             .accessibilityElement(children: .contain)

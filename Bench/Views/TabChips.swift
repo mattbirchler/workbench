@@ -120,7 +120,7 @@ struct TabChip<Badges: View>: View {
         // A click anywhere on the tab, not only on its title, selects it.
         .background {
             Button(action: select) { Color.clear.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+                .buttonStyle(TabPressStyle(isHovering: isHovering && !isSelected && !embedded))
         }
         .overlay(alignment: .bottom) {
             if !embedded { TabUnderline(isOpen: isSelected) }
@@ -128,6 +128,24 @@ struct TabChip<Badges: View>: View {
         .onHover { isHovering = $0 }
         .animation(Theme.Motion.hover, value: isHovering)
         .animation(Theme.Motion.hover, value: activity)
+    }
+}
+
+/// The tab's own click target, drawn behind its title: a faint fill under
+/// the pointer on a tab that isn't open, and a stronger one while the
+/// pointer is down, so a tab answers the press and not only the release.
+private struct TabPressStyle: ButtonStyle {
+    let isHovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                    .fill(configuration.isPressed ? Theme.Fill.pressed : isHovering ? Theme.Fill.hover : Color.clear)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 3)
+            }
+            .pressAnimation(configuration.isPressed)
     }
 }
 

@@ -65,6 +65,7 @@ private struct RailProjectButton: View {
     let project: Project
     let isSelected: Bool
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         let activity = terminals.activity(for: project)
@@ -74,7 +75,7 @@ private struct RailProjectButton: View {
             .background {
                 RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(isSelected ? Color(nsColor: .controlBackgroundColor)
-                          : Color.primary.opacity(isHovering ? 0.07 : 0))
+                          : Color.primary.opacity(isPressed ? 0.12 : isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(isSelected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
@@ -93,11 +94,13 @@ private struct RailProjectButton: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { store.selectedProjectID = project.id }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
             .help(name)
             .task { icons.reload(project) }
             .animation(.easeOut(duration: 0.15), value: isSelected)
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .pressAnimation(isPressed)
     }
 
     /// A worktree goes by its branch, like in the sidebar.
@@ -111,6 +114,7 @@ private struct RailOverviewButton: View {
     @Environment(AppStore.self) private var store
     @Environment(TerminalManager.self) private var terminals
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         let waiting = OverviewView.items(store: store, terminals: terminals).filter { $0.activity == .waiting }.count
@@ -120,7 +124,7 @@ private struct RailOverviewButton: View {
             .frame(width: 38, height: 32)
             .background {
                 RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isHovering ? 0.07 : 0))
+                    .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isPressed ? 0.12 : isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(selected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
@@ -142,7 +146,12 @@ private struct RailOverviewButton: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { store.showOverview(from: .rail) }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
+            // On the same clocks as the project icons under it.
+            .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+            .pressAnimation(isPressed)
             .help(waiting > 0 ? "Overview: \(waiting) waiting for you" : "Overview: every agent session at a glance")
     }
 }

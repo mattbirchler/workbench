@@ -872,16 +872,18 @@ private struct ProjectRow: View {
     /// Starts an agent from this project, when it's the one you're in.
     var newAgent: (() -> Void)?
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         let monitor = monitors.monitor(for: project)
         let activity = terminals.activity(for: project)
         SidebarRowBody(model: model(activity: activity, monitor: monitor), isSelected: isSelected, compact: compact,
                        actions: actions, isHovering: isHovering)
-            .modifier(SidebarRowChrome(activity: activity, isSelected: isSelected, isHovering: isHovering))
+            .modifier(SidebarRowChrome(activity: activity, isSelected: isSelected, isHovering: isHovering, isPressed: isPressed))
             // The whole row opens the project. Only the Allow, Deny, and
             // Clean Up buttons go elsewhere.
             .onTapGesture { store.selectedProjectID = project.id }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
             // To VoiceOver the row is a button that opens the project and
             // says when it's the one open. Its own buttons stay reachable.
