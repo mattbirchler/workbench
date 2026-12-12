@@ -43,6 +43,11 @@ public struct LayerMotion: NSViewRepresentable {
         /// A few fireflies low in the view and toward its sides, wandering
         /// and blinking. Not `moving`, they sit still and lit.
         case fireflies(NSColor, moving: Bool = true)
+        /// Snowflakes, or with `leaves` small tumbling leaves, drifting
+        /// down through the lower part of the view and swaying as they
+        /// fall. `size` is the largest one's width. Not `moving`, they
+        /// hang where they are.
+        case drift(NSColor, count: Int, size: CGFloat, leaves: Bool = false, moving: Bool = true)
     }
 
     public let kind: Kind
@@ -113,7 +118,7 @@ public struct LayerMotion: NSViewRepresentable {
             layer.sublayers?.forEach { $0.removeFromSuperlayer() }
             layer.cornerRadius = cornerRadius
             switch kind {
-            case .sparkles, .breathing, .glow, .blink, .fireflies: layer.masksToBounds = true
+            case .sparkles, .breathing, .glow, .blink, .fireflies, .drift: layer.masksToBounds = true
             case .glyphs, .pulse, .arc, .beam: layer.masksToBounds = false
             }
             Self.build(kind, in: layer, size: bounds.size, scale: scale, cornerRadius: cornerRadius)
@@ -137,6 +142,8 @@ public struct LayerMotion: NSViewRepresentable {
                 beam(color, lineWidth: lineWidth, count: count, period: period, cornerRadius: cornerRadius,
                      in: layer, size: size, scale: scale)
             case let .fireflies(color, moving): fireflies(color, moving: moving, in: layer, size: size)
+            case let .drift(color, count, pieceSize, leaves, moving):
+                drift(color, count: count, pieceSize: pieceSize, leaves: leaves, moving: moving, in: layer, size: size)
             }
         }
 
@@ -199,6 +206,82 @@ public struct LayerMotion: NSViewRepresentable {
                 let light = repeating(glow, period: blink, at: t + offset)
                 light.preferredFrameRateRange = slow
                 fly.add(light, forKey: "blink")
+            }
+        }
+
+        /// Each flake or leaf falls through the lower part of the view on a
+        /// gently swaying line, fading in at the top and out at the bottom,
+        /// then starts again. Smaller flakes fall slower, so they read as
+        /// farther away. Like the fireflies, they're drawn at a low rate.
+        private static func drift(_ color: NSColor, count: Int, pieceSize: CGFloat, leaves: Bool, moving: Bool,
+                                  in layer: CALayer, size: CGSize) {
+            var seed: UInt64 = leaves ? 0x6A09E667F3BCC908 : 0xBB67AE8584CAA73B
+            func between(_ low: Double, _ high: Double) -> Double {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return low + (high - low) * Double(seed >> 33) / Double(1 << 31)
+            }
+            let zone = min(Double(size.height) * 0.42, 340)
+            let top = Double(size.height) - zone - 10
+            let slow = CAFrameRateRange(minimum: 10, maximum: 24, preferred: 20)
+            let t = now
+            for _ in 0..<count {
+                let near = between(0.5, 1)
+                let width = Double(pieceSize) * near
+                let opacity = leaves ? between(0.6, 0.9) : between(0.3, 0.8) * near
+                let piece: CALayer
+                if leaves {
+                    let leaf = CAShapeLayer()
+                    leaf.path = CGPath(ellipseIn: CGRect(x: -width / 2, y: -width * 0.28, width: width, height: width * 0.56),
+                                       transform: nil)
+                    leaf.fillColor = color.cgColor
+                    piece = leaf
+                } else {
+                    let flake = CALayer()
+                    flake.bounds = CGRect(x: 0, y: 0, width: width, height: width)
+                    flake.cornerRadius = width / 2
+                    flake.backgroundColor = color.cgColor
+                    piece = flake
+                }
+                piece.opacity = Float(opacity)
+
+                let across = between(0.02, 0.98) * Double(size.width)
+                let fall = leaves ? between(11, 17) : between(16, 26) * (1.5 - near * 0.5)
+                let sway = leaves ? between(16, 32) : between(5, 14)
+                let swings = leaves ? between(1.5, 2.5) : between(1, 2)
+                let phase = between(0, 2 * .pi), offset = between(0, fall)
+                func spot(_ part: Double) -> CGPoint {
+                    CGPoint(x: across + sway * sin(part * swings * 2 * .pi + phase), y: top + (zone + 20) * part)
+                }
+                piece.position = spot(between(0.15, 0.9))
+                if leaves { piece.setAffineTransform(CGAffineTransform(rotationAngle: between(-1, 1))) }
+                layer.addSublayer(piece)
+                guard moving else { continue }
+
+                let path = CAKeyframeAnimation(keyPath: "position")
+                path.values = (0...40).map { NSValue(point: spot(Double($0) / 40)) }
+                let move = repeating(path, period: fall, at: t + offset)
+                move.preferredFrameRateRange = slow
+                piece.add(move, forKey: "fall")
+
+                let fade = sampled("opacity", period: fall, steps: 24) { time in
+                    let part = time / fall
+                    return opacity * min(1, part * 8, (1 - part) * 6)
+                }
+                let fading = repeating(fade, period: fall, at: t + offset)
+                fading.preferredFrameRateRange = slow
+                piece.add(fading, forKey: "fade")
+
+                if leaves {
+                    // Rocking back and forth as it swings, turning over now and then.
+                    let spin = between(-2, 2)
+                    let turn = sampled("transform.rotation.z", period: fall, steps: 40) { time in
+                        let part = time / fall
+                        return 0.9 * sin(part * swings * 2 * .pi + phase + .pi / 2) + spin * part * 2 * .pi
+                    }
+                    let turning = repeating(turn, period: fall, at: t + offset)
+                    turning.preferredFrameRateRange = slow
+                    piece.add(turning, forKey: "turn")
+                }
             }
         }
 
