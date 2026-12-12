@@ -232,8 +232,14 @@ public struct LayerMotion: NSViewRepresentable {
                 let piece: CALayer
                 if leaves {
                     let leaf = CAShapeLayer()
-                    leaf.path = CGPath(ellipseIn: CGRect(x: -width / 2, y: -width * 0.28, width: width, height: width * 0.56),
-                                       transform: nil)
+                    let path = CGMutablePath()
+                    let halfL = width * 0.55
+                    let halfW = width * 0.38
+                    path.move(to: CGPoint(x: 0, y: -halfL))
+                    path.addQuadCurve(to: CGPoint(x: 0, y: halfL), control: CGPoint(x: halfW, y: halfL * 0.15))
+                    path.addQuadCurve(to: CGPoint(x: 0, y: -halfL), control: CGPoint(x: -halfW, y: halfL * 0.15))
+                    path.closeSubpath()
+                    leaf.path = path
                     leaf.fillColor = color.cgColor
                     piece = leaf
                 } else {

@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// It's drawn from the theme's own colors, not from the site's painting, so
 /// it sits in a light theme as well as a dark one. The forest follows the
-/// time of year: fresh leaves and catkins in spring, full crowns and grass
+/// time of year: fresh leaves and catkins in spring, full crowns and ferns
 /// in summer, gold leaves falling in autumn, and bare birches, snow-laden
 /// pines and falling snow in winter.
 struct StartPageForest: View {
@@ -45,42 +45,64 @@ struct StartPageForest: View {
         let moving = motionLevel != .still
         switch season {
         case .spring, .summer:
-            // Warm lamplight on a dark page, a deeper amber on a light one.
-            let firefly = isDark ? RGB(hex: 0xFFDCA8).color : RGB(hex: 0xD9861F).color
+            // Warm lamplight on a dark page, a softer honey-amber on a light one.
+            let firefly = isDark ? RGB(hex: 0xFFE0A8).color : RGB(hex: 0xCFA048).color
             return .fireflies(NSColor(firefly), moving: moving)
         case .fall:
-            return .drift(NSColor(leafColors?.main ?? .orange), count: 9, size: 5, leaves: true, moving: moving)
+            return .drift(NSColor(leafPalette?.main ?? .orange), count: 10, size: 6.5, leaves: true, moving: moving)
         case .winter:
-            let flake = isDark ? Color.white : RGB(hex: 0xA7B3C2).color
-            return .drift(NSColor(flake), count: 46, size: 3, moving: moving)
+            let flake = isDark ? Color.white : RGB(hex: 0x98A8BC).color
+            return .drift(NSColor(flake), count: 44, size: 3.2, moving: moving)
         }
     }
 
-    /// The birch leaves' two colors, or nil in winter, when they're bare.
-    private var leafColors: (main: Color, bright: Color)? {
+    private struct LeafPalette {
+        let shadow: Color
+        let main: Color
+        let bright: Color
+        let accent: Color
+    }
+
+    /// Layered birch foliage colors for each season, or nil in winter.
+    private var leafPalette: LeafPalette? {
         switch season {
-        case .spring: isDark ? (RGB(hex: 0x9CD46A).color, RGB(hex: 0xD2EDA0).color)
-            : (RGB(hex: 0x7DBA4C).color, RGB(hex: 0xA9D67A).color)
-        case .summer: isDark ? (RGB(hex: 0x4E9E55).color, RGB(hex: 0x8CCB7A).color)
-            : (RGB(hex: 0x3F8A47).color, RGB(hex: 0x6FB463).color)
-        case .fall: isDark ? (RGB(hex: 0xE3A732).color, RGB(hex: 0xE0702C).color)
-            : (RGB(hex: 0xD9952A).color, RGB(hex: 0xCC5F24).color)
-        case .winter: nil
+        case .spring:
+            isDark
+                ? LeafPalette(shadow: RGB(hex: 0x356236).color,
+                              main: RGB(hex: 0x76BD56).color,
+                              bright: RGB(hex: 0xBCE382).color,
+                              accent: RGB(hex: 0x98D166).color)
+                : LeafPalette(shadow: RGB(hex: 0x4A823D).color,
+                              main: RGB(hex: 0x6DB247).color,
+                              bright: RGB(hex: 0xA4D468).color,
+                              accent: RGB(hex: 0x85C156).color)
+        case .summer:
+            isDark
+                ? LeafPalette(shadow: RGB(hex: 0x1A4A30).color,
+                              main: RGB(hex: 0x37804B).color,
+                              bright: RGB(hex: 0x6EB66E).color,
+                              accent: RGB(hex: 0x4A9658).color)
+                : LeafPalette(shadow: RGB(hex: 0x245C39).color,
+                              main: RGB(hex: 0x388249).color,
+                              bright: RGB(hex: 0x68AD62).color,
+                              accent: RGB(hex: 0x499456).color)
+        case .fall:
+            isDark
+                ? LeafPalette(shadow: RGB(hex: 0x8F4718).color,
+                              main: RGB(hex: 0xDC9C2C).color,
+                              bright: RGB(hex: 0xF2C85B).color,
+                              accent: RGB(hex: 0xCC5E24).color)
+                : LeafPalette(shadow: RGB(hex: 0x9E4D1A).color,
+                              main: RGB(hex: 0xD48B1C).color,
+                              bright: RGB(hex: 0xEAB73C).color,
+                              accent: RGB(hex: 0xC4521E).color)
+        case .winter:
+            nil
         }
     }
 
-    /// How full the birch crowns are: thin new leaves in spring, a few
-    /// already gone in autumn.
-    private var leafiness: CGFloat {
-        switch season {
-        case .spring: 0.55
-        case .summer: 1
-        case .fall: 0.8
-        case .winter: 0
-        }
-    }
-
-    private var snowColor: Color { isDark ? Color(white: 0.93) : .white }
+    private var snowHighlight: Color { isDark ? RGB(hex: 0xE2EBF6).color : RGB(hex: 0xFAFCFF).color }
+    private var snowShadow: Color { isDark ? RGB(hex: 0x8FA6C2).color : RGB(hex: 0xB4C4D8).color }
 
     // MARK: Drawing
 
@@ -89,414 +111,960 @@ struct StartPageForest: View {
         min(230, size.height * 0.27)
     }
 
+    /// Layout of the six birches: three framing the left edge, three the right.
+    private struct BirchSpec {
+        /// Positive from left edge, negative from right edge, in design units.
+        let x: CGFloat
+        let height: CGFloat
+        let lean: CGFloat
+        let widthScale: CGFloat
+        /// Slightly farther back trees are a touch softer.
+        let depth: CGFloat
+    }
+
+    private static let birchStand: [BirchSpec] = [
+        // Left grove (back-to-front order for natural overlapping)
+        BirchSpec(x: 68, height: 150, lean: -7, widthScale: 0.90, depth: 0.82),
+        BirchSpec(x: 34, height: 186, lean: 10, widthScale: 1.05, depth: 1.0),
+        BirchSpec(x: 106, height: 126, lean: 7, widthScale: 0.84, depth: 0.94),
+        // Right grove
+        BirchSpec(x: -64, height: 156, lean: 6, widthScale: 0.92, depth: 0.84),
+        BirchSpec(x: -31, height: 180, lean: -9, widthScale: 1.04, depth: 1.0),
+        BirchSpec(x: -102, height: 122, lean: -6, widthScale: 0.82, depth: 0.94),
+    ]
+
+    private func birchX(_ spec: BirchSpec, width: CGFloat, unit: CGFloat) -> CGFloat {
+        // On narrower windows, tuck the groves slightly closer to the edges so
+        // the center buttons stay unobstructed.
+        let edgeScale = min(1, max(0.72, width / 820))
+        let offset = spec.x * unit * edgeScale
+        return spec.x < 0 ? width + offset : offset
+    }
+
     private func draw(in context: inout GraphicsContext, size: CGSize) {
         let height = Self.height(in: size)
         let unit = height / 230
         let floor = size.height
 
-        let mist = Gradient(stops: [.init(color: tint.opacity(isDark ? 0.16 : 0.13), location: 0),
-                                    .init(color: tint.opacity(isDark ? 0.07 : 0.05), location: 0.45),
-                                    .init(color: tint.opacity(0), location: 1)])
-        context.fill(Path(CGRect(x: 0, y: floor - height, width: size.width, height: height)),
-                     with: .linearGradient(mist, startPoint: CGPoint(x: 0, y: floor), endPoint: CGPoint(x: 0, y: floor - height)))
+        // 1. Back horizon mist in the project's tint.
+        let mist = Gradient(stops: [
+            .init(color: tint.opacity(isDark ? 0.17 : 0.12), location: 0),
+            .init(color: tint.opacity(isDark ? 0.08 : 0.055), location: 0.42),
+            .init(color: tint.opacity(0), location: 1),
+        ])
+        context.fill(
+            Path(CGRect(x: 0, y: floor - height, width: size.width, height: height)),
+            with: .linearGradient(mist, startPoint: CGPoint(x: 0, y: floor), endPoint: CGPoint(x: 0, y: floor - height))
+        )
 
-        // The far pines let the mist through; the near ones stand in front
-        // of it. On a dark page they are the page's own color and darker,
-        // on a light one a wash of its ink.
-        let far = pines(layer: 0, spacing: 31, heights: 28...54, sides: 0.5, ground: 38, size: size, unit: unit)
-        let near = pines(layer: 1, spacing: 67, heights: 46...82, sides: 1.3, ground: 16, size: size, unit: unit)
+        // 2. Distant misty ridge of pines (Layer 0).
+        let far = pineRow(
+            layer: 0, spacing: 24, heights: 26...52, sideBoost: 0.65, ground: 40,
+            birchExclusion: nil, size: size, unit: unit
+        )
         if isDark {
-            context.fill(far.trees, with: .color(palette.canvas.opacity(0.72)))
+            context.fill(far.trees, with: .color(palette.canvas.opacity(0.68)))
         } else {
-            context.fill(far.trees, with: .color(palette.ink.opacity(0.06)))
+            context.fill(far.trees, with: .color(palette.ink.opacity(0.065)))
         }
         if season == .winter {
-            context.fill(far.snow, with: .color(snowColor.opacity(isDark ? 0.14 : 0.7)))
+            drawPineSnow(far.snow, strength: isDark ? 0.13 : 0.40, shadowStrength: isDark ? 0 : 0.13,
+                         unit: unit, in: &context)
         }
-        // Three birches at each side, among the pines and above them.
-        let stand: [(x: CGFloat, height: CGFloat, lean: CGFloat)] = [
-            (38, 176, 7), (66, 142, -5), (101, 118, 6), (-93, 126, -6), (-58, 168, 5), (-29, 138, -7),
-        ]
-        for (index, tree) in stand.enumerated() {
-            birch(index, x: tree.x < 0 ? size.width + tree.x * unit : tree.x * unit, base: floor - 5 * unit,
-                  height: tree.height * unit, lean: tree.lean * unit, unit: unit, in: &context)
+
+        // 3. Soft veil of ground mist separating the distant ridge from the mid-ground.
+        let veilHeight = 76 * unit
+        let veil = Gradient(stops: [
+            .init(color: tint.opacity(isDark ? 0.10 : 0.07), location: 0),
+            .init(color: palette.canvas.opacity(isDark ? 0.12 : 0.25), location: 0.45),
+            .init(color: tint.opacity(0), location: 1),
+        ])
+        context.fill(
+            Path(CGRect(x: 0, y: floor - veilHeight, width: size.width, height: veilHeight)),
+            with: .linearGradient(veil, startPoint: CGPoint(x: 0, y: floor), endPoint: CGPoint(x: 0, y: floor - veilHeight))
+        )
+
+        // 4. Mid-ground pines (Layer 1) standing behind the birches and along the valley.
+        let mid = pineRow(
+            layer: 1, spacing: 44, heights: 36...68, sideBoost: 0.95, ground: 25,
+            birchExclusion: nil, size: size, unit: unit
+        )
+        if isDark {
+            context.fill(mid.trees, with: .color(palette.canvas.opacity(0.88)))
+            context.fill(mid.trees, with: .color(Color.black.opacity(0.14)))
+        } else {
+            context.fill(mid.trees, with: .color(palette.canvas.opacity(0.76)))
+            context.fill(mid.trees, with: .color(palette.ink.opacity(0.11)))
         }
-        let nearColor = isDark ? Color.black.opacity(0.24) : palette.ink.opacity(0.13)
+        if season == .winter {
+            drawPineSnow(mid.snow, strength: isDark ? 0.25 : 0.64, shadowStrength: isDark ? 0.05 : 0.20,
+                         unit: unit, in: &context)
+        }
+
+        // 5. The birches — three at each side, rising cleanly above the pines.
+        let birchXs = Self.birchStand.map { birchX($0, width: size.width, unit: unit) }
+        for (index, tree) in Self.birchStand.enumerated() {
+            let x = birchXs[index]
+            let baseY = Self.groundLine(x, layer: 2, ground: 14, size: size, unit: unit) + 9 * unit
+            birch(index, x: x, base: baseY, height: tree.height * unit, lean: tree.lean * unit,
+                  widthScale: tree.widthScale, depth: tree.depth, unit: unit, in: &context)
+        }
+
+        // 6. Near foreground pines (Layer 2) framing the sides and floor.
+        // Keep them shorter directly in front of the birch groves so they nestle
+        // around the birch trunks without blocking the crowns.
+        let near = pineRow(
+            layer: 2, spacing: 56, heights: 32...62, sideBoost: 1.05, ground: 14,
+            birchExclusion: birchXs, size: size, unit: unit
+        )
+        let nearDarkTint = isDark ? Color.black.opacity(0.32) : palette.ink.opacity(season == .winter ? 0.17 : 0.15)
         context.fill(near.trees, with: .color(palette.canvas))
-        context.fill(near.trees, with: .color(nearColor))
+        context.fill(near.trees, with: .color(nearDarkTint))
+
+        // 7. Seasonal foreground dressing (snowdrifts, fallen leaves, ferns & wildflowers).
         switch season {
         case .winter:
-            context.fill(near.snow, with: .color(snowColor.opacity(isDark ? 0.42 : 1)))
+            drawPineSnow(near.snow, strength: isDark ? 0.46 : 0.94, shadowStrength: isDark ? 0.10 : 0.28,
+                         unit: unit, in: &context)
             snowyGround(size: size, unit: unit, in: &context)
         case .fall:
-            fallenLeaves(size: size, unit: unit, in: &context)
-        case .spring, .summer:
-            grass(size: size, unit: unit, color: nearColor, in: &context)
+            undergrowth(size: size, unit: unit, color: nearDarkTint, lushness: 0.45, in: &context)
+            fallenLeaves(birchXs: birchXs, size: size, unit: unit, in: &context)
+        case .spring:
+            undergrowth(size: size, unit: unit, color: nearDarkTint, lushness: 0.85, in: &context)
+            wildflowers(size: size, unit: unit, in: &context)
+        case .summer:
+            undergrowth(size: size, unit: unit, color: nearDarkTint, lushness: 1.0, in: &context)
         }
     }
 
-    /// A blanket of snow along the bottom, deeper in drifts, that the
-    /// trees stand in.
+    // MARK: Seasonal Ground & Undergrowth
+
+    /// Soft, pillowy snow cushions on pine boughs, with subtle cool underside shading
+    /// so they read clearly on light themes as well as dark ones.
+    private func drawPineSnow(_ snow: Path, strength: CGFloat, shadowStrength: CGFloat, unit: CGFloat,
+                              in context: inout GraphicsContext) {
+        if shadowStrength > 0 {
+            let shifted = snow.applying(CGAffineTransform(translationX: 0, y: 1.15 * unit))
+            context.fill(shifted, with: .color(snowShadow.opacity(shadowStrength)))
+        }
+        context.fill(snow, with: .color(snowHighlight.opacity(strength)))
+    }
+
+    /// Two softly layered snowdrifts along the forest floor that cradle the trees.
     private func snowyGround(size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
-        func depth(_ x: CGFloat) -> CGFloat {
-            let drifts = 4 * max(0, sin(x / 71 + 1.3)) + 2.5 * sin(x / 29) + 1.5 * sin(x / 13 + 0.7)
-            return (11 + drifts) * unit
+        func driftPath(baseDepth: CGFloat, phase: CGFloat, amp: CGFloat) -> (fill: Path, crest: Path) {
+            func depth(_ x: CGFloat) -> CGFloat {
+                let wave = amp * sin(x / 115 + phase)
+                    + (amp * 0.55) * sin(x / 53 + phase * 1.7)
+                    + (amp * 0.25) * sin(x / 23 + phase * 0.6)
+                return (baseDepth + wave) * unit
+            }
+            var fill = Path()
+            var crest = Path()
+            fill.move(to: CGPoint(x: size.width + 8, y: size.height + 2))
+            for x in stride(from: size.width + 8, through: -8, by: -6) {
+                let pt = CGPoint(x: x, y: size.height - depth(x))
+                fill.addLine(to: pt)
+                if x == size.width + 8 { crest.move(to: pt) } else { crest.addLine(to: pt) }
+            }
+            fill.addLine(to: CGPoint(x: -8, y: size.height + 2))
+            fill.closeSubpath()
+            return (fill, crest)
         }
-        var path = Path()
-        path.move(to: CGPoint(x: size.width + 8, y: size.height))
-        var edge = Path()
-        for x in stride(from: size.width + 8, through: -8, by: -6) {
-            let point = CGPoint(x: x, y: size.height - depth(x))
-            path.addLine(to: point)
-            if x == size.width + 8 { edge.move(to: point) } else { edge.addLine(to: point) }
-        }
-        path.addLine(to: CGPoint(x: -8, y: size.height))
-        path.closeSubpath()
-        context.fill(path, with: .color(palette.canvas))
+
+        // Back drift (cooler, softer shadow bank)
+        let back = driftPath(baseDepth: 15.5, phase: 0.9, amp: 4.5)
+        context.fill(back.fill, with: .color(palette.canvas))
         if isDark {
-            // Brightest at its crest, falling into shadow toward the bottom.
-            let drift = Gradient(colors: [snowColor.opacity(0.34), snowColor.opacity(0.14)])
-            context.fill(path, with: .linearGradient(drift, startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
-                                                     endPoint: CGPoint(x: 0, y: size.height)))
-            context.stroke(edge, with: .color(snowColor.opacity(0.45)), lineWidth: 0.8)
+            let backGrad = Gradient(colors: [snowShadow.opacity(0.24), snowShadow.opacity(0.08)])
+            context.fill(back.fill, with: .linearGradient(backGrad,
+                                                          startPoint: CGPoint(x: 0, y: size.height - 22 * unit),
+                                                          endPoint: CGPoint(x: 0, y: size.height)))
         } else {
-            context.fill(path, with: .color(.white))
-            context.stroke(edge, with: .color(palette.ink.opacity(0.12)), lineWidth: 0.8)
+            let backGrad = Gradient(colors: [snowShadow.opacity(0.30), snowShadow.opacity(0.12)])
+            context.fill(back.fill, with: .linearGradient(backGrad,
+                                                          startPoint: CGPoint(x: 0, y: size.height - 22 * unit),
+                                                          endPoint: CGPoint(x: 0, y: size.height)))
+        }
+
+        // Foreground drift (brighter crest fading smoothly into shadow below)
+        let front = driftPath(baseDepth: 10.5, phase: 2.6, amp: 3.8)
+        context.fill(front.fill, with: .color(palette.canvas))
+        if isDark {
+            let frontGrad = Gradient(colors: [snowHighlight.opacity(0.35), snowShadow.opacity(0.14)])
+            context.fill(front.fill, with: .linearGradient(frontGrad,
+                                                           startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
+                                                           endPoint: CGPoint(x: 0, y: size.height)))
+            context.stroke(front.crest, with: .color(snowHighlight.opacity(0.22)), lineWidth: 0.85 * unit)
+        } else {
+            let frontGrad = Gradient(colors: [snowHighlight, snowShadow.opacity(0.24)])
+            context.fill(front.fill, with: .linearGradient(frontGrad,
+                                                           startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
+                                                           endPoint: CGPoint(x: 0, y: size.height)))
+            context.stroke(front.crest, with: .color(snowShadow.opacity(0.28)), lineWidth: 0.75 * unit)
         }
     }
 
-    /// Autumn leaves scattered over the ground in front of the trees.
-    private func fallenLeaves(size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
-        guard let colors = leafColors else { return }
+    /// Autumn leaves drifted naturally across the ground — thickest under the birch
+    /// groves at each side and thinning gently across the center pines.
+    private func fallenLeaves(birchXs: [CGFloat], size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
+        guard let colors = leafPalette else { return }
         let random = Chance(41, 3)
-        var gold = Path(), rust = Path()
-        for _ in 0..<Int(size.width / 6) {
-            let center = CGPoint(x: random.next(0, size.width), y: size.height - random.next(1, 12) * unit)
-            let long = random.next(2.4, 3.8) * unit
-            let leaf = Path(ellipseIn: CGRect(x: -long / 2, y: -long * 0.28, width: long, height: long * 0.56))
-            let placed = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: random.next(-0.5, 0.5))
-            if random.next(0, 1) < 0.35 { rust.addPath(leaf, transform: placed) } else { gold.addPath(leaf, transform: placed) }
+        var gold = Path(), bright = Path(), rust = Path()
+
+        let count = Int(size.width / 3.2)
+        for _ in 0..<count {
+            let x: CGFloat
+            if random.next(0, 1) < 0.64, !birchXs.isEmpty {
+                // Gather naturally beneath the birch stands.
+                let host = birchXs[Int(random.next(0, CGFloat(birchXs.count))) % birchXs.count]
+                let spread = (random.next(-1, 1) + random.next(-1, 1)) * 48 * unit
+                x = max(0, min(size.width, host + spread))
+            } else {
+                x = random.next(0, size.width)
+            }
+            let groundY = Self.groundLine(x, layer: 2, ground: 14, size: size, unit: unit)
+            let y = groundY + random.next(0.5, max(2, size.height - groundY - 1))
+            let len = random.next(2.8, 5.0) * unit
+            let leaf = birchLeafPath(length: len)
+            let tilt = random.next(-0.55, 0.55) + .pi / 2
+            let placed = CGAffineTransform(translationX: x, y: y).rotated(by: tilt)
+            let pick = random.next(0, 1)
+            if pick < 0.26 {
+                rust.addPath(leaf, transform: placed)
+            } else if pick < 0.52 {
+                bright.addPath(leaf, transform: placed)
+            } else {
+                gold.addPath(leaf, transform: placed)
+            }
         }
-        context.fill(gold, with: .color(colors.main.opacity(isDark ? 0.5 : 0.6)))
-        context.fill(rust, with: .color(colors.bright.opacity(isDark ? 0.45 : 0.5)))
+        context.fill(gold, with: .color(colors.main.opacity(isDark ? 0.50 : 0.62)))
+        context.fill(bright, with: .color(colors.bright.opacity(isDark ? 0.44 : 0.52)))
+        context.fill(rust, with: .color(colors.accent.opacity(isDark ? 0.48 : 0.55)))
     }
 
-    /// Tufts of grass along the front, in the near trees' color, with
-    /// small flowers among them in spring.
-    private func grass(size: CGSize, unit: CGFloat, color: Color, in context: inout GraphicsContext) {
+    /// Low woodland ferns and soft grass tufts along the foreground floor.
+    private func undergrowth(size: CGSize, unit: CGFloat, color: Color, lushness: CGFloat,
+                             in context: inout GraphicsContext) {
         let random = Chance(17, 5)
-        var blades = Path(), flowers = Path()
-        var x = random.next(0, 20) * unit
+        var foliage = Path()
+        var x = random.next(4, 16) * unit
         while x < size.width {
-            // On the near row's ground, so the tufts show against the mist.
-            let ground = Self.groundLine(x, layer: 1, ground: 16, size: size, unit: unit) + random.next(0, 2) * unit
-            for _ in 0..<Int(random.next(5, 10)) {
-                let foot = CGPoint(x: x + random.next(-4, 4) * unit, y: ground + 3 * unit)
-                let tall = random.next(7, 14) * unit, bend = random.next(-4, 4) * unit
-                blades.move(to: CGPoint(x: foot.x - 0.8 * unit, y: foot.y))
-                blades.addQuadCurve(to: CGPoint(x: foot.x + bend, y: foot.y - tall),
-                                    control: CGPoint(x: foot.x, y: foot.y - tall * 0.6))
-                blades.addQuadCurve(to: CGPoint(x: foot.x + 0.8 * unit, y: foot.y),
-                                    control: CGPoint(x: foot.x + 0.4 * unit, y: foot.y - tall * 0.5))
-                blades.closeSubpath()
+            let ground = Self.groundLine(x, layer: 2, ground: 14, size: size, unit: unit) + random.next(-0.5, 2) * unit
+            let isFern = random.next(0, 1) < (0.42 * lushness)
+            if isFern {
+                // Arching woodland fern fronds echoing the website's forest floor.
+                let fronds = 3 + Int(random.next(0, 3))
+                for _ in 0..<fronds {
+                    let dir: CGFloat = random.next(0, 1) < 0.5 ? -1 : 1
+                    let len = random.next(13, 24) * unit * (0.72 + 0.28 * lushness)
+                    let rise = random.next(11, 20) * unit * (0.72 + 0.28 * lushness)
+                    let foot = CGPoint(x: x + random.next(-3, 3) * unit, y: ground + 3 * unit)
+                    let tip = CGPoint(x: foot.x + dir * len, y: foot.y - rise * 0.52)
+                    let ctrl = CGPoint(x: foot.x + dir * len * 0.36, y: foot.y - rise)
+                    // Arching stem + leaflets along the spine.
+                    let leaflets = 6
+                    for i in 1...leaflets {
+                        let s = CGFloat(i) / CGFloat(leaflets + 1)
+                        let pt = quadPoint(foot, ctrl, tip, t: s)
+                        let leafW = (1 - s * 0.52) * 4.4 * unit
+                        let leafH = (1 - s * 0.48) * 1.65 * unit
+                        let angle = dir * (0.32 + s * 0.48)
+                        let pinna = Path(ellipseIn: CGRect(x: -leafW / 2, y: -leafH / 2, width: leafW, height: leafH))
+                        foliage.addPath(pinna, transform: CGAffineTransform(translationX: pt.x, y: pt.y).rotated(by: angle))
+                    }
+                }
+            } else {
+                // Soft arching grass tuft.
+                let bladeCount = max(3, Int(random.next(5, 10) * lushness))
+                for _ in 0..<bladeCount {
+                    let foot = CGPoint(x: x + random.next(-5, 5) * unit, y: ground + 3.5 * unit)
+                    let tall = random.next(7, 15) * unit * (0.68 + 0.32 * lushness)
+                    let bend = random.next(-5.5, 5.5) * unit
+                    let halfW = 0.8 * unit
+                    foliage.move(to: CGPoint(x: foot.x - halfW, y: foot.y))
+                    foliage.addQuadCurve(to: CGPoint(x: foot.x + bend, y: foot.y - tall),
+                                         control: CGPoint(x: foot.x + bend * 0.25, y: foot.y - tall * 0.6))
+                    foliage.addQuadCurve(to: CGPoint(x: foot.x + halfW, y: foot.y),
+                                         control: CGPoint(x: foot.x + halfW + bend * 0.25, y: foot.y - tall * 0.55))
+                    foliage.closeSubpath()
+                }
             }
-            if season == .spring, random.next(0, 1) < 0.5 {
-                let r = random.next(1, 1.6) * unit
-                flowers.addEllipse(in: CGRect(x: x + random.next(-4, 4) * unit - r, y: ground - random.next(1, 5) * unit - r,
-                                              width: r * 2, height: r * 2))
-            }
-            x += random.next(10, 30) * unit
+            x += random.next(13, 30) * unit
         }
-        context.fill(blades, with: .color(palette.canvas))
-        context.fill(blades, with: .color(color))
-        let bloom = isDark ? RGB(hex: 0xF3E6F0).color : RGB(hex: 0xE7A6C4).color
-        context.fill(flowers, with: .color(bloom.opacity(isDark ? 0.55 : 0.8)))
+        context.fill(foliage, with: .color(palette.canvas))
+        context.fill(foliage, with: .color(color))
     }
 
-    /// The top of a row's ground at `x`.
+    /// Small, organic clusters of woodland spring wildflowers tucked unevenly into the
+    /// foreground grass (rather than a uniform row of dots).
+    private func wildflowers(size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
+        let random = Chance(73, 17)
+        var cream = Path(), blush = Path(), buttercup = Path()
+        var x = random.next(16, 44) * unit
+        while x < size.width - 14 * unit {
+            if random.next(0, 1) < 0.62 {
+                let cluster = 3 + Int(random.next(0, 4))
+                let kind = random.next(0, 1)
+                for _ in 0..<cluster {
+                    let fx = x + random.next(-13, 13) * unit
+                    let ground = Self.groundLine(fx, layer: 2, ground: 14, size: size, unit: unit)
+                    let fy = ground + random.next(-2.0, 6.5) * unit
+                    let r = random.next(1.0, 1.65) * unit
+                    let dot = Path(ellipseIn: CGRect(x: fx - r, y: fy - r, width: r * 2, height: r * 2))
+                    if kind < 0.40 {
+                        cream.addPath(dot)
+                    } else if kind < 0.74 {
+                        blush.addPath(dot)
+                    } else {
+                        buttercup.addPath(dot)
+                    }
+                }
+            }
+            x += random.next(34, 72) * unit
+        }
+        let creamColor = isDark ? RGB(hex: 0xF5EFE2).color : RGB(hex: 0xD29E4E).color
+        let blushColor = isDark ? RGB(hex: 0xF0C2DA).color : RGB(hex: 0xD97FA8).color
+        let yellowColor = isDark ? RGB(hex: 0xF2DE7C).color : RGB(hex: 0xD4AC2C).color
+        context.fill(cream, with: .color(creamColor.opacity(isDark ? 0.50 : 0.64)))
+        context.fill(blush, with: .color(blushColor.opacity(isDark ? 0.56 : 0.72)))
+        context.fill(buttercup, with: .color(yellowColor.opacity(isDark ? 0.54 : 0.68)))
+    }
+
+    // MARK: Pines
+
+    /// The top of a row's rolling forest floor at `x`.
     private static func groundLine(_ x: CGFloat, layer: Int, ground: CGFloat, size: CGSize, unit: CGFloat) -> CGFloat {
-        size.height - (ground + 3 * sin(x / 90 + CGFloat(layer) * 2.1) + 2 * sin(x / 37 + CGFloat(layer))) * unit
+        size.height - (ground
+            + 3.2 * sin(x / 96 + CGFloat(layer) * 2.1)
+            + 1.8 * sin(x / 41 + CGFloat(layer) * 1.3)) * unit
     }
 
-    /// A row of pines on gently rolling ground, as one shape. The trees
-    /// are placed by their number in the row, so widening the window adds
-    /// trees at the end and leaves the others where they were.
-    private func pines(layer: Int, spacing: CGFloat, heights: ClosedRange<CGFloat>, sides: CGFloat, ground: CGFloat,
-                       size: CGSize, unit: CGFloat) -> (trees: Path, snow: Path) {
-        func groundLine(_ x: CGFloat) -> CGFloat {
+    /// A row of organic northern spruces and firs on gently rolling ground, grouped
+    /// into natural clusters rather than an evenly spaced picket fence.
+    private func pineRow(layer: Int, spacing: CGFloat, heights: ClosedRange<CGFloat>, sideBoost: CGFloat,
+                         ground: CGFloat, birchExclusion: [CGFloat]?, size: CGSize, unit: CGFloat)
+        -> (trees: Path, snow: Path) {
+        func floorY(_ x: CGFloat) -> CGFloat {
             Self.groundLine(x, layer: layer, ground: ground, size: size, unit: unit)
         }
-        // The ground runs right to left so it winds the same way as the
-        // trees. The other way, a tree's foot would cut a hole in it.
+        // Wind the ground right-to-left to match the trees so overlaps union cleanly.
         var path = Path()
-        path.move(to: CGPoint(x: size.width + 12, y: size.height))
-        for x in stride(from: size.width + 12, through: -12, by: -12) {
-            path.addLine(to: CGPoint(x: x, y: groundLine(x)))
+        path.move(to: CGPoint(x: size.width + 14, y: size.height + 2))
+        for x in stride(from: size.width + 14, through: -14, by: -10) {
+            path.addLine(to: CGPoint(x: x, y: floorY(x)))
         }
-        path.addLine(to: CGPoint(x: -12, y: size.height))
+        path.addLine(to: CGPoint(x: -14, y: size.height + 2))
         path.closeSubpath()
 
         var snow = Path()
-        let step = spacing * max(unit, 0.6)
-        for index in 0...Int(size.width / step) {
-            let random = Chance(index, layer)
-            let x = (CGFloat(index) + random.next(0.1, 0.9)) * step
-            // Taller toward the sides, like the trees that frame the
-            // site's hero.
-            let side = pow(abs(x / size.width - 0.5) * 2, 1.6)
-            let height = random.next(heights.lowerBound, heights.upperBound) * (1 + sides * min(side, 1)) * unit
-            let tree = pine(x: x, base: groundLine(x) + 2 * unit, height: height, random: random)
+        let step = spacing * max(unit, 0.62)
+        let count = Int(size.width / step) + 1
+        for index in 0...count {
+            let random = Chance(index, layer * 13 + 3)
+            // Natural slight clustering: pull trees gently toward sinusoidal grove centers.
+            let rawX = (CGFloat(index) + random.next(0.08, 0.92)) * step
+            let clusterPull = sin(rawX / (step * 1.9) + CGFloat(layer) * 1.4) * step * 0.22
+            let x = rawX + clusterPull
+
+            // Skip occasional trees in the middle to create natural valley breathing room.
+            let centerDist = abs(x / max(size.width, 1) - 0.5) * 2
+            if layer == 2, centerDist < 0.55, random.next(0, 1) < 0.16 {
+                continue
+            }
+
+            let side = pow(min(centerDist, 1), 1.55)
+            // Mix tall slender spruces and shorter fuller companion saplings.
+            let stature: CGFloat = random.next(0, 1) < 0.28 ? random.next(0.62, 0.82) : random.next(0.86, 1.18)
+            var treeHeight = random.next(heights.lowerBound, heights.upperBound)
+                * stature * (1 + sideBoost * side) * unit
+
+            // In the foreground row, keep pines right in front of the birch groves low
+            // so they hug the birch feet instead of cutting across their leafy crowns.
+            if let birchExclusion {
+                let nearest = birchExclusion.map { abs($0 - x) }.min() ?? .greatestFiniteMagnitude
+                if nearest < 34 * unit {
+                    let factor = 0.42 + 0.58 * (nearest / (34 * unit))
+                    treeHeight = min(treeHeight, 62 * unit * factor)
+                }
+            }
+
+            let tree = spruce(x: x, base: floorY(x) + 3 * unit, height: treeHeight, random: random)
             path.addPath(tree.body)
             snow.addPath(tree.snow)
         }
         return (path, snow)
     }
 
-    /// One pine: tiers of drooping boughs, each wider than the one above,
-    /// with a ragged lower edge and a thin spire at the top. Every tier
-    /// winds the same way as the ground, so overlaps join instead of
-    /// cutting holes.
-    private func pine(x: CGFloat, base: CGFloat, height: CGFloat, random: Chance) -> (body: Path, snow: Path) {
-        let tiers = max(5, Int((height / 11).rounded()))
-        let half = height * random.next(0.27, 0.33)
-        let lean = random.next(-0.015, 0.015) * height
+    /// One organic northern spruce / fir: a solid inner core with broad, gently sweeping
+    /// asymmetrical bough shelves and feathery needle tufts. In winter, snow rests in
+    /// soft, horizontal-draped pillows along the upper bough shelves.
+    private func spruce(x: CGFloat, base: CGFloat, height: CGFloat, random: Chance) -> (body: Path, snow: Path) {
+        let tiers = max(6, Int((height / 8.5).rounded()))
+        // Vary between slender boreal spruces and fuller firs.
+        let slenderness = random.next(0.24, 0.34)
+        let half = height * slenderness
+        let lean = random.next(-0.022, 0.022) * height
         let top = base - height
-        var path = Path(), snow = Path()
-        // The spire.
-        let spire = height * 0.1
-        path.move(to: CGPoint(x: x + lean, y: top - spire))
-        path.addLine(to: CGPoint(x: x + lean - 0.9, y: top + 2))
-        path.addLine(to: CGPoint(x: x + lean + 0.9, y: top + 2))
-        path.closeSubpath()
 
+        var body = Path()
+        var snow = Path()
+
+        // 1. Solid inner core so boughs never expose hollow slits through the trunk.
+        let coreTop = top + height * 0.05
+        let coreBottom = base - height * 0.04
+        let coreHalf = half * 0.32
+        body.move(to: CGPoint(x: x + lean, y: coreTop))
+        body.addLine(to: CGPoint(x: x - coreHalf, y: coreBottom))
+        body.addLine(to: CGPoint(x: x + coreHalf, y: coreBottom))
+        body.closeSubpath()
+
+        // 2. Slender feathery leader spire at the top.
+        let spireH = height * random.next(0.08, 0.12)
+        let spireW = max(1.0, half * 0.085)
+        body.move(to: CGPoint(x: x + lean, y: top - spireH))
+        body.addQuadCurve(to: CGPoint(x: x + lean - spireW, y: top + spireH * 0.7),
+                          control: CGPoint(x: x + lean - spireW * 0.25, y: top))
+        body.addLine(to: CGPoint(x: x + lean + spireW, y: top + spireH * 0.7))
+        body.addQuadCurve(to: CGPoint(x: x + lean, y: top - spireH),
+                          control: CGPoint(x: x + lean + spireW * 0.25, y: top))
+        body.closeSubpath()
+
+        // 3. Organic asymmetric bough shelves (broad gentle sweep, feathery drooping tufts).
         for tier in 0..<tiers {
-            let a = CGFloat(tier) / CGFloat(tiers), b = CGFloat(tier + 1) / CGFloat(tiers)
-            // Tiers bunch up toward the top, as on a real spruce.
-            let y0 = top + height * 0.92 * pow(a, 1.15), y1 = top + height * 0.92 * pow(b, 1.15) + height * 0.06
-            let depth = y1 - y0
-            let cx = x + lean * (1 - a)
-            let reachBase = half * (0.18 + 0.82 * pow(b, 0.85))
-            func side(_ s: CGFloat) -> [CGPoint] {
-                let r = reachBase * random.next(0.88, 1.1)
+            let frac0 = CGFloat(tier) / CGFloat(tiers)
+            let frac1 = CGFloat(tier + 1) / CGFloat(tiers)
+            let y0 = top + height * 0.90 * pow(frac0, 1.12)
+            let y1 = top + height * 0.90 * pow(frac1, 1.12) + height * 0.075
+            let depth = max(4.2, y1 - y0)
+            let cx = x + lean * (1 - frac0)
+
+            // Fuller mid-lower silhouette tapering smoothly into the spire at the crown.
+            let envelope = 0.09 + 0.91 * pow(frac1, 0.86) * (frac1 > 0.88 ? 0.94 : 1.0)
+            let reachBase = half * envelope
+
+            // Left and right boughs with natural vertical & reach asymmetry.
+            for sideSign in [CGFloat(-1), CGFloat(1)] {
+                let yShift = random.next(-0.15, 0.15) * depth
+                let by0 = y0 + yShift
+                let by1 = y1 + yShift
+                let reach = reachBase * random.next(0.76, 1.18)
                 let droop = depth * random.next(0.08, 0.22)
-                return [CGPoint(x: cx + s * r * 0.22, y: y0 + depth * 0.8),
-                        CGPoint(x: cx + s * r, y: y1 + droop),
-                        CGPoint(x: cx + s * r * 0.74, y: y1 - depth * 0.07),
-                        CGPoint(x: cx + s * r * 0.52, y: y1 + droop * 0.45),
-                        CGPoint(x: cx + s * r * 0.28, y: y1 - depth * 0.05)]
+
+                // Gentler, more horizontal bough sweep (like real heavy northern spruce shelves)
+                // with a subtle upturned/feathery outer tip rather than a steep 55° spear.
+                let tipY = by0 + depth * random.next(0.58, 0.78) + droop * 0.4
+                let tip = CGPoint(x: cx + sideSign * reach, y: tipY)
+                let upperCtrl = CGPoint(x: cx + sideSign * reach * 0.56, y: by0 + depth * 0.26)
+
+                // Irregular feathered sub-tufts hanging along the bough's lower edge.
+                let tuft1 = CGPoint(x: cx + sideSign * reach * 0.82, y: max(tipY, by1) + droop * 0.72)
+                let notch1 = CGPoint(x: cx + sideSign * reach * 0.66, y: by1 - depth * 0.08)
+                let tuft2 = CGPoint(x: cx + sideSign * reach * 0.48, y: by1 + droop * 0.55)
+                let notch2 = CGPoint(x: cx + sideSign * reach * 0.30, y: by1 - depth * 0.05)
+                let inner = CGPoint(x: cx, y: by1 + depth * 0.16)
+
+                // Consistent winding so overlapping tiers union cleanly without holes.
+                if sideSign < 0 {
+                    body.move(to: CGPoint(x: cx, y: by0))
+                    body.addQuadCurve(to: tip, control: upperCtrl)
+                    body.addLine(to: tuft1)
+                    body.addLine(to: notch1)
+                    body.addLine(to: tuft2)
+                    body.addLine(to: notch2)
+                    body.addLine(to: inner)
+                    body.closeSubpath()
+                } else {
+                    body.move(to: CGPoint(x: cx, y: by0))
+                    body.addLine(to: inner)
+                    body.addLine(to: notch2)
+                    body.addLine(to: tuft2)
+                    body.addLine(to: notch1)
+                    body.addLine(to: tuft1)
+                    body.addLine(to: tip)
+                    body.addQuadCurve(to: CGPoint(x: cx, y: by0), control: upperCtrl)
+                    body.closeSubpath()
+                }
+
+                // Soft, pillowy horizontal-draped snow ledge resting along the bough shelf.
+                // Broken up naturally so dark evergreen needles show warmly between snow drifts.
+                let snowChance: CGFloat = sideSign < 0 ? 0.86 : 0.68
+                if tier >= 1, reach > 3.6, random.next(0, 1) < snowChance {
+                    let startT = random.next(0.08, 0.24)
+                    let endT = random.next(0.74, 0.96)
+                    let origin = CGPoint(x: cx, y: by0)
+                    let p0 = quadPoint(origin, upperCtrl, tip, t: startT)
+                    let pMid = quadPoint(origin, upperCtrl, tip, t: (startT + endT) * 0.52)
+                    let p1 = quadPoint(origin, upperCtrl, tip, t: endT)
+
+                    // Plumper pillow on mid/lower boughs, lighter dusting near the crown.
+                    let thickness = min(depth * random.next(0.30, 0.44), max(2.0, reach * 0.24))
+                    let mound = thickness * random.next(0.38, 0.64)
+
+                    // Always wind counter-clockwise (right-to-left along top, left-to-right
+                    // along bottom) so overlapping snow pillows on neighboring pines union
+                    // cleanly instead of cancelling out.
+                    let leftPt = sideSign < 0 ? p1 : p0
+                    let rightPt = sideSign < 0 ? p0 : p1
+                    let topCtrl = CGPoint(x: pMid.x, y: pMid.y - mound * 0.48)
+                    let sagMid = CGPoint(x: pMid.x + sideSign * reach * 0.02, y: pMid.y + thickness * 0.92)
+                    let sagLeft = CGPoint(x: (leftPt.x + pMid.x) * 0.5, y: (leftPt.y + pMid.y) * 0.5 + thickness * 0.80)
+                    let sagRight = CGPoint(x: (rightPt.x + pMid.x) * 0.5, y: (rightPt.y + pMid.y) * 0.5 + thickness * 0.80)
+
+                    var pillow = Path()
+                    pillow.move(to: rightPt)
+                    pillow.addQuadCurve(to: leftPt, control: topCtrl)
+                    pillow.addQuadCurve(to: sagMid, control: sagLeft)
+                    pillow.addQuadCurve(to: rightPt, control: sagRight)
+                    pillow.closeSubpath()
+                    snow.addPath(pillow)
+                }
             }
-            let left = side(-1), right = side(1)
-            path.move(to: CGPoint(x: cx, y: y0))
-            path.addQuadCurve(to: left[1], control: left[0])
-            path.addLines(Array(left[1...]))
-            path.addLine(to: CGPoint(x: cx, y: y1))
-            path.addLines(right[1...].reversed())
-            path.addQuadCurve(to: CGPoint(x: cx, y: y0), control: right[0])
-            path.closeSubpath()
-            // Snow lying along the top of the bough, thickest by the trunk
-            // and thinning to nothing at the tips.
-            // The cap covers the inner part of the bough's top edge: that
-            // stretch of its curve, split off the same way.
-            let sag = depth * 0.13, along: CGFloat = 0.7
-            let top = CGPoint(x: cx, y: y0)
-            func cap(_ control: CGPoint, _ tip: CGPoint) -> (end: CGPoint, control: CGPoint) {
-                let first = CGPoint(x: top.x + (control.x - top.x) * along, y: top.y + (control.y - top.y) * along)
-                let second = CGPoint(x: control.x + (tip.x - control.x) * along, y: control.y + (tip.y - control.y) * along)
-                return (CGPoint(x: first.x + (second.x - first.x) * along, y: first.y + (second.y - first.y) * along), first)
-            }
-            let leftCap = cap(left[0], left[1]), rightCap = cap(right[0], right[1])
-            snow.move(to: top)
-            snow.addQuadCurve(to: leftCap.end, control: leftCap.control)
-            snow.addQuadCurve(to: CGPoint(x: cx, y: y0 + sag), control: CGPoint(x: leftCap.control.x, y: leftCap.control.y + sag))
-            snow.addQuadCurve(to: rightCap.end, control: CGPoint(x: rightCap.control.x, y: rightCap.control.y + sag))
-            snow.addQuadCurve(to: top, control: rightCap.control)
-            snow.closeSubpath()
         }
-        // A short trunk under the lowest boughs.
-        let trunk = max(1.4, height * 0.025)
-        path.move(to: CGPoint(x: x - trunk, y: base - height * 0.06))
-        path.addLine(to: CGPoint(x: x - trunk * 1.4, y: base + 4))
-        path.addLine(to: CGPoint(x: x + trunk * 1.4, y: base + 4))
-        path.addLine(to: CGPoint(x: x + trunk, y: base - height * 0.06))
-        path.closeSubpath()
-        return (path, snow)
+
+        // 4. Grounded trunk foot beneath the lowest boughs.
+        let trunkHalf = max(1.5, height * 0.028)
+        body.move(to: CGPoint(x: x - trunkHalf, y: base - height * 0.08))
+        body.addLine(to: CGPoint(x: x - trunkHalf * 1.45, y: base + 4))
+        body.addLine(to: CGPoint(x: x + trunkHalf * 1.45, y: base + 4))
+        body.addLine(to: CGPoint(x: x + trunkHalf, y: base - height * 0.08))
+        body.closeSubpath()
+
+        return (body, snow)
     }
 
-    /// A birch: a pale trunk with a gentle bend, dark rough bark at its
-    /// foot, black lenticels and branch scars up its length, and upswept
-    /// branches with fine shoots weeping from them, hung with leaves.
-    private func birch(_ index: Int, x: CGFloat, base: CGFloat, height: CGFloat, lean: CGFloat, unit: CGFloat,
-                       in context: inout GraphicsContext) {
-        let random = Chance(index, 7)
-        let wobble = random.next(-3, 3) * unit, phase = random.next(0, .pi)
-        // 0 at the foot, 1 at the tip.
-        func spot(_ t: CGFloat) -> CGPoint {
-            CGPoint(x: x + lean * t * t + wobble * sin(t * .pi * 1.6 + phase) - wobble * sin(phase), y: base - height * t)
+    // MARK: Birches
+
+    /// A silver/paper birch: sinuous pale trunk with cylindrical shading, rough dark
+    /// basal bark, fine lenticels, two-tone tapered forking limbs, and layered leafy crowns.
+    private func birch(_ index: Int, x: CGFloat, base: CGFloat, height: CGFloat, lean: CGFloat,
+                       widthScale: CGFloat, depth: CGFloat, unit: CGFloat, in context: inout GraphicsContext) {
+        let random = Chance(index + 1, 19)
+        let wobble = random.next(-3.2, 3.2) * unit
+        let phase = random.next(0, .pi * 2)
+
+        // Trunk spine from 0 (base) to 1 (upper crown tip).
+        func spine(_ t: CGFloat) -> CGPoint {
+            let curve = lean * pow(t, 1.45) + wobble * (sin(t * .pi * 1.45 + phase) - sin(phase))
+            return CGPoint(x: x + curve, y: base - height * t)
         }
-        func width(_ t: CGFloat) -> CGFloat {
-            let flare = t < 0.05 ? (0.05 - t) * 30 : 0
-            return (6 - 5 * pow(t, 0.8) + flare) * unit
+        func trunkWidth(_ t: CGFloat) -> CGFloat {
+            let rootFlare = t < 0.07 ? pow((0.07 - t) / 0.07, 1.5) * 2.4 : 0
+            let taper = 6.2 * (1 - 0.88 * pow(t, 0.78))
+            return max(0.75, (taper + rootFlare) * widthScale) * unit
         }
 
-        // Branches and the shoots that hang from them.
-        var branches = Path(), shoots = Path(), leaves = Path(), brightLeaves = Path()
-        var scars: [CGFloat] = []
+        // Primary limbs stay pale/silvery near the trunk; secondary forks & twigs darken naturally.
+        var primaryLimbs = Path()
+        var secondaryLimbs = Path()
+        var twigs = Path()
+        var canopyShadow = Path()
+        var canopyMain = Path()
+        var canopyBright = Path()
+        var canopyAccent = Path()
         var catkins = Path()
-        func addLeaf(at center: CGPoint, tilt: CGFloat) {
-            let long = random.next(1.8, 3) * unit
-            var leaf = Path()
-            leaf.move(to: CGPoint(x: 0, y: -long / 2))
-            leaf.addQuadCurve(to: CGPoint(x: 0, y: long / 2), control: CGPoint(x: long * 0.45, y: -long * 0.1))
-            leaf.addQuadCurve(to: CGPoint(x: 0, y: -long / 2), control: CGPoint(x: -long * 0.45, y: -long * 0.1))
-            let placed = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: tilt)
-            if random.next(0, 1) < 0.3 {
-                brightLeaves.addPath(leaf, transform: placed)
-            } else {
-                leaves.addPath(leaf, transform: placed)
+        var forkSnow = Path()
+        var scars: [(t: CGFloat, side: CGFloat)] = []
+
+        func addTaperedLimb(into target: inout Path, from p0: CGPoint, control pc: CGPoint, to p1: CGPoint,
+                            w0: CGFloat, w1: CGFloat) {
+            let segments = 7
+            var leftSide: [CGPoint] = []
+            var rightSide: [CGPoint] = []
+            for i in 0...segments {
+                let s = CGFloat(i) / CGFloat(segments)
+                let pt = quadPoint(p0, pc, p1, t: s)
+                let tan = quadTangent(p0, pc, p1, t: s)
+                let len = max(hypot(tan.x, tan.y), 0.001)
+                let nx = -tan.y / len
+                let ny = tan.x / len
+                let r = (w0 + (w1 - w0) * pow(s, 0.85)) * 0.5
+                leftSide.append(CGPoint(x: pt.x + nx * r, y: pt.y + ny * r))
+                rightSide.append(CGPoint(x: pt.x - nx * r, y: pt.y - ny * r))
+            }
+            var limb = Path()
+            limb.addLines(leftSide + rightSide.reversed())
+            limb.closeSubpath()
+            target.addPath(limb)
+        }
+
+        /// Organic leafy backing mass built from clustered larger birch leaves (never smooth circles).
+        func addLeafyBacking(at center: CGPoint, radius: CGFloat) {
+            let sprigs = max(5, Int(radius / unit * 0.95))
+            for _ in 0..<sprigs {
+                let angle = random.next(0, .pi * 2)
+                let dist = sqrt(random.next(0, 1)) * radius * 0.92
+                let lx = center.x + cos(angle) * dist * 1.14
+                let ly = center.y + sin(angle) * dist * 0.88
+                let len = random.next(5.2, 8.4) * unit
+                let leaf = birchLeafPath(length: len, fullness: 0.44)
+                let placed = CGAffineTransform(translationX: lx, y: ly).rotated(by: random.next(-1.5, 1.5))
+                canopyShadow.addPath(leaf, transform: placed)
             }
         }
-        let count = 6 + Int(random.next(0, 3))
-        for branch in 0..<count {
-            let t = 0.4 + 0.55 * (CGFloat(branch) + random.next(0, 0.8)) / CGFloat(count)
-            let from = spot(t)
-            let out: CGFloat = branch % 2 == 0 ? -1 : 1
-            // Birch branches leave the trunk at an angle and turn upward
-            // toward their ends.
-            let reach = random.next(18, 32) * (1.3 - t * 0.7) * unit
-            let end = CGPoint(x: from.x + out * reach * random.next(0.65, 0.85), y: from.y - reach * random.next(0.75, 1))
-            branches.move(to: from)
-            branches.addQuadCurve(to: end, control: CGPoint(x: from.x + out * reach * 0.55, y: from.y - reach * 0.3))
-            if t < 0.8 { scars.append(t) }
-            // Fine shoots leave the outer half of the branch and hang.
-            let shootCount = 2 + Int(random.next(0, 2))
-            for _ in 0..<shootCount {
-                let along = random.next(0.45, 1)
-                let start = CGPoint(x: from.x + (end.x - from.x) * along,
-                                    y: from.y + (end.y - from.y) * along)
-                // Without their leaves, winter shoots hang shorter.
-                let fall = random.next(10, 30) * unit * (0.5 + along * 0.6) * (season == .winter ? 0.6 : 1)
-                let drift = out * random.next(1, 7) * unit
-                let tip = CGPoint(x: start.x + drift, y: start.y + fall)
-                let control = CGPoint(x: start.x + drift * 1.4 + out * 2 * unit, y: start.y - fall * 0.1)
-                shoots.move(to: start)
-                shoots.addQuadCurve(to: tip, control: control)
-                // A few leaves along the lower part of the shoot.
-                for _ in 0..<Int(fall / unit / 4 * leafiness) {
-                    let s = random.next(0.4, 1)
-                    let px = (1 - s) * (1 - s) * start.x + 2 * (1 - s) * s * control.x + s * s * tip.x
-                    let py = (1 - s) * (1 - s) * start.y + 2 * (1 - s) * s * control.y + s * s * tip.y
-                    addLeaf(at: CGPoint(x: px + random.next(-2, 2) * unit, y: py), tilt: random.next(-0.5, 0.5))
+
+        func addBirchLeaf(at center: CGPoint, tilt: CGFloat, sizeScale: CGFloat = 1.0, sunlitBias: CGFloat = 0) {
+            let len = random.next(3.1, 5.2) * sizeScale * unit
+            let leaf = birchLeafPath(length: len)
+            let placed = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: tilt)
+            let roll = random.next(0, 1)
+            if roll < 0.24 + sunlitBias * 0.22 {
+                canopyBright.addPath(leaf, transform: placed)
+            } else if roll > 0.84 {
+                canopyAccent.addPath(leaf, transform: placed)
+            } else {
+                canopyMain.addPath(leaf, transform: placed)
+            }
+        }
+
+        let foliageScale: CGFloat = switch season {
+        case .spring: 0.64
+        case .summer: 1.0
+        case .fall: 0.82
+        case .winter: 0
+        }
+
+        // Build primary limbs from mid-trunk upward, ending in natural ascending crown forks.
+        let primaryCount = 7 + Int(random.next(0, 3))
+        var nextSide: CGFloat = index % 2 == 0 ? -1 : 1
+        for i in 0..<primaryCount {
+            let frac = CGFloat(i) / CGFloat(max(primaryCount - 1, 1))
+            let t = 0.36 + 0.56 * frac + random.next(-0.025, 0.025)
+            let clampedT = min(0.95, max(0.34, t))
+            let origin = spine(clampedT)
+            let out = nextSide
+            nextSide = random.next(0, 1) < 0.82 ? -nextSide : nextSide
+
+            // Oval/vase birch crown envelope: widest in the mid-crown, tapering toward top.
+            let crownShape = sin(min(1, (clampedT - 0.28) / 0.72) * .pi)
+            let reach = (16 + 22 * crownShape) * random.next(0.84, 1.18) * widthScale * unit
+            let lift = reach * random.next(0.68, 1.05) * (0.85 + clampedT * 0.35)
+            let spread = reach * random.next(0.72, 1.02)
+
+            let end = CGPoint(x: origin.x + out * spread, y: origin.y - lift)
+            let ctrl = CGPoint(x: origin.x + out * spread * random.next(0.42, 0.62),
+                               y: origin.y - lift * random.next(0.24, 0.44))
+
+            let baseW = max(0.95 * unit, trunkWidth(clampedT) * random.next(0.36, 0.48))
+            let tipW = max(0.42 * unit, baseW * 0.22)
+            addTaperedLimb(into: &primaryLimbs, from: origin, control: ctrl, to: end, w0: baseW, w1: tipW)
+
+            if clampedT < 0.82 {
+                scars.append((clampedT, out))
+            }
+
+            // Delicate curved frost/snow sliver hugging the upper curve of lower limb crotches.
+            if season == .winter, clampedT < 0.76, random.next(0, 1) < 0.55 {
+                let s0 = quadPoint(origin, ctrl, end, t: 0.08)
+                let sMid = quadPoint(origin, ctrl, end, t: 0.22)
+                let s1 = quadPoint(origin, ctrl, end, t: 0.36)
+                let thick = max(1.0 * unit, baseW * 0.65)
+                var sliver = Path()
+                sliver.move(to: CGPoint(x: s0.x, y: s0.y - thick * 0.3))
+                sliver.addQuadCurve(to: CGPoint(x: s1.x, y: s1.y - thick * 0.2),
+                                    control: CGPoint(x: sMid.x, y: sMid.y - thick * 1.15))
+                sliver.addQuadCurve(to: CGPoint(x: s0.x, y: s0.y - thick * 0.3),
+                                    control: CGPoint(x: sMid.x, y: sMid.y - thick * 0.15))
+                sliver.closeSubpath()
+                forkSnow.addPath(sliver)
+            }
+
+            // Secondary forks branching gracefully off the primary limb.
+            let forkCount = 2 + Int(random.next(0, 2))
+            for f in 0..<forkCount {
+                let along = random.next(0.38, 0.86)
+                let fStart = quadPoint(origin, ctrl, end, t: along)
+                let fDir: CGFloat = (f == 0) ? out : (random.next(0, 1) < 0.6 ? out : -out * 0.45)
+                let fLen = reach * random.next(0.36, 0.56)
+                let fEnd = CGPoint(
+                    x: fStart.x + fDir * fLen * random.next(0.55, 0.92),
+                    y: fStart.y - fLen * random.next(0.45, 0.92)
+                )
+                let fCtrl = CGPoint(
+                    x: (fStart.x + fEnd.x) * 0.5 + fDir * fLen * 0.14,
+                    y: (fStart.y + fEnd.y) * 0.5 + fLen * 0.06
+                )
+                let fw0 = max(0.52 * unit, baseW * (1 - along * 0.55) * 0.62)
+                addTaperedLimb(into: &secondaryLimbs, from: fStart, control: fCtrl, to: fEnd,
+                               w0: fw0, w1: max(0.30 * unit, fw0 * 0.24))
+
+                // Delicate weeping silver-birch twigs draping softly from the secondary fork.
+                let twigCount = season == .winter ? 1 : 2
+                for _ in 0..<twigCount {
+                    let ts = random.next(0.48, 1.0)
+                    let tStart = quadPoint(fStart, fCtrl, fEnd, t: ts)
+                    let fall = random.next(8, 18) * unit * (season == .winter ? 0.56 : 1.0)
+                    let drift = out * random.next(1.5, 6.0) * unit
+                    let tEnd = CGPoint(x: tStart.x + drift, y: tStart.y + fall)
+                    let tCtrl = CGPoint(x: tStart.x + drift * 1.25, y: tStart.y + fall * 0.22)
+                    twigs.move(to: tStart)
+                    twigs.addQuadCurve(to: tEnd, control: tCtrl)
+
+                    // Fluttering birch leaves strung lightly along the draping twig.
+                    if foliageScale > 0 {
+                        let twigLeaves = max(1, Int(fall / unit / 4.2 * foliageScale))
+                        for _ in 0..<twigLeaves {
+                            let s = random.next(0.25, 1.0)
+                            let lp = quadPoint(tStart, tCtrl, tEnd, t: s)
+                            addBirchLeaf(
+                                at: CGPoint(x: lp.x + random.next(-2.5, 2.5) * unit, y: lp.y),
+                                tilt: random.next(-0.6, 0.6),
+                                sizeScale: 0.85
+                            )
+                        }
+                    }
+                }
+
+                // Layered leafy foliage cluster around the secondary fork tip.
+                if foliageScale > 0 {
+                    let cloudRadius = (7.2 + fLen / unit * 0.40) * foliageScale * unit
+                    addLeafyBacking(at: fEnd, radius: cloudRadius)
+
+                    let leafCount = max(4, Int((8 + fLen / unit * 0.85) * foliageScale))
+                    for _ in 0..<leafCount {
+                        let angle = random.next(0, .pi * 2)
+                        let dist = sqrt(random.next(0, 1)) * cloudRadius * 1.15
+                        let dx = cos(angle) * dist * 1.14
+                        let dy = sin(angle) * dist * 0.90
+                        addBirchLeaf(
+                            at: CGPoint(x: fEnd.x + dx, y: fEnd.y + dy),
+                            tilt: random.next(-1.3, 1.3),
+                            sizeScale: random.next(0.85, 1.15),
+                            sunlitBias: dy < 0 ? 1.0 : 0.0
+                        )
+                    }
+                }
+
+                // Spring catkins hanging gently from outer twig tips.
+                if season == .spring, random.next(0, 1) < 0.72 {
+                    let cCount = 1 + Int(random.next(0, 2))
+                    for _ in 0..<cCount {
+                        let cStart = CGPoint(x: fEnd.x + random.next(-4, 4) * unit,
+                                             y: fEnd.y + random.next(-1, 3) * unit)
+                        let cLen = random.next(3.2, 5.4) * unit
+                        catkins.move(to: cStart)
+                        catkins.addQuadCurve(
+                            to: CGPoint(x: cStart.x + out * 1.1 * unit, y: cStart.y + cLen),
+                            control: CGPoint(x: cStart.x + out * 1.5 * unit, y: cStart.y + cLen * 0.45)
+                        )
+                    }
                 }
             }
-            // A loose cloud of leaves around the outer half of the branch,
-            // thickest near its end and hanging a little below it.
-            for _ in 0..<Int(reach / unit * 2.2 * leafiness) {
-                let along = random.next(0.35, 1)
-                let middle = CGPoint(x: from.x + (end.x - from.x) * along, y: from.y + (end.y - from.y) * along)
-                let spread = reach * 0.42
-                let dx = (random.next(-1, 1) + random.next(-1, 1)) / 2 * spread
-                let dy = (random.next(-0.8, 1.2) + random.next(-0.8, 1.2)) / 2 * spread
-                addLeaf(at: CGPoint(x: middle.x + dx, y: middle.y + dy), tilt: random.next(-1.2, 1.2))
-            }
-            // In spring, catkins hang from the ends of the twigs.
-            if season == .spring {
-                for _ in 0..<3 {
-                    let start = CGPoint(x: end.x + random.next(-5, 5) * unit, y: end.y + random.next(-3, 4) * unit)
-                    let long = random.next(2.5, 4.5) * unit
-                    catkins.move(to: start)
-                    catkins.addQuadCurve(to: CGPoint(x: start.x + out * 1.5 * unit, y: start.y + long),
-                                         control: CGPoint(x: start.x + out * 2 * unit, y: start.y + long * 0.4))
+
+            // Leafy mass around the primary limb's outer end as well.
+            if foliageScale > 0 {
+                let endRadius = (8.0 + reach / unit * 0.26) * foliageScale * unit
+                addLeafyBacking(at: end, radius: endRadius)
+                let endLeaves = max(5, Int(reach / unit * 0.65 * foliageScale))
+                for _ in 0..<endLeaves {
+                    let dx = (random.next(-1, 1) + random.next(-1, 1)) * endRadius * 0.68
+                    let dy = (random.next(-1, 1) + random.next(-1, 1)) * endRadius * 0.58
+                    addBirchLeaf(
+                        at: CGPoint(x: end.x + dx, y: end.y + dy),
+                        tilt: random.next(-1.4, 1.4),
+                        sunlitBias: dy < 0 ? 1.0 : 0.0
+                    )
                 }
             }
         }
 
+        // Graceful forked crown peak at the top of the trunk (no blunt cutoff rod).
+        let apexOrigin = spine(0.90)
+        for dir in [CGFloat(-1), CGFloat(1)] {
+            let apexLen = random.next(11, 18) * widthScale * unit
+            let apexEnd = CGPoint(x: apexOrigin.x + dir * apexLen * random.next(0.35, 0.65),
+                                  y: apexOrigin.y - apexLen * random.next(0.85, 1.12))
+            let apexCtrl = CGPoint(x: apexOrigin.x + dir * apexLen * 0.22,
+                                   y: apexOrigin.y - apexLen * 0.48)
+            addTaperedLimb(into: &primaryLimbs, from: apexOrigin, control: apexCtrl, to: apexEnd,
+                           w0: max(0.85 * unit, trunkWidth(0.90) * 0.72), w1: 0.32 * unit)
+            if foliageScale > 0 {
+                let topR = 9.0 * foliageScale * unit
+                addLeafyBacking(at: apexEnd, radius: topR)
+                for _ in 0..<Int(12 * foliageScale) {
+                    let dx = (random.next(-1, 1) + random.next(-1, 1)) * topR * 0.7
+                    let dy = (random.next(-1, 1) + random.next(-1, 1)) * topR * 0.6
+                    addBirchLeaf(at: CGPoint(x: apexEnd.x + dx, y: apexEnd.y + dy),
+                                 tilt: random.next(-1.2, 1.2), sunlitBias: 0.9)
+                }
+            }
+        }
+
+        // Build the trunk polygon (up to t = 0.93, smoothly meeting the crown forks).
+        let steps = stride(from: CGFloat(0), through: 0.93, by: 0.035)
+        let trunkLeft = steps.map { CGPoint(x: spine($0).x - trunkWidth($0) * 0.5, y: spine($0).y) }
+        let trunkRight = steps.reversed().map { CGPoint(x: spine($0).x + trunkWidth($0) * 0.5, y: spine($0).y) }
         var trunk = Path()
-        let steps = stride(from: CGFloat(0), through: 1, by: 0.05)
-        trunk.addLines(steps.map { CGPoint(x: spot($0).x - width($0) / 2, y: spot($0).y) }
-            + steps.reversed().map { CGPoint(x: spot($0).x + width($0) / 2, y: spot($0).y) })
+        trunk.addLines(trunkLeft + trunkRight)
         trunk.closeSubpath()
 
-        // The shaded side: the right third of the trunk.
+        // Cylindrical right-side shading strip on the trunk.
         var shade = Path()
-        shade.addLines(steps.map { CGPoint(x: spot($0).x + width($0) * 0.12, y: spot($0).y) }
-            + steps.reversed().map { CGPoint(x: spot($0).x + width($0) / 2, y: spot($0).y) })
+        shade.addLines(
+            steps.map { CGPoint(x: spine($0).x + trunkWidth($0) * 0.08, y: spine($0).y) }
+                + trunkRight
+        )
         shade.closeSubpath()
 
-        // Rough dark bark at the foot, with a ragged top edge.
+        // Soft bright highlight edge on the left side of the trunk.
+        var highlight = Path()
+        highlight.addLines(
+            trunkLeft
+                + steps.reversed().map { CGPoint(x: spine($0).x - trunkWidth($0) * 0.14, y: spine($0).y) }
+        )
+        highlight.closeSubpath()
+
+        // Furrowed dark basal bark at the root flare.
         var foot = Path()
-        let footTop = random.next(0.07, 0.12)
-        let footSteps = stride(from: CGFloat(0), through: 1, by: 0.125)
-        foot.addLines(footSteps.map { u in
-            let t = footTop + (u.truncatingRemainder(dividingBy: 0.25) < 0.125 ? 0.025 : -0.01)
-            return CGPoint(x: spot(t).x - width(t) / 2 + width(t) * u, y: spot(t).y)
+        let footTop = random.next(0.06, 0.10)
+        let footU = stride(from: CGFloat(0), through: 1, by: 0.1)
+        foot.addLines(footU.map { u in
+            let jag = (u.truncatingRemainder(dividingBy: 0.2) < 0.1 ? 0.022 : -0.012)
+                * (1 - abs(u - 0.5))
+            let t = max(0.02, footTop + jag)
+            let p = spine(t), w = trunkWidth(t)
+            return CGPoint(x: p.x - w * 0.5 + w * u, y: p.y)
         })
-        foot.addLine(to: CGPoint(x: spot(0).x + width(0) / 2, y: base + 2))
-        foot.addLine(to: CGPoint(x: spot(0).x - width(0) / 2, y: base + 2))
+        foot.addLine(to: CGPoint(x: spine(0).x + trunkWidth(0) * 0.5, y: base + 3))
+        foot.addLine(to: CGPoint(x: spine(0).x - trunkWidth(0) * 0.5, y: base + 3))
         foot.closeSubpath()
 
-        // Lenticels: short dark dashes across the bark, some in pairs.
-        var marks = Path()
-        var t = footTop + random.next(0.02, 0.05)
-        while t < 0.9 {
-            let center = spot(t), w = width(t)
-            let length = w * random.next(0.25, 0.7)
-            let start = center.x - w / 2 + random.next(0, w - length)
-            marks.move(to: CGPoint(x: start, y: center.y))
-            marks.addLine(to: CGPoint(x: start + length, y: center.y + random.next(-0.4, 0.4) * unit))
-            if random.next(0, 1) < 0.3 {
-                let next = center.y - 1.6 * unit
-                marks.move(to: CGPoint(x: start + length * 0.2, y: next))
-                marks.addLine(to: CGPoint(x: start + length * 0.8, y: next))
+        // Fine, delicate horizontal paper-birch lenticels + subtle peeling smudges.
+        var lenticels = Path()
+        var faintMarks = Path()
+        var t = footTop + random.next(0.02, 0.04)
+        while t < 0.86 {
+            let center = spine(t), w = trunkWidth(t)
+            let len = w * random.next(0.22, 0.52)
+            let startX = center.x - w * 0.44 + random.next(0, max(0, w * 0.88 - len))
+            let tiltY = random.next(-0.25, 0.25) * unit
+            lenticels.move(to: CGPoint(x: startX, y: center.y))
+            lenticels.addLine(to: CGPoint(x: startX + len, y: center.y + tiltY))
+
+            if random.next(0, 1) < 0.35 {
+                let offsetY = random.next(1.3, 2.4) * unit
+                faintMarks.move(to: CGPoint(x: startX + len * 0.15, y: center.y - offsetY))
+                faintMarks.addLine(to: CGPoint(x: startX + len * 0.78, y: center.y - offsetY + tiltY))
             }
-            t += random.next(0.03, 0.06)
-        }
-        // A dark chevron under each low branch, where the bark scars.
-        var eyes = Path()
-        for scar in scars {
-            let center = spot(scar - 0.015), w = width(scar)
-            eyes.move(to: CGPoint(x: center.x - w / 2, y: center.y - w * 0.5))
-            eyes.addQuadCurve(to: CGPoint(x: center.x + w / 2, y: center.y - w * 0.5), control: CGPoint(x: center.x, y: center.y + w * 0.9))
-            eyes.addQuadCurve(to: CGPoint(x: center.x - w / 2, y: center.y - w * 0.5), control: CGPoint(x: center.x, y: center.y + w * 0.1))
-            eyes.closeSubpath()
+            t += random.next(0.032, 0.068)
         }
 
-        let branchLine = StrokeStyle(lineWidth: max(0.95 * unit, 0.7), lineCap: .round)
-        let shootLine = StrokeStyle(lineWidth: max(0.6 * unit, 0.5), lineCap: .round)
-        let markLine = StrokeStyle(lineWidth: 1.1 * unit, lineCap: .round)
-        let shootStrength: CGFloat = 0.14
-        let catkinLine = StrokeStyle(lineWidth: 1.1 * unit, lineCap: .round)
-        let catkinColor = RGB(hex: 0xC9A55A).color
-        if isDark {
-            context.stroke(shoots, with: .color(palette.ink.opacity(shootStrength)), style: shootLine)
-            context.stroke(branches, with: .color(palette.ink.opacity(0.32)), style: branchLine)
-            if let colors = leafColors {
-                context.fill(leaves, with: .color(colors.main.opacity(0.42)))
-                context.fill(brightLeaves, with: .color(colors.bright.opacity(0.4)))
-            }
-            context.stroke(catkins, with: .color(catkinColor.opacity(0.4)), style: catkinLine)
-            // Over the page's own color first, so the trees behind the
-            // trunk don't show through it.
-            context.fill(trunk, with: .color(palette.canvas))
-            context.fill(trunk, with: .color(palette.ink.opacity(0.5)))
-            context.fill(shade, with: .color(palette.canvas.opacity(0.32)))
-            context.fill(foot, with: .color(palette.canvas.opacity(0.75)))
-            context.fill(eyes, with: .color(palette.canvas.opacity(0.85)))
-            context.stroke(marks, with: .color(palette.canvas.opacity(0.85)), style: markLine)
-        } else {
-            context.stroke(shoots, with: .color(palette.ink.opacity(shootStrength)), style: shootLine)
-            context.stroke(branches, with: .color(palette.ink.opacity(0.3)), style: branchLine)
-            if let colors = leafColors {
-                context.fill(leaves, with: .color(colors.main.opacity(0.5)))
-                context.fill(brightLeaves, with: .color(colors.bright.opacity(0.4)))
-            }
-            context.stroke(catkins, with: .color(catkinColor.opacity(0.55)), style: catkinLine)
-            context.fill(trunk, with: .color(.white))
-            context.fill(shade, with: .color(palette.ink.opacity(0.07)))
-            context.stroke(trunk, with: .color(palette.ink.opacity(0.2)), lineWidth: 0.6)
-            context.fill(foot, with: .color(palette.ink.opacity(0.5)))
-            context.fill(eyes, with: .color(palette.ink.opacity(0.6)))
-            context.stroke(marks, with: .color(palette.ink.opacity(0.55)), style: markLine)
+        // Small realistic dark branch-scar knots beneath low limbs (proportional to trunk width).
+        var knots = Path()
+        for scar in scars {
+            let center = spine(scar.t - 0.008)
+            let w = trunkWidth(scar.t)
+            let kw = w * 0.48
+            let kh = w * 0.32
+            let kx = center.x + scar.side * w * 0.16
+            knots.move(to: CGPoint(x: kx - kw * 0.5, y: center.y - kh * 0.35))
+            knots.addQuadCurve(to: CGPoint(x: kx + kw * 0.5, y: center.y - kh * 0.35),
+                               control: CGPoint(x: kx, y: center.y + kh * 0.85))
+            knots.addQuadCurve(to: CGPoint(x: kx - kw * 0.5, y: center.y - kh * 0.35),
+                               control: CGPoint(x: kx, y: center.y + kh * 0.05))
+            knots.closeSubpath()
         }
+
+        // MARK: Render Birch Layers
+
+        let twigStyle = StrokeStyle(lineWidth: max(0.55 * unit, 0.45), lineCap: .round)
+        let lenticelStyle = StrokeStyle(lineWidth: max(0.65 * unit, 0.5), lineCap: .round)
+        let faintMarkStyle = StrokeStyle(lineWidth: max(0.5 * unit, 0.4), lineCap: .round)
+        let catkinStyle = StrokeStyle(lineWidth: max(1.15 * unit, 0.9), lineCap: .round)
+        let catkinColor = isDark ? RGB(hex: 0xD8BE6C).color : RGB(hex: 0xB89844).color
+
+        // 1. Back leafy shadow foliage (gives lush depth with real leaf edges, never circles).
+        if let colors = leafPalette {
+            let shadowAlpha = (isDark ? 0.38 : 0.34) * depth
+            context.fill(canopyShadow, with: .color(colors.shadow.opacity(shadowAlpha)))
+        }
+
+        // 2. Two-tone branching: fine dark twigs, medium secondary forks, paler primary limbs.
+        let primaryLimbColor = isDark
+            ? RGB(hex: 0xC8D0DC).color.opacity((season == .winter ? 0.48 : 0.38) * depth)
+            : palette.ink.opacity((season == .winter ? 0.34 : 0.28) * depth)
+        let secondaryLimbColor = isDark
+            ? palette.ink.opacity((season == .winter ? 0.34 : 0.28) * depth)
+            : palette.ink.opacity((season == .winter ? 0.40 : 0.32) * depth)
+        let twigColor = isDark
+            ? palette.ink.opacity((season == .winter ? 0.22 : 0.16) * depth)
+            : palette.ink.opacity((season == .winter ? 0.24 : 0.18) * depth)
+        context.stroke(twigs, with: .color(twigColor), style: twigStyle)
+        context.fill(secondaryLimbs, with: .color(secondaryLimbColor))
+        context.fill(primaryLimbs, with: .color(primaryLimbColor))
+
+        // 3. Paper-birch trunk (opaque over trees behind it, with 3D shading and bark marks).
+        if isDark {
+            let barkBase = RGB(hex: 0xD8DFE8).color
+            let barkDark = RGB(hex: 0x222732).color
+            context.fill(trunk, with: .color(palette.canvas))
+            context.fill(trunk, with: .color(barkBase.opacity(0.55 * depth)))
+            context.fill(highlight, with: .color(Color.white.opacity(0.12 * depth)))
+            context.fill(shade, with: .color(palette.canvas.opacity(0.42)))
+            context.fill(foot, with: .color(palette.canvas.opacity(0.76)))
+            context.fill(knots, with: .color(barkDark.opacity(0.78)))
+            context.stroke(faintMarks, with: .color(barkDark.opacity(0.40)), style: faintMarkStyle)
+            context.stroke(lenticels, with: .color(barkDark.opacity(0.74)), style: lenticelStyle)
+        } else {
+            let barkPaper = RGB(hex: 0xFCFBF8).color
+            let barkMark = RGB(hex: 0x3D3A36).color
+            context.fill(trunk, with: .color(barkPaper))
+            context.fill(shade, with: .color(palette.ink.opacity(0.11 * depth)))
+            context.stroke(trunk, with: .color(palette.ink.opacity(0.24 * depth)), lineWidth: 0.65)
+            context.fill(foot, with: .color(barkMark.opacity(0.56 * depth)))
+            context.fill(knots, with: .color(barkMark.opacity(0.62 * depth)))
+            context.stroke(faintMarks, with: .color(barkMark.opacity(0.26 * depth)), style: faintMarkStyle)
+            context.stroke(lenticels, with: .color(barkMark.opacity(0.58 * depth)), style: lenticelStyle)
+        }
+
+        // 4. Crisp layered birch leaves & highlights (draped lightly over upper trunk & limbs).
+        if let colors = leafPalette {
+            let mainAlpha = (isDark ? 0.56 : 0.68) * depth
+            let brightAlpha = (isDark ? 0.54 : 0.64) * depth
+            let accentAlpha = (isDark ? 0.52 : 0.60) * depth
+            context.fill(canopyMain, with: .color(colors.main.opacity(mainAlpha)))
+            context.fill(canopyAccent, with: .color(colors.accent.opacity(accentAlpha)))
+            context.fill(canopyBright, with: .color(colors.bright.opacity(brightAlpha)))
+        }
+
+        // 5. Spring catkins or delicate winter snow slivers resting along upper limb crotches.
+        if season == .spring {
+            context.stroke(catkins, with: .color(catkinColor.opacity(isDark ? 0.55 : 0.66)), style: catkinStyle)
+        } else if season == .winter {
+            drawPineSnow(forkSnow, strength: isDark ? 0.44 : 0.88, shadowStrength: isDark ? 0.06 : 0.22,
+                         unit: unit, in: &context)
+        }
+    }
+
+    // MARK: Geometry Helpers
+
+    /// Pointed diamond-ovate paper-birch leaf centered at the origin.
+    private func birchLeafPath(length: CGFloat, fullness: CGFloat = 0.36) -> Path {
+        let halfL = length * 0.5
+        let halfW = length * fullness
+        var leaf = Path()
+        leaf.move(to: CGPoint(x: 0, y: -halfL))
+        leaf.addQuadCurve(to: CGPoint(x: 0, y: halfL), control: CGPoint(x: halfW, y: halfL * 0.15))
+        leaf.addQuadCurve(to: CGPoint(x: 0, y: -halfL), control: CGPoint(x: -halfW, y: halfL * 0.15))
+        leaf.closeSubpath()
+        return leaf
+    }
+
+    private func quadPoint(_ p0: CGPoint, _ c: CGPoint, _ p1: CGPoint, t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(
+            x: u * u * p0.x + 2 * u * t * c.x + t * t * p1.x,
+            y: u * u * p0.y + 2 * u * t * c.y + t * t * p1.y
+        )
+    }
+
+    private func quadTangent(_ p0: CGPoint, _ c: CGPoint, _ p1: CGPoint, t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(
+            x: 2 * u * (c.x - p0.x) + 2 * t * (p1.x - c.x),
+            y: 2 * u * (c.y - p0.y) + 2 * t * (p1.y - c.y)
+        )
     }
 }
 
