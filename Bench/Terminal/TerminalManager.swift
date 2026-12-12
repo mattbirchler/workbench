@@ -566,11 +566,21 @@ final class TerminalManager {
                 // pace to re-read the transcript's token counts.
                 // Before any hook but SessionStart, as after resuming, the
                 // tab's session record knows the transcript.
-                let startModel = (all[id]?.startModel ?? AgentSessions.startModel(tabID: id)).map(ContextUsage.modelName)
+                let provider = session.agent ?? Agents.standard
+                let rawStart = all[id]?.startModel ?? AgentSessions.startModel(tabID: id)
+                let parsedStart = rawStart.map(provider.displayModel(for:))
+                let startModel = parsedStart?.name
                 // A switch the hook just reported beats the transcript, which
                 // only names the new model once Claude replies on it.
-                let switchedModel = all[id]?.switchedModel.map(ContextUsage.modelName)
+                let parsedSwitch = all[id]?.switchedModel.map(provider.displayModel(for:))
+                let switchedModel = parsedSwitch?.name
+                let switchedEffort = all[id]?.switchedEffort ?? parsedSwitch?.effort
+                let switchedAt = all[id]?.switchedAt
                 if let switchedModel, session.model != switchedModel { session.model = switchedModel }
+                if let switchedEffort, session.effort != switchedEffort,
+                   switchedAt.map({ $0 >= (session.sentEffort?.at ?? .distantPast) }) ?? true {
+                    session.effort = switchedEffort
+                }
                 // Only tabs whose hooks wrote something (or not read yet):
                 // one tab's tool call used to re-read every tab's transcript.
                 let fresh = changed.contains(id) || !transcriptsRead.contains(id)
@@ -584,7 +594,13 @@ final class TerminalManager {
                             session.model = model
                             session.sentEffort = nil
                         }
-                        let effort = Self.effort(sent: session.sentEffort, transcript: info, saved: session.agent?.savedEffort(forModel: model))
+                        var transcriptInfo = info
+                        if let switchedEffort, let switchedAt, switchedAt >= (info.effortAt ?? .distantPast) {
+                            transcriptInfo.effort = switchedEffort
+                            transcriptInfo.effortAt = switchedAt
+                        }
+                        let effort = Self.effort(sent: session.sentEffort, transcript: transcriptInfo,
+                                                 saved: session.agent?.savedEffort(forModel: model) ?? parsedStart?.effort)
                         if session.effort != effort { session.effort = effort }
                         if session.checklist != info.checklist { session.checklist = info.checklist }
                         if session.checklistUpdatedAt != info.checklistUpdatedAt { session.checklistUpdatedAt = info.checklistUpdatedAt }

@@ -146,7 +146,7 @@ public struct TurnChanges: Equatable, Identifiable, Sendable {
                     // No patch on the result: an older reader, or a file
                     // written from the shell. The call itself says how
                     // much changed, and shows its first lines.
-                    guard !failed, !PlanText.isPlanFile(path) else { continue }
+                    guard !failed, !PlanText.isPlanFile(path), !AntigravityTranscriptFormat.isArtifactPath(path) else { continue }
                     touch(path) { file in
                         if edit.isNewFile, file.edits == 1 { file.isNewFile = true }
                         file.additions += edit.addedCount

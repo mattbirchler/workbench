@@ -38,7 +38,7 @@ struct TabLine: Identifiable, Equatable {
         if let customTitle = customTitle?.trimmingCharacters(in: .whitespaces), !customTitle.isEmpty { return customTitle }
         let title = String((terminalTitle ?? "").drop { !$0.isLetter && !$0.isNumber })
             .trimmingCharacters(in: .whitespaces)
-        if !title.isEmpty, title != "Claude Code", title.lowercased() != "claude" { return title }
+        if !title.isEmpty, title != "Claude Code", !["claude", "antigravity", "agy", "codex"].contains(title.lowercased()) { return title }
         let firstLine = prompt?.split(whereSeparator: \.isNewline).first
             .map { $0.trimmingCharacters(in: .whitespaces) }
         return firstLine.flatMap { $0.isEmpty ? nil : $0 }

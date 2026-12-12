@@ -57,6 +57,15 @@ protocol AgentProvider: Sendable {
     /// The effort level the agent has saved for a model, which a session
     /// uses until you change it. Nil when it has none.
     nonisolated func savedEffort(forModel model: String?) -> String?
+    /// How a model id from a hook reads in the app, and any effort level
+    /// baked into it.
+    nonisolated func displayModel(for raw: String) -> (name: String, effort: String?)
+    /// The slash commands offered in a project's chat composer.
+    func slashCommands(forProject path: String) -> [SlashCommand]
+    /// The installed CLI's version, for `/status`. Nil when unknown.
+    func version() -> String?
+    /// Who's signed in for `/status`, when known.
+    func accountSummary(claudeAccountID: UUID?) -> String?
     /// Runs the agent out of sight, and knows its account and prices.
     nonisolated var background: any AgentBackground { get }
     /// Reads the agent's session files.
@@ -83,6 +92,14 @@ extension AgentProvider {
     nonisolated var managedCommandOptions: [String: String] { [:] }
     nonisolated var hookInstaller: (any AgentHookInstaller)? { nil }
     nonisolated func hookEvent(_ event: [String: Any]) -> [String: Any] { event }
+    nonisolated func displayModel(for raw: String) -> (name: String, effort: String?) {
+        (ContextUsage.modelName(raw), nil)
+    }
+    func slashCommands(forProject path: String) -> [SlashCommand] {
+        SlashCommandLibrary.shared.commands(forProject: path)
+    }
+    func version() -> String? { nil }
+    func accountSummary(claudeAccountID: UUID?) -> String? { nil }
 
     var wording: AgentWording { AgentWording(name: name, product: productName) }
 

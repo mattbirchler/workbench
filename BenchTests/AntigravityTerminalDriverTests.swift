@@ -237,4 +237,52 @@ struct AntigravityTerminalDriverTests {
         }
         #expect(!driver.isIdle(in: nil))
     }
+
+    @Test func handlesUsageIndicatorsInDividerAndFooter() {
+        let withIndicators = """
+            ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            > Accept-edits mode: file edits auto-approved (shift+tab to cycle)
+            ──────────────────────────────────────────────────────────────────────────────────────────────────── ctx 42% ──
+            ? for shortcuts                                         accept-edits · Gemini 4 Neon · high · ▆ 67%(4d)
+            """
+        #expect(driver.isOnScreen(withIndicators))
+        #expect(driver.showsMessageBox(in: withIndicators))
+        #expect(driver.messageBox(in: withIndicators) == "")
+        #expect(driver.isIdle(in: withIndicators))
+        #expect(driver.permissionMode(in: withIndicators) == .acceptEdits)
+        #expect(driver.modelStatus(in: withIndicators) == ScreenModel(model: "Gemini 4 Neon", effort: "high"))
+
+        let typedWithReset = """
+            ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            > Fix the bug
+            ────────────────────────────────────────────────────────────────────────────────────────── ctx 25.4k/1M ──
+                                                                        Claude Opus 5.5 · medium · resets 4d
+            """
+        #expect(driver.isOnScreen(typedWithReset))
+        #expect(driver.messageBox(in: typedWithReset) == "Fix the bug")
+        #expect(driver.permissionMode(in: typedWithReset) == .manual)
+        #expect(driver.modelStatus(in: typedWithReset) == ScreenModel(model: "Claude Opus 5.5", effort: "medium"))
+    }
+
+    @Test func readsFileCreationApproval() throws {
+        let createScreen = """
+            Create file
+            ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+            /tmp/app/hello.txt  +1
+              1  +  hi
+
+            Allow creation of this file?
+            > 1. Yes, allow creation
+              2. No, deny creation
+
+              ↑/↓ Navigate · f full diff
+            esc to cancel                                                                       Gemini 4 Hydrogen · low
+            """
+        let approval = try #require(driver.approval(in: createScreen))
+        #expect(approval.question == "Allow creation of this file?")
+        #expect(approval.allow == .digit(1))
+        #expect(approval.deny == .digit(2))
+        #expect(!driver.isIdle(in: createScreen))
+    }
 }

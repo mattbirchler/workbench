@@ -52,7 +52,16 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
     private static let hints = ["? for shortcuts", "esc to cancel", "Press up to edit queued messages", "press ctrl+d again to exit"]
 
     private static func isRule(_ line: String) -> Bool {
-        line.count >= 20 && line.allSatisfy { $0 == "─" }
+        guard line.count >= 20, line.hasPrefix("──"), line.hasSuffix("──") else { return false }
+        if line.allSatisfy({ $0 == "─" }) { return true }
+        // Bottom prompt divider with the opt-in context indicator ("───...─── ctx 42% ──").
+        return line.count { $0 == "─" } * 2 >= line.count && line.contains(" ctx ")
+    }
+
+    private static func isUsageSegment(_ segment: String) -> Bool {
+        if segment.hasPrefix("resets ") { return true }
+        if let first = segment.unicodeScalars.first, (0x2580...0x259F).contains(first.value) { return true }
+        return segment.wholeMatch(of: #/\d+%(?:\([^)]+\))?/#) != nil
     }
 
     private func layout(_ screen: String?) -> Layout? {
@@ -65,16 +74,17 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
             footer = above + footer
             lines.removeLast()
         }
-        let hint = Self.hints.first { footer.hasPrefix($0) || footer.hasPrefix("  " + $0) }
+        let matched: (hint: String, prefixCount: Int)? = Self.hints.first { footer.hasPrefix($0) }.map { ($0, $0.count) }
+            ?? Self.hints.first { footer.hasPrefix("  " + $0) }.map { ($0, $0.count + 2) }
         // The right side is pushed to the edge, well clear of any hint.
-        let right = footer.dropFirst(hint?.count ?? 0)
-        guard hint != nil || footer.hasPrefix("          "),
+        let right = footer.dropFirst(matched?.prefixCount ?? 0)
+        guard matched != nil || footer.hasPrefix("          "),
               let above = lines.last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
         // With no hint, the footer is only told from a shell's line by
         // what's above it: the message box's rule or a panel's keys.
-        guard hint != nil || Self.isRule(above) || above.contains("↑/↓ Navigate") else { return nil }
+        guard matched != nil || Self.isRule(above) || above.contains("↑/↓ Navigate") else { return nil }
         let status = right.trimmingCharacters(in: .whitespaces).components(separatedBy: " · ").filter { !$0.isEmpty }
-        return Layout(lines: lines, hint: hint ?? "", status: status)
+        return Layout(lines: lines, hint: matched?.hint ?? "", status: status)
     }
 
     func isOnScreen(_ screen: String?) -> Bool { layout(screen) != nil }
@@ -111,12 +121,15 @@ nonisolated struct AntigravityTerminalDriver: AgentTerminalDriver {
     func showsMessageBox(in screen: String?) -> Bool { box(in: screen) != nil }
 
     /// The end of the footer: the model, then its effort when it takes
-    /// one ("accept-edits · Gemini 4 Hydrogen · low").
+    /// one ("accept-edits · Gemini 4 Hydrogen · low"), ignoring any trailing
+    /// quota or reset usage indicators ("▆ 67%(4d)", "resets 4d").
     func modelStatus(in screen: String?) -> ScreenModel? {
         guard var status = layout(screen)?.status else { return nil }
+        while let last = status.last, Self.isUsageSegment(last) { status.removeLast() }
         let effort = status.last.flatMap { EffortLevel(rawValue: $0.lowercased()) }
         if effort != nil { status.removeLast() }
-        guard let model = status.last, !model.isEmpty else { return nil }
+        guard let model = status.last, !model.isEmpty,
+              !["accept-edits", "auto", "plan"].contains(model) else { return nil }
         return ScreenModel(model: model, effort: effort?.rawValue)
     }
 

@@ -26,6 +26,15 @@ struct ClaudeProvider: AgentProvider {
     nonisolated var driver: any AgentTerminalDriver { ClaudeTerminalDriver() }
     var catalog: AgentCatalog { .claude }
     nonisolated func savedEffort(forModel model: String?) -> String? { ClaudeEffort.saved(forModel: model) }
+    func version() -> String? { ClaudeCodeVersion.shared.current() }
+    func accountSummary(claudeAccountID: UUID?) -> String? {
+        let accounts = ClaudeAccounts.shared
+        guard let status = accounts.account(for: claudeAccountID).status else { return nil }
+        var parts = [status.summary]
+        if let email = status.email, !email.isEmpty { parts.append(email) }
+        if accounts.hasSeveral { parts.insert(accounts.profile(claudeAccountID).name, at: 0) }
+        return parts.joined(separator: " · ")
+    }
     nonisolated var background: any AgentBackground { ClaudeBackground() }
     nonisolated var transcripts: any AgentTranscripts { ClaudeTranscripts() }
 

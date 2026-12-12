@@ -14,6 +14,7 @@ final class SlashCommandLibrary {
     /// What's known for a project now, and a fresh look if the last one is
     /// more than half a minute old.
     func commands(forProject path: String) -> [SlashCommand] {
+        guard !path.isEmpty else { return SlashCommand.builtIn }
         refresh(path: path)
         return commands[path] ?? SlashCommand.builtIn
     }

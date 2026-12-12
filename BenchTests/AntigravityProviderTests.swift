@@ -25,6 +25,8 @@ struct AntigravityProviderTests {
         // Added only when agy isn't installed.
         if let range = input.range(of: " || printf ") { input = String(input[..<range.lowerBound]) + "\n" }
         var environment = started.environment
+        // Host machine's own title command varies by user settings.
+        environment["BENCH_USER_TITLE_COMMAND"] = nil
         environment["BENCH_NOTE"] = environment["BENCH_NOTE"] == BenchCommand.note ? "<the bench note>" : "?"
         environment["BENCH_COMMANDS"] = environment["BENCH_COMMANDS"] == BenchCommand.version ? "<the commands version>" : "?"
         environment["BENCH_ANTIGRAVITY_START"] = environment["BENCH_ANTIGRAVITY_START"] == AntigravityPlugin.startOutput(note: BenchCommand.note)
@@ -113,6 +115,97 @@ struct AntigravityProviderTests {
         let file = AntigravityTranscripts.file(ofConversation: "b04a")
         #expect(Agents.transcripts(for: file.path).agent == .antigravity)
         #expect(AntigravityTranscripts.conversationID(of: file) == "b04a")
+        #expect(Agents.antigravity.transcripts.sessionID(of: file.path) == "b04a")
         #expect(Agents.backgroundAgent != .antigravity)
+    }
+
+    @Test func catalogExposesSupportedCommandsAndFeatures() {
+        let catalog = AntigravityCatalog.catalog
+        #expect(catalog.quickCommands == [.compact, .clear])
+        #expect(catalog.has(.questionCards))
+        #expect(catalog.has(.permissionModes))
+        #expect(catalog.has(.subagents))
+        #expect(catalog.has(.pictures))
+        #expect(!catalog.has(.sideQuestions))
+    }
+
+    @Test func parsesSpaceAlignedModelsAndFormatsModelNames() {
+        let terminalOutput = "\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)\nclaude-opus-5-5-medium         Claude Opus 5.5 (Medium)\n"
+        let listed = AntigravityModelList.parse(terminalOutput)
+        #expect(listed.models.map(\.alias) == ["gemini-4-neon", "claude-opus-5-5"])
+        #expect(listed.models.map(\.name) == ["Gemini 4 Neon", "Claude Opus 5.5"])
+        #expect(listed.efforts == [.medium, .high])
+
+        let provider = Agents.antigravity
+        #expect(provider.displayModel(for: "gemini-4-neon-high") == ("Gemini 4 Neon", "high"))
+        #expect(provider.displayModel(for: "claude-opus-5-5-medium") == ("Claude Opus 5.5", "medium"))
+        #expect(provider.displayModel(for: "gemini-pro-orchestrator-neon") == ("Orchestrator (Neon)", nil))
+        #expect(provider.displayModel(for: "Gemini 4 Neon (High)") == ("Gemini 4 Neon", "high"))
+    }
+
+    @Test func titleCommandTracksConversationModelAndAccount() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agy-title-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appendingPathComponent("tab")
+        let session = folder.appendingPathComponent("tab.json")
+        let account = folder.appendingPathComponent("account.txt")
+        let env = [
+            "HOME": folder.path,
+            "BENCH_STATE_FILE": state.path,
+            "BENCH_SESSION_FILE": session.path,
+            "BENCH_ANTIGRAVITY_ACCOUNT_FILE": account.path,
+        ]
+        func run(_ payload: String, extra: [String: String] = [:]) throws -> String {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", AntigravityProvider.titleCommand]
+            process.environment = env.merging(extra) { _, new in new }
+            let stdin = Pipe(), stdout = Pipe()
+            process.standardInput = stdin
+            process.standardOutput = stdout
+            try process.run()
+            stdin.fileHandleForWriting.write(Data(payload.utf8))
+            try stdin.fileHandleForWriting.close()
+            let output = String(decoding: stdout.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            return output
+        }
+
+        let first = #"{"conversation_id":"11111111-2222-3333-4444-555555555555","conversation_title":"Fix Sidebar Layout","model":{"id":"Gemini 4 Neon (High)","display_name":"Gemini 4 Neon (High)","effort":"high"},"plan_tier":"Google AI Pro","email":"me@example.com"}"#
+        #expect(try run(first) == "✳ Fix Sidebar Layout")
+        let sessionObj = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: session)) as? [String: Any])
+        #expect(Agents.hookEvent(sessionObj)["session_id"] as? String == "11111111-2222-3333-4444-555555555555")
+        let modelObj = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: state.path + ".model.json"))) as? [String: Any])
+        #expect(modelObj["to_model"] as? String == "Gemini 4 Neon (High)")
+        #expect(modelObj["effort"] as? String == "high")
+        #expect(AntigravityAccountInfo.current(at: account) == "Google AI Pro · me@example.com")
+
+        // After /clear, a new conversation id updates the session file immediately.
+        let cleared = #"{"conversation_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","model":{"id":"Claude Opus 5.5 (Medium)","display_name":"Claude Opus 5.5 (Medium)","effort":"medium"}}"#
+        #expect(try run(cleared) == "✳ Antigravity")
+        let newSession = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: session)) as? [String: Any])
+        #expect(Agents.hookEvent(newSession)["session_id"] as? String == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        let newModel = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: state.path + ".model.json"))) as? [String: Any])
+        #expect(newModel["to_model"] as? String == "Claude Opus 5.5 (Medium)")
+        #expect(newModel["effort"] as? String == "medium")
+
+        // A user's own title command is preserved when configured.
+        #expect(try run(first, extra: ["BENCH_USER_TITLE_COMMAND": "printf 'Custom Title'"]) == "Custom Title")
+    }
+
+    @Test func slashCommandsIncludeBuiltInsAndProjectSkills() throws {
+        let project = FileManager.default.temporaryDirectory.appendingPathComponent("agy-skills-\(UUID().uuidString)")
+        let skillDir = project.appendingPathComponent(".agents/skills/deploy-check")
+        try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: project) }
+        try Data("---\nname: deploy-check\ndescription: Verify deploy readiness\n---\nBody\n".utf8)
+            .write(to: skillDir.appendingPathComponent("SKILL.md"))
+
+        let commands = AntigravitySlashCommands.find(projectPath: project.path, home: project)
+        #expect(commands.contains { $0.name == "plan" && $0.source == .builtIn })
+        #expect(commands.contains { $0.name == "compact" && $0.source == .builtIn })
+        #expect(commands.contains { $0.name == "deploy-check" && $0.source == .project && $0.description == "Verify deploy readiness" })
     }
 }

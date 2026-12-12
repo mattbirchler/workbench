@@ -15,6 +15,8 @@ nonisolated protocol AgentTranscripts: Sendable {
     var format: any TranscriptFormat { get }
     /// True for a session file this agent wrote, by where it is.
     func owns(_ path: String) -> Bool
+    /// The conversation or session id for a transcript path.
+    func sessionID(of path: String) -> String
 
     // MARK: One session
 
@@ -50,6 +52,12 @@ nonisolated protocol AgentTranscripts: Sendable {
     func allSessionFiles(account: ClaudeProfile) -> [URL]
     /// One session's token totals, by day, model and folder.
     func ledgerEntries(in file: URL) -> [UsageLedger.Entry]
+}
+
+extension AgentTranscripts {
+    nonisolated func sessionID(of path: String) -> String {
+        URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+    }
 }
 
 /// A turn boiled down to text a recap is written from.

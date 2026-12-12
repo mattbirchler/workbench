@@ -21,6 +21,10 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
             || (file.lastPathComponent.hasPrefix("rollout-") && file.pathExtension == "jsonl")
     }
 
+    func sessionID(of path: String) -> String {
+        Self.sessionID(of: URL(fileURLWithPath: path))
+    }
+
     // MARK: Reading lines
 
     private static let event = Data(#""event_msg""#.utf8)

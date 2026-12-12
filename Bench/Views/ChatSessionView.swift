@@ -244,8 +244,9 @@ struct ChatSessionView: View {
     /// than after its current step, like Ctrl+Return in its terminal.
     private func sendRightAway() {
         let busy = source.session?.activity == .working
+        let canSendNow = source.session?.agentCatalog.has(.queueEditing) ?? false
         send()
-        guard busy, let sendNow = source.sendQueueNow else { return }
+        guard busy, canSendNow, let sendNow = source.sendQueueNow else { return }
         Task {
             // Long enough for the message to land in Claude Code's queue.
             try? await Task.sleep(for: .milliseconds(900))
@@ -260,6 +261,10 @@ struct ChatSessionView: View {
         // Claude Code answers /btw in a pop-up only its terminal shows, so
         // it's asked here instead, and pictures stay for the next message.
         if let question = SideQuestion.question(in: text) {
+            if let session = source.session, !session.agentCatalog.has(.sideQuestions) {
+                problem = "\(session.agentTitle) doesn't support /btw side questions from the chat yet. Show the terminal to use /btw there."
+                return
+            }
             guard let ask = source.askSideQuestion else {
                 problem = "Side questions need a newer Workbench on the Mac this tab is on."
                 return
@@ -1733,7 +1738,9 @@ private struct Composer: View {
                 .foregroundStyle(palette.inkMuted)
                 .disabled(!session.canReply)
                 .help("Attach an image")
-                QuickCommandMenu(session: session, run: runCommand)
+                if !session.agentCatalog.quickCommands.isEmpty {
+                    QuickCommandMenu(session: session, run: runCommand)
+                }
                 if dictation.isEnabled {
                     DictationMicButton(target: session.id, isEnabled: session.canReply) {
                         focused = true

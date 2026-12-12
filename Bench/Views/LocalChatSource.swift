@@ -70,8 +70,9 @@ final class LocalChatSource: ChatSource {
     }
     var draftKey: String { "local-\(tab.id)" }
     var slashCommands: [SlashCommand] {
-        guard let path = terminals.projectPath(forTab: tab.id) else { return SlashCommand.builtIn }
-        return SlashCommandLibrary.shared.commands(forProject: path)
+        let provider = tab.provider ?? Agents.standard
+        guard let path = terminals.projectPath(forTab: tab.id) else { return provider.slashCommands(forProject: "") }
+        return provider.slashCommands(forProject: path)
     }
     var projectFiles: [String]? { files?.listing?.paths }
     var folderRoot: String? { terminals.projectPath(forTab: tab.id) }
@@ -209,21 +210,18 @@ final class LocalChatSource: ChatSource {
                 rows.append(ChatStatusRow(label: "Context", value: "\(ContextUsage.short(tokens)) of \(ContextUsage.short(window)) tokens (\(tokens * 100 / window)%)"))
             }
         }
-        let accounts = ClaudeAccounts.shared
-        if let status = accounts.account(for: tab.claudeAccountID).status {
-            var parts = [status.summary]
-            if let email = status.email, !email.isEmpty { parts.append(email) }
-            if accounts.hasSeveral { parts.insert(accounts.profile(tab.claudeAccountID).name, at: 0) }
-            rows.append(ChatStatusRow(label: "Account", value: parts.joined(separator: " · ")))
+        let provider = tab.provider ?? Agents.standard
+        if let account = provider.accountSummary(claudeAccountID: tab.claudeAccountID) {
+            rows.append(ChatStatusRow(label: "Account", value: account))
         }
         if let folder = terminals.projectPath(forTab: tab.id) {
             rows.append(ChatStatusRow(label: "Folder", value: (folder as NSString).abbreviatingWithTildeInPath))
         }
         if let path {
-            rows.append(ChatStatusRow(label: "Session", value: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent))
+            rows.append(ChatStatusRow(label: "Session", value: provider.transcripts.sessionID(of: path)))
         }
-        if let version = ClaudeCodeVersion.shared.current() {
-            rows.append(ChatStatusRow(label: "Claude Code", value: version))
+        if let version = provider.version() {
+            rows.append(ChatStatusRow(label: provider.productName, value: version))
         }
         rows.append(ChatStatusRow(label: "Workbench", value: AppVersion.current.long))
         return rows

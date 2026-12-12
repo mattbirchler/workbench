@@ -23,28 +23,52 @@ nonisolated enum AntigravityPlugin {
     /// The variable a tab sets to what the session-start hook prints.
     static let startVariable = "BENCH_ANTIGRAVITY_START"
 
-    private typealias Hook = AgentHookCommands
+    /// Extracts `conversationId` and `rootConversationId` from `$e` and
+    /// checks whether this event belongs to a subagent rather than the tab's
+    /// main conversation. Subagents share the tab's hooks, so without this
+    /// guard a subagent would overwrite `$BENCH_SESSION_FILE`, hijack the
+    /// chat's transcript, and mark the main tab done early.
+    private static let isSubagent = #"cid=$(printf '%s' "$e" | sed -nE 's/.*"conversationId": *"([^"]+)".*/\1/p' | head -n 1); rcid=$(printf '%s' "$e" | sed -nE 's/.*"rootConversationId": *"([^"]+)".*/\1/p' | head -n 1); [ -n "$cid" ] && [ -n "$rcid" ] && [ "$cid" != "$rcid" ]"#
+
+    /// Wakes `AgentStateWatcher` so the subagent reader refreshes without
+    /// touching the tab's own session, state, or transcript path.
+    private static let pingAgent = #"printf '{"subagent":true}' > "$BENCH_STATE_FILE.agent.$$.tmp" && mv -f "$BENCH_STATE_FILE.agent.$$.tmp" "$BENCH_STATE_FILE.agent.json""#
+
+    /// Records the root session, saves `start.json`, and hands over the
+    /// `bench` note as a system message. Subagent starts only wake the
+    /// subagent reader.
+    private static let sessionStart = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); if "# + isSubagent + #"; then "# + pingAgent + #"; exit 0; fi; if [ -n "$BENCH_SESSION_FILE" ]; then printf '%s' "$e" > "$BENCH_SESSION_FILE"; fi; printf '%s' "$e" > "$BENCH_STATE_FILE.start.$$.tmp" && mv -f "$BENCH_STATE_FILE.start.$$.tmp" "$BENCH_STATE_FILE.start.json"; if [ -n "$\#(startVariable)" ]; then printf '%s' "$\#(startVariable)"; fi; fi"#
 
     /// Records the tab's session on the first model call of each turn as
     /// well as at the start: `agy` runs no session-start hook when it
-    /// picks a conversation back up.
-    private static let firstCallOfTurn = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); printf 'working' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; case "$e" in *'"invocationNum":0,'*) printf '%s' "$e" > "$BENCH_STATE_FILE.prompt.$$.tmp" && mv -f "$BENCH_STATE_FILE.prompt.$$.tmp" "$BENCH_STATE_FILE.prompt.json"; if [ -n "$BENCH_SESSION_FILE" ]; then printf '%s' "$e" > "$BENCH_SESSION_FILE"; fi ;; esac; fi"#
+    /// picks a conversation back up. Subagent invocations are ignored.
+    private static let firstCallOfTurn = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); if "# + isSubagent + #"; then exit 0; fi; printf 'working' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; case "$e" in *'"invocationNum":0,'*|*'"invocationNum":0}'*|*'"invocationNum": 0,'*|*'"invocationNum": 0}'*) printf '%s' "$e" > "$BENCH_STATE_FILE.prompt.$$.tmp" && mv -f "$BENCH_STATE_FILE.prompt.$$.tmp" "$BENCH_STATE_FILE.prompt.json"; if [ -n "$BENCH_SESSION_FILE" ]; then printf '%s' "$e" > "$BENCH_SESSION_FILE"; fi ;; esac; fi"#
 
-    /// Hands `agy` the note about `bench`, as a message from the system.
-    private static let handOverNote = #"if [ -n "$BENCH_STATE_FILE" ] && [ -n "$\#(startVariable)" ]; then printf '%s' "$\#(startVariable)"; fi"#
+    /// Saves the root conversation's tool call. Subagent tool calls only
+    /// wake the subagent reader. Prints nothing: `{}` here could deny a tool.
+    private static let preToolUse = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); if "# + isSubagent + #"; then "# + pingAgent + #"; exit 0; fi; printf '%s' "$e" > "$BENCH_STATE_FILE.tool.$$.tmp" && mv -f "$BENCH_STATE_FILE.tool.$$.tmp" "$BENCH_STATE_FILE.tool.json"; fi"#
+
+    /// Back to working after a root tool finishes, unless waiting on
+    /// permission for a different command. Subagent tools only wake the
+    /// subagent reader.
+    private static let postToolUse = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); if "# + isSubagent + #"; then "# + pingAgent + #"; exit 0; fi; q="$BENCH_STATE_FILE.question.json"; if [ "$(cat "$BENCH_STATE_FILE" 2>/dev/null)" = waiting ] && [ -f "$q" ]; then c=$(sed -nE 's/.*"tool_input":\{"command":("([^"\\]|\\.)*").*/\1/p' "$q" | head -n 1); case "$e" in *"\"command\":$c"*) ;; *) exit 0 ;; esac; fi; printf 'working' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; fi"#
+
+    /// Marks the tab done when the root conversation is truly idle. When
+    /// a subagent stops, or when the root pauses with `"fullyIdle":false`
+    /// while waiting on background tasks or subagents, wakes the subagent
+    /// reader and leaves the tab working.
+    private static let stopTurn = #"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); if "# + isSubagent + #"; then "# + pingAgent + #"; exit 0; fi; case "$e" in *'"fullyIdle":false'*|*'"fullyIdle": false'*) "# + pingAgent + #"; exit 0 ;; esac; printf 'done' > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; printf '%s' "$e" > "$BENCH_STATE_FILE.stop.$$.tmp" && mv -f "$BENCH_STATE_FILE.stop.$$.tmp" "$BENCH_STATE_FILE.stop.json"; fi"#
 
     /// Which of Workbench's commands run on which of `agy`'s events.
     /// It has no event for asking permission or for a session ending:
     /// waiting comes from its screen, and the tab closing ends a session.
     static let hooks: [(event: String, takesMatchers: Bool, commands: [String])] = [
-        ("SessionStart", false, [script(Hook.recordSession), script(Hook.saveEvent("start")), handOverNote]),
+        ("SessionStart", false, [sessionStart]),
         ("PreInvocation", false, [firstCallOfTurn]),
-        ("PreToolUse", true, [script(Hook.saveEvent("tool"))]),
-        ("PostToolUse", true, [script(Hook.workingAfterTool)]),
-        ("Stop", false, [script(Hook.writeState(.done)), script(Hook.saveEvent("stop"))]),
+        ("PreToolUse", true, [preToolUse]),
+        ("PostToolUse", true, [postToolUse]),
+        ("Stop", false, [stopTurn]),
     ]
-
-    private static func script(_ hook: [String: Any]) -> String { hook["command"] as? String ?? "" }
 
     /// The plugin's `hooks.json`.
     static var hooksFile: String {

@@ -59,10 +59,13 @@ final class SideQuestions {
             return "Send \(words(tabID).name) a message first. A side question is about the conversation so far."
         }
         guard let provider = session.agent else { return "That isn't a \(words(tabID).name) tab." }
+        guard provider.catalog.has(.sideQuestions) else {
+            return "\(provider.name) doesn't support /btw side questions from the chat yet. Show the terminal to use /btw there."
+        }
         let background = Agents.background(provider.id)
         Tools.resolveIfNeeded()
         guard let claude = Tools.path(background.program) else { return "\(provider.productName) isn't installed." }
-        let sessionID = URL(fileURLWithPath: transcript).deletingPathExtension().lastPathComponent
+        let sessionID = provider.transcripts.sessionID(of: transcript)
         let folder = TranscriptFolder.read(transcript: transcript) ?? terminals.projectPath(forTab: tabID)
         guard let folder, FileManager.default.fileExists(atPath: folder) else {
             return "The folder this conversation ran in is gone."

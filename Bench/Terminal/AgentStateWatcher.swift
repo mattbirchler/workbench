@@ -62,6 +62,9 @@ nonisolated struct AgentDetails: Equatable, Sendable {
     /// The model Claude last switched to, like "claude-fable-5-1", from
     /// the PostModelSwitch hook. Newer than anything in the transcript.
     var switchedModel: String?
+    /// The effort level reported alongside a model switch, and when.
+    var switchedEffort: String?
+    var switchedAt: Date?
 
     /// The multiple-choice questions on screen, while it waits on them.
     var questions: [CompanionQuestion]? {
@@ -266,6 +269,8 @@ final class AgentStateWatcher {
                     details.startedAt = modified
                 case "model":
                     details.switchedModel = json["to_model"] as? String
+                    details.switchedEffort = json["effort"] as? String
+                    details.switchedAt = modified
                 case "stop":
                     details.stoppedAt = modified
                     if let path = json["transcript_path"] as? String {

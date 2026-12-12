@@ -97,6 +97,27 @@ struct AntigravityPluginTests {
         #expect(stateNow() == "done")
         #expect(saved("stop")?["transcript_path"] as? String == "/tmp/brain/0f30cb62/.system_generated/logs/transcript_full.jsonl")
 
+        // Subagent events never overwrite the root session, prompt, tool, or state.
+        func subagentEvent(_ name: String, _ more: String = "") -> String {
+            #"{"conversationId":"sub-9999","cwd":"/tmp/app","hookEventName":"\#(name)",\#(more)"lastUserInput":"Subagent task","modelName":"gemini-4-neon-high","rootConversationId":"0f30cb62","transcriptPath":"/tmp/brain/sub-9999/.system_generated/logs/transcript_full.jsonl"}"#
+        }
+        #expect(try run("PreInvocation", input: event("PreInvocation", #""initialNumSteps":1,"invocationNum":0,"#), environment: tab).isEmpty)
+        #expect(stateNow() == "working")
+        #expect(try run("SessionStart", input: subagentEvent("SessionStart"), environment: tab).isEmpty)
+        #expect(try run("PreInvocation", input: subagentEvent("PreInvocation", #""invocationNum":0,"#), environment: tab).isEmpty)
+        #expect(try run("PreToolUse", input: subagentEvent("PreToolUse", call), environment: tab).isEmpty)
+        #expect(try run("Stop", input: subagentEvent("Stop", #""fullyIdle":true,"#), environment: tab).isEmpty)
+        #expect(stateNow() == "working")
+        let stillRoot = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: session)) as? [String: Any])
+        #expect(Agents.hookEvent(stillRoot)["session_id"] as? String == "0f30cb62")
+        #expect(FileManager.default.fileExists(atPath: state.path + ".agent.json"))
+
+        // Root Stop with fullyIdle:false keeps the tab working while async tasks run.
+        #expect(try run("Stop", input: event("Stop", #""fullyIdle":false,"terminationReason":"NO_TOOL_CALL","#), environment: tab).isEmpty)
+        #expect(stateNow() == "working")
+        #expect(try run("Stop", input: event("Stop", #""fullyIdle":true,"terminationReason":"NO_TOOL_CALL","#), environment: tab).isEmpty)
+        #expect(stateNow() == "done")
+
         // Outside a Workbench tab every hook is silent and writes nothing.
         let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).count
         for name in AntigravityPlugin.hooks.map(\.event) {

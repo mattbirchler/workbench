@@ -311,7 +311,8 @@ final class GhosttyRuntime {
 
         case GHOSTTY_ACTION_PROGRESS_REPORT:
             guard let view else { return false }
-            let active = action.action.progress_report.state != GHOSTTY_PROGRESS_STATE_REMOVE
+            let state = action.action.progress_report.state
+            let active = state == GHOSTTY_PROGRESS_STATE_SET || state == GHOSTTY_PROGRESS_STATE_INDETERMINATE
             view.delegate?.terminal(view, didReportProgress: active)
 
         case GHOSTTY_ACTION_MOUSE_SHAPE:

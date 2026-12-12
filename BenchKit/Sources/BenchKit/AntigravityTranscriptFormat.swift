@@ -31,7 +31,10 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
         switch step["type"] as? String {
         case "USER_INPUT":
             let text = Self.request(in: content)
-            return text.isEmpty ? [] : [TranscriptMessage(id: Self.id(index), role: .user, text: text, at: at)]
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) == "/compact" { return [] }
+            let images = Self.mediaImages(in: step, id: Self.id(index))
+            guard !text.isEmpty || !images.isEmpty else { return [] }
+            return [TranscriptMessage(id: Self.id(index), role: .user, text: text, at: at, images: images)]
         case "PLANNER_RESPONSE":
             var messages: [TranscriptMessage] = []
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,8 +46,21 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             }
             return messages
         case "GENERIC":
-            guard options.keepsResults else { return [] }
-            return [Self.result(content, status: step["status"] as? String ?? "", of: Self.callID(resultStep: index), at: at)]
+            var messages: [TranscriptMessage] = []
+            if options.keepsResults {
+                messages.append(Self.result(content, status: step["status"] as? String ?? "", of: Self.callID(resultStep: index), at: at))
+            }
+            let images = Self.mediaImages(in: step, id: "\(Self.id(index))/media")
+            if !images.isEmpty {
+                messages.append(TranscriptMessage(id: "\(Self.id(index))/image", role: .image,
+                                                  text: images.count == 1 ? "Antigravity looked at this" : "Antigravity looked at these",
+                                                  at: at, images: images))
+            }
+            return messages
+        case "CHECKPOINT":
+            return [TranscriptMessage(id: Self.id(index), role: .system, text: "Conversation compacted",
+                                      detail: "Antigravity summarized the earlier messages to make room. It still knows what you were working on.",
+                                      at: at)]
         case "ERROR_MESSAGE":
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? [] : [TranscriptMessage(id: Self.id(index), role: .system, text: ToolWording.oneLine(text), at: at)]
@@ -95,14 +111,50 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             if !text("toolSummary").isEmpty { input["description"] = text("toolSummary") }
             return (ToolKind.shell.name, input)
         case "read_file": return (ToolKind.read.name, ["file_path": text("Path")])
-        case "edit_file": return (ToolKind.edit.name, ["file_path": text("Path"), "old_string": text("Target"), "new_string": text("Replacement")])
-        case "write_file": return (ToolKind.write.name, ["file_path": text("Path"), "content": text("Content")])
+        case "edit_file":
+            if let edits = arguments["Edits"] as? [[String: Any]], !edits.isEmpty {
+                let mapped: [[String: Any]] = edits.map { item in
+                    ["old_string": item["Target"] as? String ?? "", "new_string": item["Replacement"] as? String ?? ""]
+                }
+                return ("MultiEdit", ["file_path": text("Path"), "edits": mapped])
+            }
+            return (ToolKind.edit.name, ["file_path": text("Path"), "old_string": text("Target"), "new_string": text("Replacement")])
+        case "write_file":
+            var input: [String: Any] = ["file_path": text("Path"), "content": text("Content")]
+            if arguments["Append"] as? Bool == true { input["append"] = true }
+            return (ToolKind.write.name, input)
         case "search_web": return (ToolKind.webSearch.name, ["query": arguments["Query"] as? String ?? text("query")])
-        case "invoke_subagent": return (ToolKind.agent.name, ["description": text("toolSummary")])
+        case "invoke_subagent":
+            var input: [String: Any] = [:]
+            let role = text("Role").trimmingCharacters(in: .whitespacesAndNewlines)
+            let typeName = text("TypeName").trimmingCharacters(in: .whitespacesAndNewlines)
+            let prompt = text("Prompt").trimmingCharacters(in: .whitespacesAndNewlines)
+            let summary = text("toolSummary").trimmingCharacters(in: .whitespacesAndNewlines)
+            let description: String
+            if !role.isEmpty {
+                description = role
+            } else if !summary.isEmpty {
+                description = summary
+            } else if !prompt.isEmpty {
+                description = String(ToolWording.oneLine(prompt).prefix(80))
+            } else {
+                description = typeName
+            }
+            input["description"] = description
+            if !typeName.isEmpty { input["subagent_type"] = typeName }
+            if !prompt.isEmpty { input["prompt"] = prompt }
+            return (ToolKind.agent.name, input)
         case "update_steps": return (ToolKind.checklist.name, ["todos": todos(from: arguments["steps"])])
         case "ask_question": return (ToolKind.question.name, ["questions": questions(from: arguments["questions"])])
         default: return (tool, arguments)
         }
+    }
+
+    /// True for a file inside Antigravity's own conversation brain directory
+    /// (artifacts, scratch files), rather than the user's project workspace.
+    public static func isArtifactPath(_ path: String?) -> Bool {
+        guard let path else { return false }
+        return path.contains("/.gemini/antigravity-cli/brain/") || path.contains("/.gemini/antigravity/brain/")
     }
 
     /// `update_steps` sends the whole list each time, as Claude's
@@ -135,17 +187,101 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
     private static func call(_ name: String, arguments: [String: Any], id: String, at: Date?) -> TranscriptMessage {
         let (tool, input) = claudeShaped(tool: name, arguments: arguments)
         guard let kind = ToolKind(name: tool) else {
-            // A tool of agy's own: its one-line summary of the call, or its name.
-            let summary = (arguments["toolSummary"] as? String).map(ToolWording.oneLine) ?? ""
-            return TranscriptMessage(id: id, role: .tool, text: summary.isEmpty ? ToolWording.literal(tool: name, input: [:]) : summary,
-                                     toolName: name, at: at, toolUseID: id)
+            let (label, detail) = nativeTool(name, arguments: arguments)
+            return TranscriptMessage(id: id, role: .tool, text: label, detail: detail, toolName: name, at: at, toolUseID: id)
         }
         let asked = (input["questions"] as? [[String: Any]])?.compactMap { $0["question"] as? String }.joined(separator: "\n")
-        let detail = input["command"] as? String ?? input["file_path"] as? String ?? input["query"] as? String ?? asked
-        var step = TranscriptMessage(id: id, role: .tool, text: ToolWording.describe(tool: kind.name, input: input),
+        let detail = input["command"] as? String ?? input["file_path"] as? String ?? input["query"] as? String
+            ?? input["prompt"] as? String ?? asked
+        var step = TranscriptMessage(id: id, role: .tool, text: ToolWording.describe(tool: tool, input: input),
                                      detail: detail.flatMap { $0.isEmpty ? nil : $0 }, toolName: kind.name, at: at, toolUseID: id)
-        step.edit = ToolEdit.from(tool: kind.name, input: input)
+        step.edit = ToolEdit.from(tool: tool, input: input)
+        if input["append"] as? Bool == true { step.edit?.isNewFile = false }
+        if kind == .agent {
+            let desc = (input["description"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Subagent"
+            step.agent = AgentCall(description: desc, type: input["subagent_type"] as? String, background: true)
+        }
+        if kind == .write,
+           let meta = arguments["ArtifactMetadata"] as? [String: Any], meta["UserFacing"] as? Bool == true,
+           let path = input["file_path"] as? String, path.hasSuffix(".md"),
+           let content = input["content"] as? String {
+            step.plan = PlanText.clipped(content)
+        }
         return step
+    }
+
+    /// Plain wording for Antigravity tools that have no Claude Code equivalent.
+    private static func nativeTool(_ name: String, arguments: [String: Any]) -> (label: String, detail: String?) {
+        func str(_ key: String) -> String { (arguments[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        func nonEmpty(_ s: String) -> String? { s.isEmpty ? nil : s }
+        let summary = (arguments["toolSummary"] as? String).map(ToolWording.oneLine) ?? ""
+        switch name {
+        case "manage_task":
+            let action = str("Action").lowercased()
+            let label = switch action {
+            case "list": "Listing background tasks"
+            case "kill": "Stopping a background task"
+            case "send_input": "Sending input to a background task"
+            default: "Checking a background task"
+            }
+            return (label, nonEmpty(str("TaskId")))
+        case "send_message":
+            return ("Messaging another agent", nonEmpty(str("Message")))
+        case "define_subagent":
+            let agentName = str("Name").isEmpty ? str("name") : str("Name")
+            let desc = str("Description").isEmpty ? str("description") : str("Description")
+            return (agentName.isEmpty ? "Defining a subagent" : "Defining subagent \(agentName)", nonEmpty(desc))
+        case "manage_subagents":
+            let action = str("Action").lowercased()
+            return (action.hasPrefix("kill") ? "Stopping subagents" : "Listing subagents", nil)
+        case "schedule":
+            let label = str("CronExpression").isEmpty ? "Scheduling a timer" : "Scheduling a recurring task"
+            return (label, nonEmpty(str("Prompt")))
+        case "call_mcp_tool":
+            let tool = str("ToolName")
+            let server = str("ServerName")
+            return (tool.isEmpty ? "Using an MCP tool" : "Using \(tool)", nonEmpty(server))
+        case "list_resources":
+            let server = str("ServerName")
+            return (server.isEmpty ? "Listing resources" : "Listing resources from \(server)", nil)
+        case "read_resource":
+            return ("Reading a resource", nonEmpty(str("Uri")))
+        case "generate_image":
+            return ("Generating an image", nonEmpty(str("Prompt")))
+        case "run_workflow":
+            let desc = str("Description")
+            return (desc.isEmpty ? "Running a workflow" : desc, nonEmpty(str("ScriptPath")))
+        case "swarm":
+            let action = str("action")
+            let label = switch action {
+            case "add": "Adding a swarm worker"
+            case "kill": "Stopping a swarm worker"
+            case "title": "Naming the swarm"
+            case "status": "Checking swarm status"
+            default: "Managing the swarm"
+            }
+            return (label, nonEmpty(str("brief")) ?? nonEmpty(str("name")) ?? nonEmpty(str("title")))
+        default:
+            if !summary.isEmpty { return (summary, nil) }
+            if name.hasPrefix("mcp_") { return ("Using \(name.dropFirst(4))", nil) }
+            return (ToolWording.literal(tool: name, input: [:]), nil)
+        }
+    }
+
+    /// Loads local image attachments saved in a step's `media` array.
+    private static func mediaImages(in step: [String: Any], id: String) -> [TranscriptImage] {
+        guard let media = step["media"] as? [[String: Any]], !media.isEmpty else { return [] }
+        let maxBytes = 10 * 1024 * 1024
+        var result: [TranscriptImage] = []
+        for (offset, item) in media.enumerated() {
+            guard let mime = item["mime_type"] as? String, mime.hasPrefix("image/"),
+                  let uri = item["uri"] as? String, let url = URL(string: uri), url.isFileURL else { continue }
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let size = (attrs[.size] as? NSNumber)?.intValue, size > 0, size <= maxBytes,
+                  let data = try? Data(contentsOf: url) else { continue }
+            result.append(TranscriptImage(id: "\(id)/\(offset)", mediaType: mime, data: data))
+        }
+        return result
     }
 
     // MARK: Results
@@ -183,6 +319,8 @@ public struct AntigravityTranscriptFormat: TranscriptFormat {
             text = "Denied"
         } else if status == "RUNNING", text.hasPrefix("Tool is running as a background task") {
             text = "Running in the background"
+        } else if text.hasPrefix("Created the following subagent:") {
+            text = "Started subagent"
         } else if let answers = answers(in: text) {
             text = answers
         } else if status == "ERROR", let range = text.range(of: "Encountered error in step execution: "), range.lowerBound == text.startIndex {
