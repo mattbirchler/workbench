@@ -1051,10 +1051,12 @@ private struct ArtifactCard: View {
                     .font(fonts.caption)
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
             }
             Spacer(minLength: 8)
             if let link, let url = URL(string: link.url) {
                 Button("Open") { openURL(url) }
+                    .transition(.opacity)
                     .font(fonts.caption.weight(.semibold))
                     .buttonStyle(.pressable)
                     .foregroundStyle(palette.ink)
@@ -1070,6 +1072,8 @@ private struct ArtifactCard: View {
         .padding(.vertical, 9)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.hairline))
+        // "Publishing…" fades into "Published" and its Open button.
+        .animation(.easeOut(duration: 0.15), value: status)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(status)")
     }
@@ -1127,8 +1131,10 @@ private struct PlanCard: View {
                     Text(status.text)
                         .font(fonts.caption.weight(.medium))
                         .foregroundStyle(status.color)
+                        .transition(.opacity)
                 }
             }
+            .animation(.easeOut(duration: 0.15), value: status?.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.hairline).frame(height: 1) }

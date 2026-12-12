@@ -1789,6 +1789,7 @@ private struct Composer: View {
                 RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.ink.opacity(0.18))
             }
         }
+        .animation(Theme.Motion.hover, value: focused)
         // Light runs around the box while Claude starts. It's a thin line
         // that stops within seconds, so it plays at the Calm setting too,
         // which is about areas that would otherwise move for as long as
@@ -2388,7 +2389,7 @@ private struct ModelPill: View {
             .background(background, in: Capsule())
             .overlay { if costly { Capsule().strokeBorder(ModelChoice.costlyColor.opacity(0.35), lineWidth: 0.5) } }
             .contentShape(Capsule())
-            .animation(.easeInOut(duration: 0.15), value: current)
+            .animation(Theme.Motion.hover, value: current)
         }
         .buttonStyle(.pressable)
         .fixedSize()
@@ -2475,7 +2476,7 @@ private struct ModePill: View {
             .padding(.vertical, 3)
             .background(hovering ? palette.raised : .clear, in: Capsule())
             .contentShape(Capsule())
-            .animation(.easeInOut(duration: 0.15), value: shown)
+            .animation(Theme.Motion.hover, value: shown)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -2534,7 +2535,7 @@ private struct ProfilePill: View {
             .padding(.vertical, 3)
             .background(hovering || isOpen ? palette.raised : .clear, in: Capsule())
             .contentShape(Capsule())
-            .animation(.easeInOut(duration: 0.15), value: permissions.profile)
+            .animation(Theme.Motion.hover, value: permissions.profile)
         }
         .buttonStyle(.plain)
         .fixedSize()

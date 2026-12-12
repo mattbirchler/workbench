@@ -27,7 +27,9 @@ struct HistoryPopover: View {
             .padding(12)
             Divider()
             content
+                .transition(.opacity)
         }
+        .animation(Theme.Motion.hover, value: sessions == nil)
         .frame(width: 440)
         .task {
             searchFocused = true

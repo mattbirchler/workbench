@@ -373,6 +373,13 @@ public struct TranscriptImageView: View {
     }
 
     public var body: some View {
+        // A picture that had to be decoded fades in over its placeholder.
+        // One that was ready is just there.
+        Group { picture }
+            .animation(.easeOut(duration: 0.15), value: decoded == nil)
+    }
+
+    @ViewBuilder private var picture: some View {
         if let picture = decoded ?? ImageCache.shared.cached(image) {
             let view = Image(platformImage: picture)
                 .resizable()

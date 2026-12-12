@@ -53,6 +53,7 @@ public struct SideQuestionCard: View {
                     .foregroundStyle(palette.inkMuted)
                     .help("Copy the answer")
                     .accessibilityLabel(copied ? "Copied" : "Copy the answer")
+                    .transition(.opacity)
                 }
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -66,6 +67,7 @@ public struct SideQuestionCard: View {
                 .help("Close")
                 .accessibilityLabel("Close the side question")
             }
+            .animation(.easeOut(duration: 0.18), value: question.state == .answered)
             Text(question.question)
                 .font(style.body.weight(.medium))
                 .foregroundStyle(palette.ink)
