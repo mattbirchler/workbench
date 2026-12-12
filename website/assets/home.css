@@ -1,36 +1,129 @@
-/* ================= Hero ================= */
+/* ================= Sunset ================= */
 
-.hero { padding: clamp(48px, 7vw, 96px) 0 0; position: relative; }
+:root {
+  --font-display: "DM Sans", system-ui, sans-serif;
+  --header-height: 88px;
+}
 
-.hero .wrap { position: relative; }
+.site-header:not(.scrolled) {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.site-header .wrap {
+  height: var(--header-height);
+  color: white;
+}
+
+.site-header .brand { font-size: 24px; font-weight: 700; letter-spacing: -.05em; }
+.site-header .brand img { width: 42px; height: 42px; }
+.nav { flex: 1; justify-content: center; }
+.nav a { color: #f3f5ff; font-weight: 500; }
+.nav .nav-gh {
+  margin-left: auto;
+  border-radius: 40px;
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+  padding: 9px 17px;
+}
+.nav .nav-gh:hover { background: rgb(255 255 255 / 17%); }
+.nav a:first-child { margin-left: auto; }
+.site-header:not(.scrolled) .nav .btn { display: none; }
+
+.hero-copy {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+  padding-top: clamp(42px, 4vw, 68px);
+  color: #fff;
+  font-family: var(--font-display);
+}
+
+/* Anchor the horizon between the copy and the demo as the text wraps. */
+.hero-copy::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--header-height)) 0 -340px;
+  background:
+    radial-gradient(ellipse 320px 75px at 50% calc(100% - 350px), #050d2973, transparent),
+    linear-gradient(transparent 80%, var(--bg)),
+    url(img/sunset.webp) center / 100% 100% no-repeat #050d29;
+}
 
 .hero-title {
-  font-size: clamp(36px, 5.2vw, 70px);
-  line-height: 1.05;
-  max-width: 12em;
+  font-size: clamp(48px, 6vw, 84px);
+  line-height: 1.02;
+  letter-spacing: -.065em;
+  font-weight: 650;
+  max-width: 11em;
+  margin: auto;
   text-wrap: balance;
 }
 
-.caret {
-  display: inline-block;
-  width: 0.52em; height: 0.86em;
-  margin-left: 0.08em;
-  vertical-align: -0.07em;
-  background: var(--accent);
-  border-radius: 0;
-  animation: blink 1.1s steps(1) infinite;
-  transition: background-color var(--theme-ease);
+.hero .lede {
+  color: #e1e7fc;
+  max-width: 31em;
+  margin: 22px auto 0;
+  line-height: 1.45;
+  letter-spacing: -.022em;
+  text-wrap: balance;
 }
-@keyframes blink { 50% { opacity: 0; } }
-
-.hero .lede { margin: 28px 0 0; }
 
 .hero-cta {
-  display: flex; align-items: center; flex-wrap: wrap;
-  gap: 16px 22px;
-  margin-top: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 30px 0 15px;
 }
-/* The Homebrew command, on its own row under the download buttons. */
+
+.btn { border-radius: 999px; }
+.hero-cta .btn { padding: 17px 26px; font-size: 17px; letter-spacing: -.02em; }
+.hero-cta .btn-primary { background: #fff5ea; color: #101731; --glow: #ffb48f45; }
+.hero-cta .btn-ghost { color: white; background: #101b45a8; border-color: #ffffff66; }
+.hero-cta .btn-ghost:hover { background: #26366a; }
+.hero-meta { margin: 0; font-size: 14px; color: #f0f1ff; text-shadow: 0 1px 5px #101737; }
+.hero-meta a { text-underline-offset: 3px; }
+
+.stage {
+  margin-top: clamp(80px, 7.5vw, 116px);
+  max-width: calc(1060px + 2 * var(--gutter));
+}
+
+h2.display { font-weight: 600; letter-spacing: -.05em; }
+
+@media (max-width: 880px) {
+  :root { --header-height: 72px; }
+  .site-header .brand { font-size: 20px; }
+  .site-header .brand img { width: 34px; height: 34px; }
+  .nav .nav-hide { display: none; }
+  .nav { justify-content: flex-end; }
+  .nav .nav-gh { margin-left: 0; }
+  .nav .nav-gh span { display: none; }
+  .hero-copy::before { bottom: -310px; }
+}
+
+@media (max-width: 640px) {
+  .site-header:not(.scrolled) .brand span { display: inline; }
+  .nav .nav-gh { padding: 10px; }
+  .hero-copy { padding-top: 56px; }
+  .hero-copy::before {
+    bottom: -205px;
+    background-image:
+      radial-gradient(ellipse 230px 48px at 50% calc(100% - 215px), #050d2973, transparent),
+      linear-gradient(transparent 82%, var(--bg)),
+      url(img/sunset-portrait.webp);
+  }
+  .hero-title { font-size: clamp(36px, 10.7vw, 52px); }
+  .hero .lede { margin-top: 18px; font-size: 17px; max-width: 22em; }
+  .hero-cta { gap: 10px; margin: 24px auto 14px; }
+  .hero-cta .btn { justify-content: center; padding: 15px 20px; min-width: 206px; font-size: 15px; }
+  .hero-meta { font-size: clamp(11px, 3.2vw, 14px); }
+}
+
 .brew {
   display: flex; align-items: center;
   max-width: 100%; width: fit-content;
@@ -38,8 +131,6 @@
   background: var(--surface);
   transition: background-color var(--theme-ease), border-color var(--theme-ease);
 }
-.hero-cta .brew-break { flex-basis: 100%; height: 0; }
-.hero-cta .brew { margin-top: -4px; }
 .install .brew { margin-top: 16px; }
 .brew code {
   padding: 12px 4px 12px 16px;
@@ -67,132 +158,17 @@
 }
 .brew-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.hero-meta { margin: 0; color: var(--text-3); font-size: 15px; max-width: 30em; line-height: 1.45; }
-
-/* ---------- The floating icon ----------
-   The app icon's own layers in CSS 3D: a squircle slab (a stack of edge
-   layers for thickness), the face, then the ">" and the burst floating
-   above it at different depths, so they shift against each other as it
-   turns. */
-
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: clamp(24px, 4vw, 64px);
-  align-items: center;
-}
-
-.icon3d {
-  --s: clamp(220px, 24vw, 320px);
-  --depth: calc(var(--s) * 0.085);
-  position: relative;
-  width: calc(var(--s) * 1.25);
-  height: calc(var(--s) * 1.35);
-  display: grid; place-items: center;
-  perspective: calc(var(--s) * 3.4);
-  pointer-events: none;
-}
-
-.i3-aura {
-  position: absolute; inset: 8%;
-  border-radius: 50%;
-  background: conic-gradient(from 200deg, #F07890, #F0A070, #E8D47C, #7CE0A8, #70D4E8, #7CA4F0, #B48CF0, #F078C8, #F07890);
-  filter: blur(calc(var(--s) * 0.22));
-  opacity: 0.28;
-  animation: aura 18s linear infinite;
-}
-@keyframes aura { to { transform: rotate(360deg); } }
-
-.i3-shadow {
-  position: absolute; left: 50%; bottom: 2%;
-  width: calc(var(--s) * 0.8); height: calc(var(--s) * 0.12);
-  margin-left: calc(var(--s) * -0.4);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent);
-  animation: shadow 7s ease-in-out infinite alternate;
-}
-@keyframes shadow { to { transform: scale(0.78); opacity: 0.6; } }
-
-.i3-float { transform-style: preserve-3d; animation: float 7s ease-in-out infinite alternate; }
-@keyframes float { from { transform: translateY(calc(var(--s) * 0.03)); } to { transform: translateY(calc(var(--s) * -0.06)); } }
-
-.i3-spin { transform-style: preserve-3d; animation: tumble 16s ease-in-out infinite; }
-@keyframes tumble {
-  0%, 100% { transform: rotateX(10deg) rotateY(-24deg) rotateZ(-4deg); }
-  25% { transform: rotateX(-7deg) rotateY(-8deg) rotateZ(3deg); }
-  50% { transform: rotateX(5deg) rotateY(20deg) rotateZ(5deg); }
-  75% { transform: rotateX(15deg) rotateY(4deg) rotateZ(-3deg); }
-}
-
-.i3-obj {
-  position: relative;
-  width: var(--s); height: var(--s);
-  transform-style: preserve-3d;
-}
-.i3-obj > * { position: absolute; inset: 0; border-radius: 22.4%; }
-
-.i3-edge {
-  transform: translateZ(calc(var(--depth) * var(--i) / -14));
-  background: linear-gradient(160deg, #2A3260, #0B0E1C 70%);
-  box-shadow: inset 0 0 0 1px rgba(160, 180, 255, 0.06);
-}
-.i3-edge[style="--i:14"] { box-shadow: 0 0 calc(var(--s) * 0.08) rgba(0, 0, 0, 0.5); }
-
-.i3-face {
-  background:
-    radial-gradient(120% 90% at 22% 8%, #2E3868 0%, transparent 55%),
-    linear-gradient(170deg, #222A52 0%, #1A203D 45%, #12172E 100%);
-  box-shadow:
-    inset 0 calc(var(--s) * 0.008) calc(var(--s) * 0.006) rgba(255, 255, 255, 0.22),
-    inset 0 calc(var(--s) * -0.012) calc(var(--s) * 0.03) rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px rgba(200, 215, 255, 0.10);
-}
-
-.i3-layer { width: 100%; height: 100%; overflow: visible; }
-.i3-prompt {
-  transform: translateZ(calc(var(--s) * 0.07));
-  filter: drop-shadow(0 calc(var(--s) * 0.035) calc(var(--s) * 0.03) rgba(0, 0, 0, 0.45));
-}
-.i3-glyph {
-  transform: translateZ(calc(var(--s) * 0.12));
-  filter:
-    drop-shadow(0 0 calc(var(--s) * 0.035) rgba(200, 160, 255, 0.45))
-    drop-shadow(0 calc(var(--s) * 0.04) calc(var(--s) * 0.03) rgba(0, 0, 0, 0.4));
-}
-.i3-glyph path { opacity: 0.94; }
-
-.i3-gloss {
-  transform: translateZ(1px);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 38%, transparent 55%);
-}
-
-@media (max-width: 900px) {
-  .hero-grid { grid-template-columns: minmax(0, 1fr); }
-  .icon3d { --s: 150px; order: -1; margin: 0 0 8px -12px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .i3-spin { animation: none; transform: rotateX(10deg) rotateY(-20deg) rotateZ(-3deg); }
-  .i3-float, .i3-shadow, .i3-aura { animation: none; }
-}
-
-.stage { margin-top: clamp(48px, 6vw, 80px); }
-
 /* ================= The live app window ================= */
 
 .aw {
   position: relative;
+  padding: clamp(4px, 0.5vw, 8px);
+  border-radius: 23px;
+  background: rgb(255 255 255 / 14%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 30%);
   --aw-font: 13px;
   font-size: var(--aw-font);
   line-height: 1.45;
-}
-
-.aw-glow {
-  position: absolute; inset: 12% 6% -6% 6%;
-  background: radial-gradient(ellipse at 50% 60%, var(--glow), transparent 68%);
-  filter: blur(40px);
-  pointer-events: none;
-  transition: background var(--theme-ease);
 }
 
 .aw-frame {
@@ -412,6 +388,7 @@
   .aw-right { display: none; }
 }
 @media (max-width: 760px) {
+  .aw { border-radius: 18px; }
   .aw-frame { grid-template-columns: minmax(0, 1fr); height: 520px; border-radius: 14px; }
   .aw-side { display: none; }
   .aw-tabs-right .aw-newclaude { display: none; }
@@ -543,6 +520,7 @@
 .term .p { color: var(--accent); }
 .term .s { color: var(--yellow); }
 .term .o { color: var(--text-3); }
+@keyframes blink { 50% { opacity: 0; } }
 .term-caret { display: inline-block; width: 0.6em; height: 1.15em; vertical-align: -0.2em; background: var(--fg); opacity: .7; margin-left: 4px; animation: blink 1.1s steps(1) infinite; }
 
 /* Small things */

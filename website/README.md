@@ -25,8 +25,8 @@ cd website && python3 -m http.server 8787   # then open http://localhost:8787
 
 ## Pages
 
-- `index.html`: the landing page. The floating icon is the app icon's own
-  layers in CSS 3D, and the app window below it is HTML, not a screenshot.
+- `index.html`: the landing page. The Sunset hero uses landscape and portrait
+  artwork behind an animated app window built with HTML and CSS.
 - `releases.html`: the version history, loaded in the browser from both
   repos' releases on GitHub and merged, newest first. New releases show up on their own, with the same notes that
   `make publish` posts.
