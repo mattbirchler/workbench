@@ -39,6 +39,7 @@ public struct ChecklistRows: View {
                     .font(.system(size: textSize - 1))
                     .foregroundStyle(muted)
                     .padding(.leading, textSize + 6)
+                    .contentTransition(.numericText())
             }
             ForEach(shown) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -58,6 +59,9 @@ public struct ChecklistRows: View {
                 .accessibilityLabel("\(item.label), \(Self.spoken(item.status))")
             }
         }
+        // A step ticking over eases: its mark, its color and the line
+        // through it change together rather than flipping in one frame.
+        .animation(.snappy(duration: 0.2), value: items.map(\.status))
     }
 
     private func mark(_ status: ChecklistItem.Status) -> some View {
