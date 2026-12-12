@@ -52,6 +52,8 @@ struct ChangesPanel: View {
                     } reviewLatestTurn: {
                         guard let tab = TurnReview.latestClaudeTab(in: project, terminals: terminals) else { return }
                         store.openTurnReview(.turn(nil, inTab: tab), in: project.id)
+                    } reviewPullRequest: { pr in
+                        store.openPullRequestReview(pr, in: project.id, baseRef: snapshot.baseRef)
                     } runAction: { prompt in
                         terminals.sendToClaude(prompt, in: project, send: true)
                     } mergeWhenReady: { prompt in
@@ -195,6 +197,9 @@ struct ChangesList<FileMenu: View>: View {
     /// "Review" beside the Last turn chip opens what the agent's most
     /// recent turn changed, on one page. nil hides it.
     var reviewLatestTurn: (() -> Void)?
+    /// "Review" beside Merge opens the pull request's page, which explains
+    /// it in plain words. nil hides it.
+    var reviewPullRequest: ((PullRequestInfo) -> Void)?
     /// Sends an action's filled-in prompt to Claude; returns why it
     /// couldn't. nil (a Mac you're only watching) hides the buttons.
     var runAction: ((String) -> String?)?
@@ -485,19 +490,27 @@ struct ChangesList<FileMenu: View>: View {
     /// base branch and once there is a pull request, which the PR row
     /// links to. Merge shows only for an open pull request, and follows its checks.
     private func actionItems(run: @escaping (String) -> String?) -> [ActionItem] {
-        actions.compactMap { action in
+        actions.flatMap { action -> [ActionItem] in
             let prompt = action.filledPrompt(branch: snapshot.branch, base: shortBase, pullRequest: pullRequest?.number)
             let id = action.id.uuidString
             switch action.role {
             case .merge:
-                guard let pr = pullRequest, pr.state == .open || pr.state == .draft else { return nil }
-                return mergeItem(action, id: id, pr: pr, prompt: prompt, run: run)
+                guard let pr = pullRequest, pr.state == .open || pr.state == .draft else { return [] }
+                // Read what it does, then merge it: Review sits just before Merge.
+                var items: [ActionItem] = []
+                if let reviewPullRequest {
+                    items.append(ActionItem(id: "review-pull-request", title: "Review", symbol: "doc.text.magnifyingglass",
+                                            help: "Explains what merging #\(pr.number) does and what to check first, in plain English") {
+                        reviewPullRequest(pr)
+                    })
+                }
+                return items + [mergeItem(action, id: id, pr: pr, prompt: prompt, run: run)]
             // Once there's a pull request, the PR row above links to it.
             case .pullRequest where pullRequest != nil || snapshot.branch == nil || snapshot.branch == shortBase:
-                return nil
+                return []
             default:
-                return ActionItem(id: id, title: action.name, symbol: action.symbol, help: "Asks the agent: \(prompt)",
-                                  disabled: !isAvailable(action)) { actionProblem = run(prompt) }
+                return [ActionItem(id: id, title: action.name, symbol: action.symbol, help: "Asks the agent: \(prompt)",
+                                   disabled: !isAvailable(action)) { actionProblem = run(prompt) }]
             }
         }
     }

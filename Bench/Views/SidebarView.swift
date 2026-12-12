@@ -1051,6 +1051,12 @@ private struct ProjectRowMenu: View {
     private var worktreeMenu: some View {
         if let pr = pullRequests.info[project.id] {
             Button("Open Pull Request #\(pr.number)") { NSWorkspace.shared.open(pr.url) }
+            if pr.state == .open || pr.state == .draft {
+                Button("Review Pull Request #\(pr.number)") {
+                    store.selectedProjectID = project.id
+                    store.openPullRequestReview(pr, in: project.id, baseRef: nil)
+                }
+            }
         }
         if let link = project.linear {
             Button("Open \(link.identifier) in Linear") { NSWorkspace.shared.open(link.url) }
