@@ -78,8 +78,9 @@ struct TabChip<Badges: View>: View {
             if let rename {
                 TabChipNameField(rename: rename, isSelected: isSelected)
             } else {
-                Text(title)
-                    .font(.ui(size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular))
+                // The title keeps its bold width, so opening a tab never
+                // shifts the tabs after it.
+                SteadyWeightText(text: title, size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular)
                     .italic(isPreview)
                     .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)
                     .lineLimit(1)

@@ -33,8 +33,7 @@ private struct UnderlineTab: View {
 
     var body: some View {
         Button(action: select) {
-            Text(title)
-                .font(.ui(size: size, weight: isSelected ? .semibold : .regular))
+            SteadyWeightText(text: title, size: size, weight: isSelected ? .semibold : .regular)
                 .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)
                 .padding(.horizontal, size < Theme.TypeScale.ui ? 6 : 8)
                 .padding(.vertical, size < Theme.TypeScale.ui ? 4 : 6)

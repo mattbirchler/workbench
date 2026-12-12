@@ -334,8 +334,9 @@ struct SidebarRowBody: View {
     private var nameLine: some View {
         // The Mac pill sits 5pt from the name, the phone bell 4pt.
         HStack(spacing: model.macName == nil && model.ticket == nil ? 4 : 5) {
-            Text(model.name)
-                .font(.ui(size: compact ? 12 : 13, weight: isSelected ? .semibold : compact ? .regular : .medium))
+            // The name keeps its bold width, so the bell and the pill
+            // beside it hold still when the row is selected.
+            SteadyWeightText(text: model.name, size: compact ? 12 : 13, weight: isSelected ? .semibold : compact ? .regular : .medium)
                 .foregroundStyle(Color.primary.opacity(isSelected ? 1 : compact ? 0.78 : 0.85))
                 .lineLimit(1)
                 .truncationMode(.middle)

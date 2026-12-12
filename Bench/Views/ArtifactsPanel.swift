@@ -57,8 +57,7 @@ private struct InspectorTab: View {
                     Image(systemName: symbol)
                         .font(.ui(size: Theme.TypeScale.bodySmall))
                 } else {
-                    Text(title)
-                        .font(.ui(size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular))
+                    SteadyWeightText(text: title, size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular)
                 }
                 if count > 0 {
                     Text(verbatim: "\(count)")
