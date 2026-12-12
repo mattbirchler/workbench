@@ -6,11 +6,15 @@ import SwiftUI
 /// side, and fireflies over them.
 ///
 /// It's drawn from the theme's own colors, not from the site's painting, so
-/// it sits in a light theme as well as a dark one. Only the fireflies move.
+/// it sits in a light theme as well as a dark one. The forest follows the
+/// time of year: fresh leaves and catkins in spring, full crowns and grass
+/// in summer, gold leaves falling in autumn, and bare birches, snow-laden
+/// pines and falling snow in winter.
 struct StartPageForest: View {
     let palette: CompanionPalette
     /// The project's color, which the mist takes.
     let tint: Color
+    var season: ForestSeason = .current()
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.motionLevel) private var motionLevel
@@ -25,9 +29,9 @@ struct StartPageForest: View {
                     Canvas { context, size in
                         draw(in: &context, size: size)
                     }
-                    // The fireflies are small and slow enough to keep
-                    // moving under Calm. Still stops them.
-                    LayerMotion(kind: .fireflies(NSColor(firefly), moving: motionLevel != .still))
+                    // The fireflies, flakes and leaves are small and slow
+                    // enough to keep moving under Calm. Still stops them.
+                    LayerMotion(kind: motion)
                 }
             }
         }
@@ -35,10 +39,48 @@ struct StartPageForest: View {
         .accessibilityHidden(true)
     }
 
-    /// Warm lamplight on a dark page, a deeper amber on a light one.
-    private var firefly: Color {
-        isDark ? RGB(hex: 0xFFDCA8).color : RGB(hex: 0xD9861F).color
+    /// Fireflies on spring and summer nights, a few leaves coming down in
+    /// autumn, and snow in winter.
+    private var motion: LayerMotion.Kind {
+        let moving = motionLevel != .still
+        switch season {
+        case .spring, .summer:
+            // Warm lamplight on a dark page, a deeper amber on a light one.
+            let firefly = isDark ? RGB(hex: 0xFFDCA8).color : RGB(hex: 0xD9861F).color
+            return .fireflies(NSColor(firefly), moving: moving)
+        case .fall:
+            return .drift(NSColor(leafColors?.main ?? .orange), count: 9, size: 5, leaves: true, moving: moving)
+        case .winter:
+            let flake = isDark ? Color.white : RGB(hex: 0xA7B3C2).color
+            return .drift(NSColor(flake), count: 46, size: 3, moving: moving)
+        }
     }
+
+    /// The birch leaves' two colors, or nil in winter, when they're bare.
+    private var leafColors: (main: Color, bright: Color)? {
+        switch season {
+        case .spring: isDark ? (RGB(hex: 0x9CD46A).color, RGB(hex: 0xD2EDA0).color)
+            : (RGB(hex: 0x7DBA4C).color, RGB(hex: 0xA9D67A).color)
+        case .summer: isDark ? (RGB(hex: 0x4E9E55).color, RGB(hex: 0x8CCB7A).color)
+            : (RGB(hex: 0x3F8A47).color, RGB(hex: 0x6FB463).color)
+        case .fall: isDark ? (RGB(hex: 0xE3A732).color, RGB(hex: 0xE0702C).color)
+            : (RGB(hex: 0xD9952A).color, RGB(hex: 0xCC5F24).color)
+        case .winter: nil
+        }
+    }
+
+    /// How full the birch crowns are: thin new leaves in spring, a few
+    /// already gone in autumn.
+    private var leafiness: CGFloat {
+        switch season {
+        case .spring: 0.55
+        case .summer: 1
+        case .fall: 0.8
+        case .winter: 0
+        }
+    }
+
+    private var snowColor: Color { isDark ? Color(white: 0.93) : .white }
 
     // MARK: Drawing
 
@@ -64,9 +106,12 @@ struct StartPageForest: View {
         let far = pines(layer: 0, spacing: 31, heights: 28...54, sides: 0.5, ground: 38, size: size, unit: unit)
         let near = pines(layer: 1, spacing: 67, heights: 46...82, sides: 1.3, ground: 16, size: size, unit: unit)
         if isDark {
-            context.fill(far, with: .color(palette.canvas.opacity(0.72)))
+            context.fill(far.trees, with: .color(palette.canvas.opacity(0.72)))
         } else {
-            context.fill(far, with: .color(palette.ink.opacity(0.06)))
+            context.fill(far.trees, with: .color(palette.ink.opacity(0.06)))
+        }
+        if season == .winter {
+            context.fill(far.snow, with: .color(snowColor.opacity(isDark ? 0.14 : 0.7)))
         }
         // Three birches at each side, among the pines and above them.
         let stand: [(x: CGFloat, height: CGFloat, lean: CGFloat)] = [
@@ -76,22 +121,110 @@ struct StartPageForest: View {
             birch(index, x: tree.x < 0 ? size.width + tree.x * unit : tree.x * unit, base: floor - 5 * unit,
                   height: tree.height * unit, lean: tree.lean * unit, unit: unit, in: &context)
         }
-        if isDark {
-            context.fill(near, with: .color(palette.canvas))
-            context.fill(near, with: .color(.black.opacity(0.24)))
-        } else {
-            context.fill(near, with: .color(palette.canvas))
-            context.fill(near, with: .color(palette.ink.opacity(0.13)))
+        let nearColor = isDark ? Color.black.opacity(0.24) : palette.ink.opacity(0.13)
+        context.fill(near.trees, with: .color(palette.canvas))
+        context.fill(near.trees, with: .color(nearColor))
+        switch season {
+        case .winter:
+            context.fill(near.snow, with: .color(snowColor.opacity(isDark ? 0.42 : 1)))
+            snowyGround(size: size, unit: unit, in: &context)
+        case .fall:
+            fallenLeaves(size: size, unit: unit, in: &context)
+        case .spring, .summer:
+            grass(size: size, unit: unit, color: nearColor, in: &context)
         }
+    }
+
+    /// A blanket of snow along the bottom, deeper in drifts, that the
+    /// trees stand in.
+    private func snowyGround(size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
+        func depth(_ x: CGFloat) -> CGFloat {
+            let drifts = 4 * max(0, sin(x / 71 + 1.3)) + 2.5 * sin(x / 29) + 1.5 * sin(x / 13 + 0.7)
+            return (11 + drifts) * unit
+        }
+        var path = Path()
+        path.move(to: CGPoint(x: size.width + 8, y: size.height))
+        var edge = Path()
+        for x in stride(from: size.width + 8, through: -8, by: -6) {
+            let point = CGPoint(x: x, y: size.height - depth(x))
+            path.addLine(to: point)
+            if x == size.width + 8 { edge.move(to: point) } else { edge.addLine(to: point) }
+        }
+        path.addLine(to: CGPoint(x: -8, y: size.height))
+        path.closeSubpath()
+        context.fill(path, with: .color(palette.canvas))
+        if isDark {
+            // Brightest at its crest, falling into shadow toward the bottom.
+            let drift = Gradient(colors: [snowColor.opacity(0.34), snowColor.opacity(0.14)])
+            context.fill(path, with: .linearGradient(drift, startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
+                                                     endPoint: CGPoint(x: 0, y: size.height)))
+            context.stroke(edge, with: .color(snowColor.opacity(0.45)), lineWidth: 0.8)
+        } else {
+            context.fill(path, with: .color(.white))
+            context.stroke(edge, with: .color(palette.ink.opacity(0.12)), lineWidth: 0.8)
+        }
+    }
+
+    /// Autumn leaves scattered over the ground in front of the trees.
+    private func fallenLeaves(size: CGSize, unit: CGFloat, in context: inout GraphicsContext) {
+        guard let colors = leafColors else { return }
+        let random = Chance(41, 3)
+        var gold = Path(), rust = Path()
+        for _ in 0..<Int(size.width / 6) {
+            let center = CGPoint(x: random.next(0, size.width), y: size.height - random.next(1, 12) * unit)
+            let long = random.next(2.4, 3.8) * unit
+            let leaf = Path(ellipseIn: CGRect(x: -long / 2, y: -long * 0.28, width: long, height: long * 0.56))
+            let placed = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: random.next(-0.5, 0.5))
+            if random.next(0, 1) < 0.35 { rust.addPath(leaf, transform: placed) } else { gold.addPath(leaf, transform: placed) }
+        }
+        context.fill(gold, with: .color(colors.main.opacity(isDark ? 0.5 : 0.6)))
+        context.fill(rust, with: .color(colors.bright.opacity(isDark ? 0.45 : 0.5)))
+    }
+
+    /// Tufts of grass along the front, in the near trees' color, with
+    /// small flowers among them in spring.
+    private func grass(size: CGSize, unit: CGFloat, color: Color, in context: inout GraphicsContext) {
+        let random = Chance(17, 5)
+        var blades = Path(), flowers = Path()
+        var x = random.next(0, 20) * unit
+        while x < size.width {
+            // On the near row's ground, so the tufts show against the mist.
+            let ground = Self.groundLine(x, layer: 1, ground: 16, size: size, unit: unit) + random.next(0, 2) * unit
+            for _ in 0..<Int(random.next(5, 10)) {
+                let foot = CGPoint(x: x + random.next(-4, 4) * unit, y: ground + 3 * unit)
+                let tall = random.next(7, 14) * unit, bend = random.next(-4, 4) * unit
+                blades.move(to: CGPoint(x: foot.x - 0.8 * unit, y: foot.y))
+                blades.addQuadCurve(to: CGPoint(x: foot.x + bend, y: foot.y - tall),
+                                    control: CGPoint(x: foot.x, y: foot.y - tall * 0.6))
+                blades.addQuadCurve(to: CGPoint(x: foot.x + 0.8 * unit, y: foot.y),
+                                    control: CGPoint(x: foot.x + 0.4 * unit, y: foot.y - tall * 0.5))
+                blades.closeSubpath()
+            }
+            if season == .spring, random.next(0, 1) < 0.5 {
+                let r = random.next(1, 1.6) * unit
+                flowers.addEllipse(in: CGRect(x: x + random.next(-4, 4) * unit - r, y: ground - random.next(1, 5) * unit - r,
+                                              width: r * 2, height: r * 2))
+            }
+            x += random.next(10, 30) * unit
+        }
+        context.fill(blades, with: .color(palette.canvas))
+        context.fill(blades, with: .color(color))
+        let bloom = isDark ? RGB(hex: 0xF3E6F0).color : RGB(hex: 0xE7A6C4).color
+        context.fill(flowers, with: .color(bloom.opacity(isDark ? 0.55 : 0.8)))
+    }
+
+    /// The top of a row's ground at `x`.
+    private static func groundLine(_ x: CGFloat, layer: Int, ground: CGFloat, size: CGSize, unit: CGFloat) -> CGFloat {
+        size.height - (ground + 3 * sin(x / 90 + CGFloat(layer) * 2.1) + 2 * sin(x / 37 + CGFloat(layer))) * unit
     }
 
     /// A row of pines on gently rolling ground, as one shape. The trees
     /// are placed by their number in the row, so widening the window adds
     /// trees at the end and leaves the others where they were.
     private func pines(layer: Int, spacing: CGFloat, heights: ClosedRange<CGFloat>, sides: CGFloat, ground: CGFloat,
-                       size: CGSize, unit: CGFloat) -> Path {
+                       size: CGSize, unit: CGFloat) -> (trees: Path, snow: Path) {
         func groundLine(_ x: CGFloat) -> CGFloat {
-            size.height - (ground + 3 * sin(x / 90 + CGFloat(layer) * 2.1) + 2 * sin(x / 37 + CGFloat(layer))) * unit
+            Self.groundLine(x, layer: layer, ground: ground, size: size, unit: unit)
         }
         // The ground runs right to left so it winds the same way as the
         // trees. The other way, a tree's foot would cut a hole in it.
@@ -103,6 +236,7 @@ struct StartPageForest: View {
         path.addLine(to: CGPoint(x: -12, y: size.height))
         path.closeSubpath()
 
+        var snow = Path()
         let step = spacing * max(unit, 0.6)
         for index in 0...Int(size.width / step) {
             let random = Chance(index, layer)
@@ -111,21 +245,23 @@ struct StartPageForest: View {
             // site's hero.
             let side = pow(abs(x / size.width - 0.5) * 2, 1.6)
             let height = random.next(heights.lowerBound, heights.upperBound) * (1 + sides * min(side, 1)) * unit
-            path.addPath(pine(x: x, base: groundLine(x) + 2 * unit, height: height, random: random))
+            let tree = pine(x: x, base: groundLine(x) + 2 * unit, height: height, random: random)
+            path.addPath(tree.body)
+            snow.addPath(tree.snow)
         }
-        return path
+        return (path, snow)
     }
 
     /// One pine: tiers of drooping boughs, each wider than the one above,
     /// with a ragged lower edge and a thin spire at the top. Every tier
     /// winds the same way as the ground, so overlaps join instead of
     /// cutting holes.
-    private func pine(x: CGFloat, base: CGFloat, height: CGFloat, random: Chance) -> Path {
+    private func pine(x: CGFloat, base: CGFloat, height: CGFloat, random: Chance) -> (body: Path, snow: Path) {
         let tiers = max(5, Int((height / 11).rounded()))
         let half = height * random.next(0.27, 0.33)
         let lean = random.next(-0.015, 0.015) * height
         let top = base - height
-        var path = Path()
+        var path = Path(), snow = Path()
         // The spire.
         let spire = height * 0.1
         path.move(to: CGPoint(x: x + lean, y: top - spire))
@@ -157,6 +293,24 @@ struct StartPageForest: View {
             path.addLines(right[1...].reversed())
             path.addQuadCurve(to: CGPoint(x: cx, y: y0), control: right[0])
             path.closeSubpath()
+            // Snow lying along the top of the bough, thickest by the trunk
+            // and thinning to nothing at the tips.
+            // The cap covers the inner part of the bough's top edge: that
+            // stretch of its curve, split off the same way.
+            let sag = depth * 0.13, along: CGFloat = 0.7
+            let top = CGPoint(x: cx, y: y0)
+            func cap(_ control: CGPoint, _ tip: CGPoint) -> (end: CGPoint, control: CGPoint) {
+                let first = CGPoint(x: top.x + (control.x - top.x) * along, y: top.y + (control.y - top.y) * along)
+                let second = CGPoint(x: control.x + (tip.x - control.x) * along, y: control.y + (tip.y - control.y) * along)
+                return (CGPoint(x: first.x + (second.x - first.x) * along, y: first.y + (second.y - first.y) * along), first)
+            }
+            let leftCap = cap(left[0], left[1]), rightCap = cap(right[0], right[1])
+            snow.move(to: top)
+            snow.addQuadCurve(to: leftCap.end, control: leftCap.control)
+            snow.addQuadCurve(to: CGPoint(x: cx, y: y0 + sag), control: CGPoint(x: leftCap.control.x, y: leftCap.control.y + sag))
+            snow.addQuadCurve(to: rightCap.end, control: CGPoint(x: rightCap.control.x, y: rightCap.control.y + sag))
+            snow.addQuadCurve(to: top, control: rightCap.control)
+            snow.closeSubpath()
         }
         // A short trunk under the lowest boughs.
         let trunk = max(1.4, height * 0.025)
@@ -165,7 +319,7 @@ struct StartPageForest: View {
         path.addLine(to: CGPoint(x: x + trunk * 1.4, y: base + 4))
         path.addLine(to: CGPoint(x: x + trunk, y: base - height * 0.06))
         path.closeSubpath()
-        return path
+        return (path, snow)
     }
 
     /// A birch: a pale trunk with a gentle bend, dark rough bark at its
@@ -187,6 +341,7 @@ struct StartPageForest: View {
         // Branches and the shoots that hang from them.
         var branches = Path(), shoots = Path(), leaves = Path(), brightLeaves = Path()
         var scars: [CGFloat] = []
+        var catkins = Path()
         func addLeaf(at center: CGPoint, tilt: CGFloat) {
             let long = random.next(1.8, 3) * unit
             var leaf = Path()
@@ -218,14 +373,15 @@ struct StartPageForest: View {
                 let along = random.next(0.45, 1)
                 let start = CGPoint(x: from.x + (end.x - from.x) * along,
                                     y: from.y + (end.y - from.y) * along)
-                let fall = random.next(10, 30) * unit * (0.5 + along * 0.6)
+                // Without their leaves, winter shoots hang shorter.
+                let fall = random.next(10, 30) * unit * (0.5 + along * 0.6) * (season == .winter ? 0.6 : 1)
                 let drift = out * random.next(1, 7) * unit
                 let tip = CGPoint(x: start.x + drift, y: start.y + fall)
                 let control = CGPoint(x: start.x + drift * 1.4 + out * 2 * unit, y: start.y - fall * 0.1)
                 shoots.move(to: start)
                 shoots.addQuadCurve(to: tip, control: control)
                 // A few leaves along the lower part of the shoot.
-                for _ in 0..<Int(fall / unit / 4) {
+                for _ in 0..<Int(fall / unit / 4 * leafiness) {
                     let s = random.next(0.4, 1)
                     let px = (1 - s) * (1 - s) * start.x + 2 * (1 - s) * s * control.x + s * s * tip.x
                     let py = (1 - s) * (1 - s) * start.y + 2 * (1 - s) * s * control.y + s * s * tip.y
@@ -234,13 +390,23 @@ struct StartPageForest: View {
             }
             // A loose cloud of leaves around the outer half of the branch,
             // thickest near its end and hanging a little below it.
-            for _ in 0..<Int(reach / unit * 2.2) {
+            for _ in 0..<Int(reach / unit * 2.2 * leafiness) {
                 let along = random.next(0.35, 1)
                 let middle = CGPoint(x: from.x + (end.x - from.x) * along, y: from.y + (end.y - from.y) * along)
                 let spread = reach * 0.42
                 let dx = (random.next(-1, 1) + random.next(-1, 1)) / 2 * spread
                 let dy = (random.next(-0.8, 1.2) + random.next(-0.8, 1.2)) / 2 * spread
                 addLeaf(at: CGPoint(x: middle.x + dx, y: middle.y + dy), tilt: random.next(-1.2, 1.2))
+            }
+            // In spring, catkins hang from the ends of the twigs.
+            if season == .spring {
+                for _ in 0..<3 {
+                    let start = CGPoint(x: end.x + random.next(-5, 5) * unit, y: end.y + random.next(-3, 4) * unit)
+                    let long = random.next(2.5, 4.5) * unit
+                    catkins.move(to: start)
+                    catkins.addQuadCurve(to: CGPoint(x: start.x + out * 1.5 * unit, y: start.y + long),
+                                         control: CGPoint(x: start.x + out * 2 * unit, y: start.y + long * 0.4))
+                }
             }
         }
 
@@ -297,12 +463,17 @@ struct StartPageForest: View {
         let branchLine = StrokeStyle(lineWidth: max(0.95 * unit, 0.7), lineCap: .round)
         let shootLine = StrokeStyle(lineWidth: max(0.6 * unit, 0.5), lineCap: .round)
         let markLine = StrokeStyle(lineWidth: 1.1 * unit, lineCap: .round)
+        let shootStrength: CGFloat = 0.14
+        let catkinLine = StrokeStyle(lineWidth: 1.1 * unit, lineCap: .round)
+        let catkinColor = RGB(hex: 0xC9A55A).color
         if isDark {
-            context.stroke(shoots, with: .color(palette.ink.opacity(0.14)), style: shootLine)
+            context.stroke(shoots, with: .color(palette.ink.opacity(shootStrength)), style: shootLine)
             context.stroke(branches, with: .color(palette.ink.opacity(0.32)), style: branchLine)
-            context.fill(leaves, with: .color(tint.opacity(0.3)))
-            context.fill(leaves, with: .color(palette.ink.opacity(0.08)))
-            context.fill(brightLeaves, with: .color(palette.ink.opacity(0.24)))
+            if let colors = leafColors {
+                context.fill(leaves, with: .color(colors.main.opacity(0.42)))
+                context.fill(brightLeaves, with: .color(colors.bright.opacity(0.4)))
+            }
+            context.stroke(catkins, with: .color(catkinColor.opacity(0.4)), style: catkinLine)
             // Over the page's own color first, so the trees behind the
             // trunk don't show through it.
             context.fill(trunk, with: .color(palette.canvas))
@@ -312,10 +483,13 @@ struct StartPageForest: View {
             context.fill(eyes, with: .color(palette.canvas.opacity(0.85)))
             context.stroke(marks, with: .color(palette.canvas.opacity(0.85)), style: markLine)
         } else {
-            context.stroke(shoots, with: .color(palette.ink.opacity(0.14)), style: shootLine)
+            context.stroke(shoots, with: .color(palette.ink.opacity(shootStrength)), style: shootLine)
             context.stroke(branches, with: .color(palette.ink.opacity(0.3)), style: branchLine)
-            context.fill(leaves, with: .color(tint.opacity(0.3)))
-            context.fill(brightLeaves, with: .color(tint.opacity(0.16)))
+            if let colors = leafColors {
+                context.fill(leaves, with: .color(colors.main.opacity(0.5)))
+                context.fill(brightLeaves, with: .color(colors.bright.opacity(0.4)))
+            }
+            context.stroke(catkins, with: .color(catkinColor.opacity(0.55)), style: catkinLine)
             context.fill(trunk, with: .color(.white))
             context.fill(shade, with: .color(palette.ink.opacity(0.07)))
             context.stroke(trunk, with: .color(palette.ink.opacity(0.2)), lineWidth: 0.6)
@@ -323,6 +497,49 @@ struct StartPageForest: View {
             context.fill(eyes, with: .color(palette.ink.opacity(0.6)))
             context.stroke(marks, with: .color(palette.ink.opacity(0.55)), style: markLine)
         }
+    }
+}
+
+/// The time of year the start page's forest dresses for.
+enum ForestSeason: String, CaseIterable {
+    case spring, summer, fall, winter
+
+    /// The season by the month, turned around south of the equator, which
+    /// the time zone gives away.
+    static func current(at date: Date = Date(), in zone: TimeZone = .current) -> ForestSeason {
+        #if DEBUG
+        // For screenshots: launch with `-startPageSeason winter`.
+        if let name = UserDefaults.standard.string(forKey: "startPageSeason"), let season = ForestSeason(rawValue: name) {
+            return season
+        }
+        #endif
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let north: ForestSeason = switch calendar.component(.month, from: date) {
+        case 3...5: .spring
+        case 6...8: .summer
+        case 9...11: .fall
+        default: .winter
+        }
+        guard isSouthern(zone) else { return north }
+        return switch north {
+        case .spring: .fall
+        case .summer: .winter
+        case .fall: .spring
+        case .winter: .summer
+        }
+    }
+
+    /// Time zones far enough south of the equator to have their seasons
+    /// the other way around.
+    static func isSouthern(_ zone: TimeZone) -> Bool {
+        let southern = ["Australia/", "Antarctica/", "Pacific/Auckland", "Pacific/Chatham", "Pacific/Norfolk",
+                        "America/Argentina/", "America/Buenos_Aires", "America/Santiago", "America/Punta_Arenas",
+                        "America/Montevideo", "America/Asuncion", "America/Sao_Paulo", "America/Campo_Grande",
+                        "Atlantic/Stanley", "Africa/Johannesburg", "Africa/Maseru", "Africa/Mbabane",
+                        "Africa/Windhoek", "Africa/Gaborone", "Africa/Maputo", "Indian/Mauritius", "Indian/Reunion",
+                        "Indian/Antananarivo"]
+        return southern.contains { zone.identifier.hasPrefix($0) }
     }
 }
 
