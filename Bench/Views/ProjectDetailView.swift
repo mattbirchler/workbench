@@ -97,6 +97,9 @@ private struct TabContent: View {
         } else if tab.kind == .file, let path = tab.filePath {
             FileView(project: project, path: path, monitor: files.monitor(for: project), tabID: tab.id, isFocused: isFocused)
                 .id("\(tab.id)\(path)")
+        } else if tab.kind == .review, let number = tab.review?.pullRequest {
+            PullRequestBriefView(project: project, monitor: monitors.monitor(for: project), number: number)
+                .id(tab.id)
         } else if tab.kind == .review, let target = tab.review {
             ReviewView(project: project, monitor: monitors.monitor(for: project), target: target, tabID: tab.id)
                 .id(tab.id)

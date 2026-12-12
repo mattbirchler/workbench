@@ -369,6 +369,9 @@ struct ReviewTarget: Codable, Hashable {
     /// Set to read through what one turn of a Claude tab changed, rather
     /// than a commit or the branch.
     var turn: Turn?
+    /// Set for a pull request's page: its number. The page explains the
+    /// pull request in plain words instead of showing a diff.
+    var pullRequest: Int?
 
     /// A turn of a Claude tab's conversation.
     struct Turn: Codable, Hashable {
@@ -384,6 +387,10 @@ struct ReviewTarget: Codable, Hashable {
 
     static func commit(_ commit: Commit) -> ReviewTarget {
         ReviewTarget(commit: commit.hash, title: commit.subject)
+    }
+
+    static func pullRequest(_ number: Int) -> ReviewTarget {
+        ReviewTarget(commit: nil, title: "Pull Request #\(number)", pullRequest: number)
     }
 
     static func branch(_ name: String?) -> ReviewTarget {

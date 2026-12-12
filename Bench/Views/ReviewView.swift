@@ -306,6 +306,8 @@ struct ReviewView: View {
         diff = next
         layout = DiffLayout(lines: next.lines)
         if currentFile == nil { currentFile = next.files.first?.path }
+        // A file asked for before its lines were here.
+        revealRequestedFile()
     }
 }
 

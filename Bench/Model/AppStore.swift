@@ -1258,7 +1258,7 @@ final class AppStore {
     /// the one already showing it, or a new tab right after the current one.
     func openReview(_ target: ReviewTarget, in projectID: UUID) {
         update(projectID) { project in
-            if let existing = project.tabs.first(where: { $0.review?.commit == target.commit && $0.review?.turn == target.turn && $0.kind == .review }) {
+            if let existing = project.tabs.first(where: { $0.review?.commit == target.commit && $0.review?.turn == target.turn && $0.review?.pullRequest == target.pullRequest && $0.kind == .review }) {
                 project.selectedTabID = existing.id
                 return
             }
@@ -1266,6 +1266,19 @@ final class AppStore {
             let current = project.tabs.firstIndex { $0.id == project.selectedTab?.id }
             project.tabs.insert(tab, at: current.map { $0 + 1 } ?? project.tabs.endIndex)
             project.selectedTabID = tab.id
+        }
+    }
+
+    /// Opens a pull request's page, and has its brief written if there
+    /// isn't one yet. Opening the page is the only thing that asks for
+    /// one: a brief that's gone out of date waits for its Update button.
+    func openPullRequestReview(_ pr: PullRequestInfo, in projectID: UUID, baseRef: String?) {
+        openReview(.pullRequest(pr.number), in: projectID)
+        guard let project = project(projectID) else { return }
+        let briefs = PullRequestBriefs.shared
+        if briefs.brief(for: project, number: pr.number) == nil {
+            briefs.write(for: project, pullRequest: pr, baseRef: baseRef ?? project.baseRef,
+                         profile: ClaudeAccounts.shared.profile(claudeAccountID(for: projectID)))
         }
     }
 

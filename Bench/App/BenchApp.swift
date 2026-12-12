@@ -111,6 +111,10 @@ struct BenchApp: App {
             ReviewPreview.render(to: URL(fileURLWithPath: folder), repo: repo)
             exit(0)
         }
+        if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_PR_BRIEF"] {
+            PullRequestBriefPreview.render(to: URL(fileURLWithPath: folder))
+            exit(0)
+        }
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_TABS"] {
             TabStripPreview.render(to: URL(fileURLWithPath: folder))
             exit(0)
