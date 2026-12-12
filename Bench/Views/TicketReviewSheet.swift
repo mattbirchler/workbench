@@ -18,11 +18,14 @@ struct TicketReviewSheet: View {
                 VStack(spacing: 10) {
                     ForEach(model.tickets) { ticket in
                         TicketCard(ticket: binding(for: ticket.id), model: model)
+                            .transition(.opacity)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             }
-            .frame(height: min(max(listHeight, 1), 540))
+            .frame(height: min(listHeight > 0 ? listHeight : CGFloat(model.tickets.count) * 150, 540))
+            // A ticket taken off makes room, and the sheet follows.
+            .animation(Theme.Motion.state, value: model.tickets.map(\.id))
             .disabled(model.step == .starting)
 
             if let error = model.error {
@@ -30,6 +33,7 @@ struct TicketReviewSheet: View {
                     .font(.ui(size: 12))
                     .foregroundStyle(Theme.Status.failed)
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
 
             HStack {
@@ -40,18 +44,26 @@ struct TicketReviewSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .disabled(model.step == .starting)
                 Button(action: start) {
+                    // As on the Brain Dump sheet: the label rolls over to the work.
                     if model.step == .starting {
-                        ProgressView().controlSize(.small)
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(model.tickets.count == 1 ? "Starting agent…" : "Starting agents…")
+                        }
+                        .transition(.opacity)
                     } else {
                         Text(model.tickets.count == 1 ? "Start 1 Agent" : "Start \(model.tickets.count) Agents")
+                            .transition(.opacity)
                     }
                 }
+                .animation(Theme.Motion.state, value: model.step == .starting)
                 .buttonStyle(.prominent)
                 // ⌘↩, not Return: Return in a field mustn't start agents.
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(model.step == .starting || !model.canStart)
             }
         }
+        .animation(Theme.Motion.state, value: model.error)
         .padding(20)
         .frame(width: 620)
         .interactiveDismissDisabled(model.step == .starting)

@@ -17,11 +17,19 @@ struct SendTasksSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            switch model.step {
-            case .write, .splitting: write
-            case .review, .starting: review
+            // One step fades into the next as the sheet takes its new
+            // size, rather than the whole sheet cutting over.
+            if isReviewing {
+                VStack(alignment: .leading, spacing: 14) { review }
+                    .transition(.opacity)
+            } else {
+                VStack(alignment: .leading, spacing: 14) { write }
+                    .transition(.opacity)
             }
         }
+        .animation(Theme.Motion.layout, value: isReviewing)
+        .animation(Theme.Motion.state, value: model.error)
+        .animation(Theme.Motion.state, value: model.step == .splitting)
         .padding(20)
         .frame(width: 620)
         .interactiveDismissDisabled(model.step == .starting)
@@ -35,6 +43,8 @@ struct SendTasksSheet: View {
         .onDisappear { model.cancelSplit() }
         .modifier(RemoteReplies(model: model))
     }
+
+    private var isReviewing: Bool { model.step == .review || model.step == .starting }
 
     // MARK: Write
 
@@ -57,16 +67,20 @@ struct SendTasksSheet: View {
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.Status.failed)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
 
         ProjectIconGrid(projects: model.projects, remote: model.remote)
 
         HStack(spacing: 6) {
             if model.step == .splitting {
-                ProgressView().controlSize(.small)
-                Text("Reading your message and matching projects…")
-                    .font(.ui(size: 12))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading your message and matching projects…")
+                        .font(.ui(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
             }
             Spacer()
             Button("Cancel") { dismiss() }
@@ -121,7 +135,9 @@ struct SendTasksSheet: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             }
-            .frame(height: min(max(listHeight, 1), 540))
+            // Until it's measured, room for about what's coming, so the
+            // sheet doesn't open at nothing and jump.
+            .frame(height: min(listHeight > 0 ? listHeight : CGFloat(model.tasks.count) * 150, 540))
             // A task added or removed makes room, and the sheet follows.
             .animation(Theme.Motion.state, value: model.tasks.map(\.id))
             .disabled(model.step == .starting)
@@ -132,6 +148,7 @@ struct SendTasksSheet: View {
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.Status.failed)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
 
         HStack {

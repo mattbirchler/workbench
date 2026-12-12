@@ -77,6 +77,7 @@ struct NewAgentSheet: View {
                         .foregroundStyle(ActivityBackground.waiting)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 2)
+                        .transition(.opacity)
                 }
             }
 
@@ -85,6 +86,7 @@ struct NewAgentSheet: View {
                     .font(.ui(size: 12))
                     .foregroundStyle(Theme.Status.failed)
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
 
             HStack(spacing: 8) {
@@ -126,6 +128,9 @@ struct NewAgentSheet: View {
             }
             .animation(Theme.Motion.state, value: isCreating)
         }
+        // A problem or a warning makes room for itself and fades in.
+        .animation(Theme.Motion.state, value: error)
+        .animation(Theme.Motion.state, value: ticket.map { !LinearTask.branchKeepsLink(branch, to: $0) } ?? false)
         .padding(20)
         .frame(width: 500)
         // Over everything, so a picture dropped on the prompt is attached
