@@ -23,6 +23,7 @@ struct ActivityBackground: View {
     /// selected row's ring.
     var showsOutline = true
     @Environment(\.motionLevel) private var motionLevel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var flash = 0.0
     /// How far the finish's band of light has crossed the row: 0 at the
     /// leading edge, 1 once it's past the trailing one.
@@ -74,6 +75,7 @@ struct ActivityBackground: View {
             case .idle:
                 Color.clear
             }
+            if activity != .idle { depth }
         }
         // The same clock as the row resizing around it (SidebarMotion), so
         // the tint never lags behind the row's new height.
@@ -88,6 +90,32 @@ struct ActivityBackground: View {
             withAnimation(.easeOut(duration: FinishHighlight.flashDuration)) { flash = 0 }
             withAnimation(.easeInOut(duration: FinishHighlight.sweepDuration)) { sweep = 1 }
         }
+    }
+
+    /// A little depth over any tint, to match the shaped buttons: light
+    /// falling from above, so the tint reads as a soft raised tile rather
+    /// than a flat wash. It's made of light, not more of the state's color,
+    /// so every state keeps its true color. No shadow: a stack of rows with
+    /// shadows gets busy and blurs against the selected row's ring. It runs
+    /// top to bottom only, so it never competes with the done sweep.
+    @ViewBuilder private var depth: some View {
+        let dark = colorScheme == .dark
+        ZStack {
+            // A sheen on the upper half of the tile.
+            shape.fill(LinearGradient(colors: [.white.opacity(dark ? 0.07 : 0.3), .white.opacity(0)],
+                                      startPoint: .top, endPoint: .center))
+            if dark {
+                // The top edge catching the light, gone halfway down the sides.
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0)],
+                                                  startPoint: .top, endPoint: .center), lineWidth: 1)
+            } else {
+                // A white edge vanishes on a pale tint, so light mode
+                // settles the bottom edge a touch darker instead.
+                shape.strokeBorder(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.07)],
+                                                  startPoint: .center, endPoint: .bottom), lineWidth: 1)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// Claude at work, in the terminal theme's color (its accent, or its
