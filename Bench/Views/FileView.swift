@@ -20,6 +20,8 @@ struct FileView: View {
     @State private var content: FileContent?
     @State private var marks: [Int: ChangeMark] = [:]
     @State private var jump = ChangeJump()
+    /// Counts ⌘F presses while the text shows, to open its find bar.
+    @State private var findRequests = 0
     /// For a Markdown file, whether it shows as text rather than rendered.
     @AppStorage("markdownFilesShowSource") private var showsSource = false
 
@@ -55,6 +57,18 @@ struct FileView: View {
     private var change: FileChange? {
         guard let snapshot = repos.monitor(for: project).snapshot else { return nil }
         return (snapshot.unstaged + snapshot.staged + snapshot.againstBase).first { $0.path == path }
+    }
+
+    /// ⌘F opens the text's find bar even before the text has been
+    /// clicked, which is when the menu's Find has nothing to send it to.
+    /// Out of sight: the bar it opens is the control.
+    private var findShortcut: some View {
+        Button("Find") { findRequests += 1 }
+            .keyboardShortcut("f")
+            .disabled(!isFocused)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
     }
 
     var body: some View {
@@ -120,7 +134,8 @@ struct FileView: View {
                 MarkdownFileView(text: text, folder: url.deletingLastPathComponent(), openFile: openLinked, isFocused: isFocused)
             } else {
                 FileContentView(content: shown, path: path, marks: isEdited ? [:] : marks, jump: jump, onRunOut: runOut,
-                                editor: FileEditor(edit: edit))
+                                editor: FileEditor(edit: edit), findRequests: findRequests)
+                    .background { findShortcut }
             }
         }
         .background(TerminalTheme.shared.canvas)
@@ -369,6 +384,8 @@ struct FileContentView: View {
     var onRunOut: (Bool) -> Void = { _ in }
     /// Set to let the text be edited.
     var editor: FileEditor?
+    /// Goes up by one for each request to open the find bar.
+    var findRequests = 0
     @AppStorage("fileViewWraps") private var wraps = false
 
     var body: some View {
@@ -377,7 +394,8 @@ struct FileContentView: View {
             ProgressView().controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .text(let text):
-            CodeTextView(text: text, wraps: wraps, path: path, marks: marks, jump: jump, onRunOut: onRunOut, onEdit: editor?.edit)
+            CodeTextView(text: text, wraps: wraps, path: path, marks: marks, jump: jump, onRunOut: onRunOut, onEdit: editor?.edit,
+                         findRequests: findRequests)
         case .image(let data):
             ImageFileView(data: data)
         case .binary(let size):
@@ -439,11 +457,14 @@ struct CodeTextView: NSViewRepresentable {
     var onRunOut: (Bool) -> Void = { _ in }
     /// Called with the whole text after each edit. Nil is read only.
     var onEdit: ((String) -> Void)?
+    /// Goes up by one for each request to open the find bar.
+    var findRequests = 0
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         /// The text last sent off to be colored.
         var colored: String?
         var jump = 0
+        var findRequests = 0
         var onEdit: ((String) -> Void)?
         weak var container: CodeTextContainer?
         /// The coloring on its way, dropped when more is typed.
@@ -476,6 +497,7 @@ struct CodeTextView: NSViewRepresentable {
         view.setText(text)
         view.setWraps(wraps)
         context.coordinator.container = view
+        context.coordinator.findRequests = findRequests
         return view
     }
 
@@ -498,6 +520,10 @@ struct CodeTextView: NSViewRepresentable {
                 let forward = jump.forward
                 DispatchQueue.main.async { onRunOut(forward) }
             }
+        }
+        if findRequests != context.coordinator.findRequests {
+            context.coordinator.findRequests = findRequests
+            DispatchQueue.main.async { view.showFindBar() }
         }
         guard let path, context.coordinator.colored != text else { return }
         // While typing, wait for a pause rather than coloring every key.
@@ -689,6 +715,15 @@ final class CodeTextContainer: NSView {
         if !scrollView.hasHorizontalScroller {
             textView.textContainer?.containerSize = NSSize(width: scrollView.contentSize.width, height: .greatestFiniteMagnitude)
         }
+    }
+
+    /// Gives the text the keys and opens its find bar, as the menu's Find
+    /// would if the text already had them.
+    func showFindBar() {
+        window?.makeFirstResponder(textView)
+        let action = NSMenuItem()
+        action.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(action)
     }
 
     func setText(_ text: String) {
