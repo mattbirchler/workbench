@@ -227,13 +227,25 @@ struct PreviewView: View {
         HStack(spacing: 4) {
             button("chevron.left", help: "Back (⌘[)", disabled: !page.canGoBack) { page.goBack() }
             button("chevron.right", help: "Forward", disabled: !page.canGoForward) { page.goForward() }
-            if page.isLoading {
-                button("xmark", help: "Stop") { page.stopLoading() }
-            } else {
-                button("arrow.clockwise", help: "Reload (⌘R)", disabled: currentURL == nil) {
-                    if let failure { load(failure.url) } else { page.reload() }
+            // One button that changes its mark, so a quick local page
+            // doesn't make the control blink out and back.
+            button(page.isLoading ? "xmark" : "arrow.clockwise", help: page.isLoading ? "Stop" : "Reload (⌘R)",
+                   disabled: !page.isLoading && currentURL == nil) {
+                if page.isLoading { page.stopLoading() } else { reload() }
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .animation(Theme.Motion.state, value: page.isLoading)
+            // ⌘R only ever reloads, and only once the page has loaded, as
+            // before: it's its own unseen button, so it never means Stop.
+            .background {
+                if !page.isLoading {
+                    Button("Reload", action: reload)
+                        .keyboardShortcut("r")
+                        .disabled(currentURL == nil)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
                 }
-                .keyboardShortcut("r")
             }
 
             addressField
@@ -302,7 +314,10 @@ struct PreviewView: View {
             Rectangle()
                 .fill(Theme.accent)
                 .frame(width: proxy.size.width * max(0.08, page.estimatedProgress))
-                .animation(.easeOut(duration: 0.2), value: page.estimatedProgress)
+                // Forward only. A load starts at a tenth, and the line is
+                // put there at once: easing back to it from the last
+                // page's full width made the line run backwards first.
+                .animation(page.estimatedProgress > 0.11 ? .easeOut(duration: 0.2) : nil, value: page.estimatedProgress)
         }
         .frame(height: 2)
         .opacity(page.isLoading ? 1 : 0)
@@ -320,6 +335,10 @@ struct PreviewView: View {
             .opacity(0)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
+    }
+
+    private func reload() {
+        if let failure { load(failure.url) } else { page.reload() }
     }
 
     private func button(_ symbol: String, help: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
