@@ -148,7 +148,8 @@ final class PullRequestBriefs {
     /// when its last commit isn't on this Mac.
     nonisolated static func source(root: URL, head: String, baseRef: String?) async -> Source? {
         let client = GitClient(root: root)
-        guard await client.optionalString(["cat-file", "-e", "\(head)^{commit}"]) != nil else { return nil }
+        // Prints the hash when the commit is here, and nothing when it isn't.
+        guard await client.optionalString(["rev-parse", "--verify", "--quiet", "\(head)^{commit}"]) != nil else { return nil }
         var base: String?
         for candidate in [baseRef, await client.defaultBase()].compactMap({ $0 }) where base == nil {
             base = await client.optionalString(["merge-base", candidate, head])?.trimmingCharacters(in: .whitespacesAndNewlines)

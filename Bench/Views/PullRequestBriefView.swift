@@ -79,7 +79,7 @@ struct PullRequestBriefView: View {
                 ProgressView().controlSize(.small)
                 Text("Reading pull request #\(String(number))")
                     .font(Theme.TypeScale.font(Theme.TypeScale.title, weight: .semibold))
-                Text("Usually about 10 seconds. You can keep working in other tabs.")
+                Text("Usually under a minute. You can keep working in other tabs.")
                     .font(Theme.TypeScale.font(Theme.TypeScale.ui))
                     .foregroundStyle(.secondary)
             }
