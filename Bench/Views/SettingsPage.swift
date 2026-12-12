@@ -308,6 +308,7 @@ struct SettingsPage: View {
                     }
                     content
                 }
+                .revealsSettingsGroups()
                 .padding(28)
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -418,6 +419,26 @@ struct SettingsScroll<Content: View>: View {
     }
 }
 
+/// The switches that show or hide whole groups of settings. Flipping one
+/// opens its groups out and moves the rest of the page down with them,
+/// rather than the page jumping to its new length.
+private struct RevealsSettingsGroups: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @Environment(Companion.self) private var companion
+
+    func body(content: Content) -> some View {
+        content.animation(Theme.Motion.layout, value: [
+            companion.isEnabled, companion.relay.isOn, Dictation.shared.isEnabled,
+            store.grouping == .activity, TerminalTheme.shared.source == .builtIn,
+        ])
+    }
+}
+
+extension View {
+    /// For the stack that holds a settings page's groups.
+    func revealsSettingsGroups() -> some View { modifier(RevealsSettingsGroups()) }
+}
+
 /// A titled panel of rows, with an optional note under it.
 struct SettingsGroup<Content: View>: View {
     var title: String?
@@ -437,8 +458,11 @@ struct SettingsGroup<Content: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Group(subviews: content) { rows in
-                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                        if index > 0 { Divider().opacity(0.6) }
+                    // By the row's own identity, not its place in the list:
+                    // rows a switch adds fade in under it, and the ones
+                    // already there keep their state.
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider().opacity(0.6) }
                         row
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14)

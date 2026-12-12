@@ -41,7 +41,6 @@ struct DictationSettings: View {
                 }
             }
         }
-        .animation(Theme.Motion.layout, value: dictation.isEnabled)
         .onAppear { dictation.requestMicrophoneIfEnabled() }
         if dictation.isEnabled {
             SettingsGroup(title: "Cleanup",

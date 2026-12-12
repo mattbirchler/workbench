@@ -35,6 +35,7 @@ struct AppearanceSettingsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .revealsSettingsGroups()
         .background(TerminalTheme.shared.canvas)
         .navigationTitle("Settings")
     }
