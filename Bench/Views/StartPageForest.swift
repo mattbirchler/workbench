@@ -69,41 +69,41 @@ struct StartPageForest: View {
         switch season {
         case .spring:
             isDark
-                ? LeafPalette(shadow: RGB(hex: 0x3D5B3E).color,
-                              main: RGB(hex: 0x6B9A5A).color,
-                              bright: RGB(hex: 0x9FBD7C).color,
-                              accent: RGB(hex: 0x82AB66).color)
-                : LeafPalette(shadow: RGB(hex: 0x567B4F).color,
-                              main: RGB(hex: 0x739E5C).color,
-                              bright: RGB(hex: 0x9EC07C).color,
-                              accent: RGB(hex: 0x84AC68).color)
+                ? LeafPalette(shadow: RGB(hex: 0x3F5640).color,
+                              main: RGB(hex: 0x678D5B).color,
+                              bright: RGB(hex: 0x94AE79).color,
+                              accent: RGB(hex: 0x7B9C66).color)
+                : LeafPalette(shadow: RGB(hex: 0x5E7A58).color,
+                              main: RGB(hex: 0x769666).color,
+                              bright: RGB(hex: 0x9BB582).color,
+                              accent: RGB(hex: 0x84A370).color)
         case .summer:
             isDark
-                ? LeafPalette(shadow: RGB(hex: 0x224434).color,
-                              main: RGB(hex: 0x3A6B4A).color,
-                              bright: RGB(hex: 0x629268).color,
-                              accent: RGB(hex: 0x497C56).color)
-                : LeafPalette(shadow: RGB(hex: 0x345B44).color,
-                              main: RGB(hex: 0x487A56).color,
-                              bright: RGB(hex: 0x709C70).color,
-                              accent: RGB(hex: 0x588B63).color)
+                ? LeafPalette(shadow: RGB(hex: 0x264135).color,
+                              main: RGB(hex: 0x3E644B).color,
+                              bright: RGB(hex: 0x618767).color,
+                              accent: RGB(hex: 0x4C7357).color)
+                : LeafPalette(shadow: RGB(hex: 0x3D5B49).color,
+                              main: RGB(hex: 0x50785C).color,
+                              bright: RGB(hex: 0x739675).color,
+                              accent: RGB(hex: 0x5E8768).color)
         case .fall:
             isDark
-                ? LeafPalette(shadow: RGB(hex: 0x7D4A28).color,
-                              main: RGB(hex: 0xBA8B3E).color,
-                              bright: RGB(hex: 0xD4B064).color,
-                              accent: RGB(hex: 0xAD5E34).color)
-                : LeafPalette(shadow: RGB(hex: 0x8F5630).color,
-                              main: RGB(hex: 0xBF8938).color,
-                              bright: RGB(hex: 0xD6AC58).color,
-                              accent: RGB(hex: 0xB26038).color)
+                ? LeafPalette(shadow: RGB(hex: 0x73492E).color,
+                              main: RGB(hex: 0xAA8344).color,
+                              bright: RGB(hex: 0xC2A366).color,
+                              accent: RGB(hex: 0x9E5E3B).color)
+                : LeafPalette(shadow: RGB(hex: 0x85583A).color,
+                              main: RGB(hex: 0xB08442).color,
+                              bright: RGB(hex: 0xC7A35F).color,
+                              accent: RGB(hex: 0xA66242).color)
         case .winter:
             nil
         }
     }
 
-    private var snowHighlight: Color { isDark ? RGB(hex: 0xD4DFEE).color : RGB(hex: 0xFAFCFF).color }
-    private var snowShadow: Color { isDark ? RGB(hex: 0x7E94B0).color : RGB(hex: 0xBCCAD9).color }
+    private var snowHighlight: Color { isDark ? RGB(hex: 0xC8D4E6).color : RGB(hex: 0xFAFCFF).color }
+    private var snowShadow: Color { isDark ? RGB(hex: 0x758AA6).color : RGB(hex: 0xC2CEDC).color }
 
     // MARK: Drawing
 
@@ -169,7 +169,7 @@ struct StartPageForest: View {
             context.fill(far.trees, with: .color(palette.ink.opacity(0.065)))
         }
         if season == .winter {
-            drawPineSnow(far.snow, strength: isDark ? 0.09 : 0.34, shadowStrength: isDark ? 0 : 0.10,
+            drawPineSnow(far.snow, strength: isDark ? 0.07 : 0.30, shadowStrength: isDark ? 0 : 0.08,
                          unit: unit, in: &context)
         }
 
@@ -198,7 +198,7 @@ struct StartPageForest: View {
             context.fill(mid.trees, with: .color(palette.ink.opacity(0.11)))
         }
         if season == .winter {
-            drawPineSnow(mid.snow, strength: isDark ? 0.17 : 0.56, shadowStrength: isDark ? 0.04 : 0.16,
+            drawPineSnow(mid.snow, strength: isDark ? 0.14 : 0.48, shadowStrength: isDark ? 0.03 : 0.13,
                          unit: unit, in: &context)
         }
 
@@ -225,7 +225,7 @@ struct StartPageForest: View {
         // 7. Seasonal foreground dressing (snowdrifts, fallen leaves, ferns & wildflowers).
         switch season {
         case .winter:
-            drawPineSnow(near.snow, strength: isDark ? 0.32 : 0.86, shadowStrength: isDark ? 0.07 : 0.22,
+            drawPineSnow(near.snow, strength: isDark ? 0.25 : 0.78, shadowStrength: isDark ? 0.05 : 0.18,
                          unit: unit, in: &context)
             snowyGround(size: size, unit: unit, in: &context)
         case .fall:
@@ -278,12 +278,12 @@ struct StartPageForest: View {
         let back = driftPath(baseDepth: 15.5, phase: 0.9, amp: 4.5)
         context.fill(back.fill, with: .color(palette.canvas))
         if isDark {
-            let backGrad = Gradient(colors: [snowShadow.opacity(0.17), snowShadow.opacity(0.06)])
+            let backGrad = Gradient(colors: [snowShadow.opacity(0.13), snowShadow.opacity(0.05)])
             context.fill(back.fill, with: .linearGradient(backGrad,
                                                           startPoint: CGPoint(x: 0, y: size.height - 22 * unit),
                                                           endPoint: CGPoint(x: 0, y: size.height)))
         } else {
-            let backGrad = Gradient(colors: [snowShadow.opacity(0.24), snowShadow.opacity(0.10)])
+            let backGrad = Gradient(colors: [snowShadow.opacity(0.20), snowShadow.opacity(0.08)])
             context.fill(back.fill, with: .linearGradient(backGrad,
                                                           startPoint: CGPoint(x: 0, y: size.height - 22 * unit),
                                                           endPoint: CGPoint(x: 0, y: size.height)))
@@ -293,17 +293,17 @@ struct StartPageForest: View {
         let front = driftPath(baseDepth: 10.5, phase: 2.6, amp: 3.8)
         context.fill(front.fill, with: .color(palette.canvas))
         if isDark {
-            let frontGrad = Gradient(colors: [snowHighlight.opacity(0.25), snowShadow.opacity(0.10)])
+            let frontGrad = Gradient(colors: [snowHighlight.opacity(0.20), snowShadow.opacity(0.08)])
             context.fill(front.fill, with: .linearGradient(frontGrad,
                                                            startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
                                                            endPoint: CGPoint(x: 0, y: size.height)))
-            context.stroke(front.crest, with: .color(snowHighlight.opacity(0.15)), lineWidth: 0.85 * unit)
+            context.stroke(front.crest, with: .color(snowHighlight.opacity(0.12)), lineWidth: 0.85 * unit)
         } else {
-            let frontGrad = Gradient(colors: [snowHighlight, snowShadow.opacity(0.20)])
+            let frontGrad = Gradient(colors: [snowHighlight, snowShadow.opacity(0.16)])
             context.fill(front.fill, with: .linearGradient(frontGrad,
                                                            startPoint: CGPoint(x: 0, y: size.height - 16 * unit),
                                                            endPoint: CGPoint(x: 0, y: size.height)))
-            context.stroke(front.crest, with: .color(snowShadow.opacity(0.22)), lineWidth: 0.75 * unit)
+            context.stroke(front.crest, with: .color(snowShadow.opacity(0.18)), lineWidth: 0.75 * unit)
         }
     }
 
@@ -340,9 +340,9 @@ struct StartPageForest: View {
                 gold.addPath(leaf, transform: placed)
             }
         }
-        context.fill(gold, with: .color(colors.main.opacity(isDark ? 0.34 : 0.44)))
-        context.fill(bright, with: .color(colors.bright.opacity(isDark ? 0.30 : 0.38)))
-        context.fill(rust, with: .color(colors.accent.opacity(isDark ? 0.32 : 0.40)))
+        context.fill(gold, with: .color(colors.main.opacity(isDark ? 0.27 : 0.35)))
+        context.fill(bright, with: .color(colors.bright.opacity(isDark ? 0.24 : 0.30)))
+        context.fill(rust, with: .color(colors.accent.opacity(isDark ? 0.25 : 0.32)))
     }
 
     /// Low woodland ferns and soft grass tufts along the foreground floor.
@@ -425,12 +425,12 @@ struct StartPageForest: View {
             }
             x += random.next(34, 72) * unit
         }
-        let creamColor = isDark ? RGB(hex: 0xE6DFD2).color : RGB(hex: 0xC49C62).color
-        let blushColor = isDark ? RGB(hex: 0xDEB8CC).color : RGB(hex: 0xC988A4).color
-        let yellowColor = isDark ? RGB(hex: 0xDFCE82).color : RGB(hex: 0xC4A84A).color
-        context.fill(cream, with: .color(creamColor.opacity(isDark ? 0.32 : 0.42)))
-        context.fill(blush, with: .color(blushColor.opacity(isDark ? 0.36 : 0.48)))
-        context.fill(buttercup, with: .color(yellowColor.opacity(isDark ? 0.34 : 0.44)))
+        let creamColor = isDark ? RGB(hex: 0xDDD6CA).color : RGB(hex: 0xB89868).color
+        let blushColor = isDark ? RGB(hex: 0xD2B2C2).color : RGB(hex: 0xBE8BA0).color
+        let yellowColor = isDark ? RGB(hex: 0xD0C284).color : RGB(hex: 0xB8A054).color
+        context.fill(cream, with: .color(creamColor.opacity(isDark ? 0.25 : 0.34)))
+        context.fill(blush, with: .color(blushColor.opacity(isDark ? 0.28 : 0.38)))
+        context.fill(buttercup, with: .color(yellowColor.opacity(isDark ? 0.26 : 0.35)))
     }
 
     // MARK: Pines
@@ -977,53 +977,53 @@ struct StartPageForest: View {
 
         // 1. Back leafy shadow foliage (gives lush depth with real leaf edges, never circles).
         if let colors = leafPalette {
-            let shadowAlpha = (isDark ? 0.25 : 0.22) * depth
+            let shadowAlpha = (isDark ? 0.20 : 0.17) * depth
             context.fill(canopyShadow, with: .color(colors.shadow.opacity(shadowAlpha)))
         }
 
         // 2. Two-tone branching: fine dark twigs, medium secondary forks, paler primary limbs.
         let primaryLimbColor = isDark
-            ? RGB(hex: 0xC2CBD8).color.opacity((season == .winter ? 0.38 : 0.30) * depth)
-            : palette.ink.opacity((season == .winter ? 0.28 : 0.23) * depth)
+            ? RGB(hex: 0xBAC4D2).color.opacity((season == .winter ? 0.32 : 0.25) * depth)
+            : palette.ink.opacity((season == .winter ? 0.24 : 0.20) * depth)
         let secondaryLimbColor = isDark
-            ? palette.ink.opacity((season == .winter ? 0.27 : 0.22) * depth)
-            : palette.ink.opacity((season == .winter ? 0.32 : 0.26) * depth)
+            ? palette.ink.opacity((season == .winter ? 0.23 : 0.18) * depth)
+            : palette.ink.opacity((season == .winter ? 0.27 : 0.22) * depth)
         let twigColor = isDark
-            ? palette.ink.opacity((season == .winter ? 0.18 : 0.13) * depth)
-            : palette.ink.opacity((season == .winter ? 0.20 : 0.14) * depth)
+            ? palette.ink.opacity((season == .winter ? 0.15 : 0.11) * depth)
+            : palette.ink.opacity((season == .winter ? 0.17 : 0.12) * depth)
         context.stroke(twigs, with: .color(twigColor), style: twigStyle)
         context.fill(secondaryLimbs, with: .color(secondaryLimbColor))
         context.fill(primaryLimbs, with: .color(primaryLimbColor))
 
         // 3. Paper-birch trunk (opaque over trees behind it, with 3D shading and bark marks).
         if isDark {
-            let barkBase = RGB(hex: 0xD2DAE4).color
+            let barkBase = RGB(hex: 0xCCD4DF).color
             let barkDark = RGB(hex: 0x222732).color
             context.fill(trunk, with: .color(palette.canvas))
-            context.fill(trunk, with: .color(barkBase.opacity(0.44 * depth)))
-            context.fill(highlight, with: .color(Color.white.opacity(0.08 * depth)))
+            context.fill(trunk, with: .color(barkBase.opacity(0.37 * depth)))
+            context.fill(highlight, with: .color(Color.white.opacity(0.06 * depth)))
             context.fill(shade, with: .color(palette.canvas.opacity(0.42)))
             context.fill(foot, with: .color(palette.canvas.opacity(0.76)))
-            context.fill(knots, with: .color(barkDark.opacity(0.74)))
-            context.stroke(faintMarks, with: .color(barkDark.opacity(0.36)), style: faintMarkStyle)
-            context.stroke(lenticels, with: .color(barkDark.opacity(0.68)), style: lenticelStyle)
+            context.fill(knots, with: .color(barkDark.opacity(0.70)))
+            context.stroke(faintMarks, with: .color(barkDark.opacity(0.32)), style: faintMarkStyle)
+            context.stroke(lenticels, with: .color(barkDark.opacity(0.64)), style: lenticelStyle)
         } else {
             let barkPaper = RGB(hex: 0xFCFBF8).color
             let barkMark = RGB(hex: 0x3D3A36).color
             context.fill(trunk, with: .color(barkPaper))
-            context.fill(shade, with: .color(palette.ink.opacity(0.09 * depth)))
-            context.stroke(trunk, with: .color(palette.ink.opacity(0.19 * depth)), lineWidth: 0.65)
-            context.fill(foot, with: .color(barkMark.opacity(0.46 * depth)))
-            context.fill(knots, with: .color(barkMark.opacity(0.50 * depth)))
-            context.stroke(faintMarks, with: .color(barkMark.opacity(0.22 * depth)), style: faintMarkStyle)
-            context.stroke(lenticels, with: .color(barkMark.opacity(0.46 * depth)), style: lenticelStyle)
+            context.fill(shade, with: .color(palette.ink.opacity(0.08 * depth)))
+            context.stroke(trunk, with: .color(palette.ink.opacity(0.16 * depth)), lineWidth: 0.65)
+            context.fill(foot, with: .color(barkMark.opacity(0.40 * depth)))
+            context.fill(knots, with: .color(barkMark.opacity(0.44 * depth)))
+            context.stroke(faintMarks, with: .color(barkMark.opacity(0.19 * depth)), style: faintMarkStyle)
+            context.stroke(lenticels, with: .color(barkMark.opacity(0.40 * depth)), style: lenticelStyle)
         }
 
         // 4. Crisp layered birch leaves & highlights (draped lightly over upper trunk & limbs).
         if let colors = leafPalette {
-            let mainAlpha = (isDark ? 0.36 : 0.44) * depth
-            let brightAlpha = (isDark ? 0.34 : 0.40) * depth
-            let accentAlpha = (isDark ? 0.33 : 0.38) * depth
+            let mainAlpha = (isDark ? 0.28 : 0.35) * depth
+            let brightAlpha = (isDark ? 0.26 : 0.31) * depth
+            let accentAlpha = (isDark ? 0.25 : 0.30) * depth
             context.fill(canopyMain, with: .color(colors.main.opacity(mainAlpha)))
             context.fill(canopyAccent, with: .color(colors.accent.opacity(accentAlpha)))
             context.fill(canopyBright, with: .color(colors.bright.opacity(brightAlpha)))
@@ -1031,9 +1031,9 @@ struct StartPageForest: View {
 
         // 5. Spring catkins or delicate winter snow slivers resting along upper limb crotches.
         if season == .spring {
-            context.stroke(catkins, with: .color(catkinColor.opacity(isDark ? 0.36 : 0.46)), style: catkinStyle)
+            context.stroke(catkins, with: .color(catkinColor.opacity(isDark ? 0.28 : 0.36)), style: catkinStyle)
         } else if season == .winter {
-            drawPineSnow(forkSnow, strength: isDark ? 0.30 : 0.78, shadowStrength: isDark ? 0.04 : 0.16,
+            drawPineSnow(forkSnow, strength: isDark ? 0.24 : 0.70, shadowStrength: isDark ? 0.03 : 0.13,
                          unit: unit, in: &context)
         }
     }
