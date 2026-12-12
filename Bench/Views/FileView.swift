@@ -117,7 +117,7 @@ struct FileView: View {
             // The marks are for the file on disk, so they'd sit on the
             // wrong lines beside unsaved edits.
             if showsRendered, case .text(let text) = shown {
-                MarkdownFileView(text: text, folder: url.deletingLastPathComponent(), openFile: openLinked)
+                MarkdownFileView(text: text, folder: url.deletingLastPathComponent(), openFile: openLinked, isFocused: isFocused)
             } else {
                 FileContentView(content: shown, path: path, marks: isEdited ? [:] : marks, jump: jump, onRunOut: runOut,
                                 editor: FileEditor(edit: edit))
