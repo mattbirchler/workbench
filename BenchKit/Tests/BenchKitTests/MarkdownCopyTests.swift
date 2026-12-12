@@ -98,4 +98,28 @@ import AppKit
     #expect(pasteboard.string(forType: .string) == "# Title\n\nSee [docs](https://a.com)")
     #expect(pasteboard.string(forType: .html) == "<meta charset=\"utf-8\"><h1>Title</h1>\n<p>See <a href=\"https://a.com\">docs</a></p>")
 }
+/// A point in the middle of a character, in the view's space.
+@MainActor private func point(at index: Int, in view: ProseNSTextView) -> NSPoint {
+    let layout = view.layoutManager!, container = view.textContainer!
+    let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
+    let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+    return NSPoint(x: rect.midX + view.textContainerOrigin.x, y: rect.midY + view.textContainerOrigin.y)
+}
+
+// A press inside a selection would drag it into the message box (BIR-699).
+@MainActor @Test func aPressInsideTheSelectionLetsGoOfIt() {
+    let view = ProseNSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    view.textStorage?.setAttributedString(prose("**What makes it interesting** is speed"))
+    view.setSelectedRange(NSRange(location: 0, length: 10))
+    view.releaseSelection(under: point(at: 4, in: view))
+    #expect(view.selectedRange().length == 0)
+}
+
+@MainActor @Test func aPressOutsideTheSelectionLeavesItToTheTextView() {
+    let view = ProseNSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    view.textStorage?.setAttributedString(prose("**What makes it interesting** is speed"))
+    view.setSelectedRange(NSRange(location: 0, length: 4))
+    view.releaseSelection(under: point(at: 30, in: view))
+    #expect(view.selectedRange() == NSRange(location: 0, length: 4))
+}
 #endif
