@@ -64,8 +64,7 @@ struct TicketReviewSheet: View {
             }
         }
         .animation(Theme.Motion.state, value: model.error)
-        .padding(20)
-        .frame(width: 620)
+        .sheetFrame(.wide)
         .interactiveDismissDisabled(model.step == .starting)
     }
 

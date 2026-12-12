@@ -85,9 +85,7 @@ struct ShortcutEditor: View {
                 .disabled(!canSave)
             }
         }
-        .padding(20)
-        .frame(width: 440)
-        .terminalSheet()
+        .sheetFrame(.compact)
     }
 }
 
@@ -176,9 +174,7 @@ struct ClaudeActionEditor: View {
                 .disabled(!canSave)
             }
         }
-        .padding(20)
-        .frame(width: 480)
-        .terminalSheet()
+        .sheetFrame(.regular)
     }
 
     /// Asks first: the message is something you wrote, and it goes with it.

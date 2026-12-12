@@ -173,9 +173,7 @@ struct RemoteNewAgentSheet: View {
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isStarting)
             }
         }
-        .padding(20)
-        .frame(width: 480)
-        .terminalSheet()
+        .sheetFrame(.regular)
         .onAppear {
             client?.clearLastProblem()
             promptFocused = true

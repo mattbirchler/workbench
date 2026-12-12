@@ -131,8 +131,7 @@ struct NewAgentSheet: View {
         // A problem or a warning makes room for itself and fades in.
         .animation(Theme.Motion.state, value: error)
         .animation(Theme.Motion.state, value: ticket.map { !LinearTask.branchKeepsLink(branch, to: $0) } ?? false)
-        .padding(20)
-        .frame(width: 500)
+        .sheetFrame(.regular)
         // Over everything, so a picture dropped on the prompt is attached
         // and its path isn't typed in.
         .overlay {
@@ -140,7 +139,6 @@ struct NewAgentSheet: View {
                 attachments += RemoteAttachment.pasted(from: pasteboard, numberedFrom: attachments.count + 1)
             }
         }
-        .terminalSheet()
         .onChange(of: prompt) { _, text in
             // An issue names the branch itself, whatever is typed after.
             if !branchEdited, issue == nil, ticket == nil { branch = suggestedBranch(from: text) }

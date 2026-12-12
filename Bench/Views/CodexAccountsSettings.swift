@@ -191,8 +191,7 @@ struct CodexSignInSheet: View {
                     .keyboardShortcut(signedIn ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: CodexAccounts.loginCommand(account)) }
             let profile = account
@@ -250,9 +249,7 @@ struct AddCodexAccountSheet: View {
             case .projects: projectsStep
             }
         }
-        .padding(22)
-        .frame(width: 600)
-        .terminalSheet()
+        .sheetFrame(.wide)
         .onDisappear { terminal?.close() }
     }
 
@@ -265,7 +262,7 @@ struct AddCodexAccountSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").font(.ui(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 TextField("Work", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .flatTextField()
                     .onSubmit(next)
             }
             Toggle(isOn: $shares) {

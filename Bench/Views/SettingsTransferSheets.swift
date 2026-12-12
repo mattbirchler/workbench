@@ -101,9 +101,7 @@ struct ExportSettingsSheet: View {
                     .disabled(chosen.isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 520)
-        .terminalSheet()
+        .sheetFrame(.regular)
     }
 
     private func export() {
@@ -162,9 +160,7 @@ struct ImportSettingsSheet: View {
                     .disabled(chosen.isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 520)
-        .terminalSheet()
+        .sheetFrame(.regular)
         .onAppear { chosen = Set(sections) }
     }
 

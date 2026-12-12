@@ -30,8 +30,7 @@ struct SendTasksSheet: View {
         .animation(Theme.Motion.layout, value: isReviewing)
         .animation(Theme.Motion.state, value: model.error)
         .animation(Theme.Motion.state, value: model.step == .splitting)
-        .padding(20)
-        .frame(width: 620)
+        .sheetFrame(.wide)
         .interactiveDismissDisabled(model.step == .starting)
         .onAppear {
             model.load(from: store)

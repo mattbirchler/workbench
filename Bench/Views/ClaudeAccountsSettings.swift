@@ -415,9 +415,7 @@ struct AddAccountSheet: View {
             case .projects: projectsStep
             }
         }
-        .padding(22)
-        .frame(width: 600)
-        .terminalSheet()
+        .sheetFrame(.wide)
         .onDisappear { terminal?.close() }
     }
 
@@ -430,7 +428,7 @@ struct AddAccountSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").font(.ui(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 TextField("Work", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .flatTextField()
                     .onSubmit(next)
             }
             Toggle(isOn: $shares) {

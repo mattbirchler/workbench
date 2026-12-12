@@ -47,8 +47,7 @@ struct ClaudeSignInSheet: View {
                     .keyboardShortcut(signedIn ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(account: account) }
             Analytics.capture(.claudeSignInStarted, ["from": from])

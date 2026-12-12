@@ -52,8 +52,7 @@ struct AgentSetupSheet: View {
                     .keyboardShortcut(finished ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: command) }
             Analytics.capture(.agentSetupStarted, ["agent": agent.id.rawValue, "action": action == .install ? "install" : "sign_in"])
@@ -140,7 +139,6 @@ struct AgentSetupButton: View {
                     isOpen = false
                     Task { await SetupCheck.shared.run(rescan: true) }
                 }
-                .terminalSheet()
             }
     }
 }
