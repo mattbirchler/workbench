@@ -6,6 +6,24 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.13</title>
+      <pubDate>Sat, 12 Dec 2026 19:51:15 GMT</pubDate>
+      <sparkle:version>80</sparkle:version>
+      <sparkle:shortVersionString>0.13</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Workbench 0.13 is a big one! The app looks softer, moves better, and Antigravity support is a lot more complete.</p>
+<p><strong>A softer look.</strong> The glass is gone. The message box, command bar, sidebar meters, banners, toasts, and alerts now sit on solid surfaces that are raised just a bit, so what&#x27;s behind them never bleeds through. Buttons share one style across the app, and sheets all have the same frame. The new tab page also got a little forest along the bottom.</p>
+<p><img src="https://workbenchapp.dev/images/0.13/start-dark.png" alt="The new tab page in dark mode, with the Start Claude button, the other agents and tools as softer buttons, and a forest along the bottom." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Better animations.</strong> Lots of little things move now instead of popping. Rows fade out when they leave, counts roll when they change, checklist steps ease as they tick over, and every disclosure folds the same way. Sidebar rows, tabs, and buttons also respond when you press them.</p>
+<p><strong>Antigravity grew up.</strong> Subagents show up live in the sidebar and the chat, you can attach pictures, and diffs work in the chat, Last turn, and Review. Past Sessions has real titles and includes worktree sessions, slash commands and skills show up in the message box, and you can pick the model before your first message. It&#x27;s still a beta since side questions aren&#x27;t there yet, but it&#x27;s much closer to Claude and Codex now.</p>
+<p><img src="https://workbenchapp.dev/images/0.13/antigravity.png" alt="An Antigravity chat in Workbench with subagents running in the right sidebar." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Workbench runs on Intel Macs now.</li><li>⌘F finds text in Markdown files, in both Preview and Source.</li><li>You can choose which browser opens links you click.</li><li>A new setting hides the list of files the last turn changed.</li><li>Selecting text in the chat works properly when you press on text that&#x27;s already selected.</li><li>Review shows up for open pull requests even when Merge isn&#x27;t available.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.13-80/Workbench-0.13-80.zip" type="application/octet-stream" sparkle:edSignature="2l25in4GhW08V9drqECRVjdSIJ7sGd2F5Tas8uLWjc8auEc4jglgxmNtPdsRVuOol4GTbN1CSuep6hkHxkkPBA==" length="68558084"/>
+    </item>
+    <item>
       <title>Workbench 0.12.1</title>
       <pubDate>Fri, 11 Dec 2026 18:19:20 GMT</pubDate>
       <sparkle:version>79</sparkle:version>

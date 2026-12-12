@@ -90,6 +90,15 @@
   const chatTab = $('[data-view="chat"]');
   const diffTab = $('[data-view="diff"]');
   const spark = '<svg class="spark" aria-hidden="true"><use href="#spark"/></svg>';
+  const svg = (d, box = 16) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${d}</svg>`;
+  const icon = {
+    commit: svg('<circle cx="8" cy="8" r="6.2"/><path d="m5.4 8.2 1.8 1.8 3.4-3.6"/>'),
+    push: svg('<circle cx="8" cy="8" r="6.2"/><path d="M8 11V5.2M5.6 7.4 8 5l2.4 2.4"/>'),
+    attach: svg('<path d="m10.5 5-4.6 4.7a1.3 1.3 0 0 0 1.9 1.8l5-5.1a2.6 2.6 0 0 0-3.7-3.7L4 7.9a3.9 3.9 0 0 0 5.5 5.5l3.9-3.9"/>'),
+    slash: svg('<circle cx="8" cy="8" r="6.2"/><path d="m5.5 10.5 5-5"/>'),
+    updown: svg('<path d="m5 6 3-3 3 3M5 10l3 3 3-3"/>'),
+    up: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>'),
+  };
   let answer = null;
   let active = "claude";
   let built = false;
@@ -148,9 +157,9 @@
       </section>
       <section><strong><svg aria-hidden="true"><use href="#branch"/></svg> ${s.branch}</strong> → main
         <div class="branch-status">Not pushed yet</div>
-        <div class="actions"><b>Commit</b><b>Push</b></div>
+        <div class="actions"><b class="sb sb-primary">${icon.commit}Commit</b><b class="sb">${icon.push}Push</b></div>
       </section>
-      <section><div class="scope"><strong>All changes ${files.length}</strong> Last turn</div>
+      <section><div class="scope"><strong>All changes ${files.length}</strong> Last turn ${files.length}<span class="review">Review</span></div>
         <strong>⌄ Unstaged</strong> ${files.length}<em>+${total}</em>${changes}
       </section>`;
 
@@ -167,12 +176,13 @@
         <p>${spark}${answered ? result : s.followUp}</p>
         ${waiting ? "" : `<div class="command"><code>${s.command}</code> ${done || buildPassed ? `<em>${skipped ? "Skipped" : "✓ Passed"}</em>` : spark}</div>`}
       </div>
-      ${waiting ? `<div class="permission"><strong>Codex wants to run</strong><code>${s.command}</code>
-        <button data-answer="deny">Deny</button><button data-answer="allow">Allow</button></div>` :
-        `<div class="composer">
-          ${done ? "" : `<strong>●　${$("[data-action]").textContent}</strong>`}
-          ${done ? "Message " + s.name : "Queue a message for when Claude finishes this step"}
-          <div><span>${$("small", model).textContent} ⌃</span> ${done ? "↑" : "◼"}</div>
+      ${waiting ? `<div class="permission plate"><strong>Codex wants to run</strong><code>${s.command}</code>
+        <div class="answers"><button class="sb" data-answer="deny">Deny</button><button class="sb sb-answer" data-answer="allow">Allow</button></div></div>` :
+        `<div class="composer plate">
+          ${done ? "" : `<div class="composer-status"><i></i><strong>${$("[data-action]").textContent}</strong><kbd>esc</kbd></div>`}
+          <div class="composer-field">${done ? "Message " + s.name : `Queue a message for when ${s.name} finishes this step`}</div>
+          <div class="composer-bar">${icon.attach}${icon.slash}<span class="model-pick">${$("small", model).textContent} ${icon.updown}</span>
+            ${done ? `<b class="send">${icon.up}</b>` : `<i class="ring"></i><b class="send stop"></b>`}</div>
         </div>`}
       ${answered ? '<button class="replay" data-answer="reset">Replay permission request</button>' : ""}`;
     view(null);
@@ -191,7 +201,7 @@
     $(".progress span").textContent = "3/5";
     if (active !== "claude") return;
     $(".command .spark").outerHTML = "<em>✓ Passed</em>";
-    $(".composer strong").textContent = "●　Editing ShoppingListView.swift";
+    $(".composer strong").textContent = "Editing ShoppingListView.swift";
     $(".meter i").style.width = "60%";
     $(".inspector section > span").textContent = "3 of 5";
     const current = $(".step.current");
