@@ -247,6 +247,18 @@ struct ChangesList<FileMenu: View>: View {
                 .padding(.bottom, 12)
             }
         }
+        // The panel moves as one. A pull request row, a note under the
+        // buttons, or a whole section coming or going takes everything
+        // below along with it, rather than the list jumping while the new
+        // piece fades in. Animated from out here because the header and
+        // the list are siblings: an animation inside one never moves the
+        // other.
+        .animation(Theme.Motion.layout, value: pullRequest?.number)
+        .animation(Theme.Motion.layout, value: isWaitingToMerge)
+        .animation(Theme.Motion.layout, value: actionProblem)
+        .animation(Theme.Motion.layout, value: lastTurn != nil || !allChangedPaths.isEmpty)
+        .animation(Theme.Motion.layout, value: [scoped(snapshot.staged).isEmpty, scoped(snapshot.unstaged).isEmpty,
+                                                scoped(snapshot.againstBase).isEmpty])
     }
 
     // MARK: Header
