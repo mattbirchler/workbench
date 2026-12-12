@@ -25,8 +25,10 @@ cd website && python3 -m http.server 8787   # then open http://localhost:8787
 
 ## Pages
 
-- `index.html`: the landing page. The Sunset hero uses landscape and portrait
-  artwork behind an animated app window built with HTML and CSS.
+- `index.html` is the landing page. The Sunset hero has landscape and portrait
+  artwork, followed by the forest and lake as you scroll. The interactive Mac
+  preview uses local sample sessions in `assets/home.js`. All its commands,
+  test results and permission prompts are simulated.
 - `releases.html`: the version history, loaded in the browser from both
   repos' releases on GitHub and merged, newest first. New releases show up on their own, with the same notes that
   `make publish` posts.
@@ -47,6 +49,9 @@ cd website && python3 -m http.server 8787   # then open http://localhost:8787
   the top of `assets/site.css`, taken from `BuiltInThemes.swift`.
 - **Screenshots** in `assets/img/` are WebP. Show the app in Northern Lights,
   except where a shot is about the themes themselves.
+- **Demo models** are in the session buttons in `index.html`. The preview
+  reuses those names in its composer. Check Claude Code's model picker,
+  `codex debug models` and `agy models` before updating the examples.
 
 GitHub allows 60 API requests an hour per visitor's IP address. The site makes
 two per visit (one per repo) and keeps the result for 5 minutes, so ordinary visitors
