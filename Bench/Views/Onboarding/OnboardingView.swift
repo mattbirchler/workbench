@@ -542,6 +542,9 @@ private struct SetupStep: View {
             }
             .frame(maxWidth: 700)
             .animation(Theme.Motion.state, value: check.readyAgents.count)
+            // Each badge settles as its answer comes in, whether or not
+            // any agent turned out to be ready.
+            .animation(Theme.Motion.state, value: check.items.map(\.status))
             Button("Check Again") { Task { await check.run(rescan: true) } }
                 .buttonStyle(.pressable)
                 .font(.ui(size: 12, weight: .medium))
@@ -1167,6 +1170,9 @@ private struct PhoneStep: View {
                     .staggered(3)
             }
             .frame(width: 340)
+            // The code grows in as the switch goes on and once it's ready.
+            .animation(Theme.Motion.layout, value: companion.isEnabled)
+            .animation(Theme.Motion.layout, value: companion.pairing?.url)
         }
         .padding(40)
         .task { if companion.isEnabled { await companion.publish() } }

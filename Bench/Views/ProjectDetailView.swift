@@ -418,11 +418,14 @@ private struct StoppedByRestartBanner: View {
                         .lineLimit(2)
                 }
                 Button("Continue") {
-                    problem = RestartRecovery.shared.continueTab(tabID, terminals: terminals)
+                    // Animated, so the banner slides away rather than vanishing.
+                    withAnimation(Theme.Motion.layout) {
+                        problem = RestartRecovery.shared.continueTab(tabID, terminals: terminals)
+                    }
                 }
                 .buttonStyle(.prominent)
                 Button {
-                    RestartRecovery.shared.dismiss(tabID)
+                    withAnimation(Theme.Motion.layout) { RestartRecovery.shared.dismiss(tabID) }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.ui(size: 10, weight: .semibold))

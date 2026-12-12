@@ -35,6 +35,7 @@ struct DictationMicButton: View {
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
             .animation(Theme.Motion.state, value: isMine)
+            .animation(Theme.Motion.state, value: dictation.phase == .finishing)
         }
         .buttonStyle(.pressable)
         .disabled(!isEnabled || (dictation.isBusy && !isMine) || (isMine && dictation.phase == .finishing))
@@ -92,6 +93,7 @@ struct DictationStatusLabel: View {
             .foregroundStyle(dictation.isBusy ? palette.accent : palette.inkMuted)
         }
         .padding(.leading, 4)
+        .animation(Theme.Motion.state, value: isListening)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(lines[0])
     }

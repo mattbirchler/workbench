@@ -578,9 +578,13 @@ struct OverviewRow: View {
                 .padding(selected ? SelectionRing.inset : 0)
         }
         .overlay { SelectionRing(isOn: selected) }
+        // On the same clocks as the project rows, so the ring fades in
+        // here as it fades out there.
+        .animation(.easeOut(duration: 0.15), value: selected)
         .contentShape(Rectangle())
         .onTapGesture { store.showOverview(from: .sidebar) }
         .onHover { isHovering = $0 }
+        .animation(Theme.Motion.hover, value: isHovering)
         .help("Every agent session at a glance")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

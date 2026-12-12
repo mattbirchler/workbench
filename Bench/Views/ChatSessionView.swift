@@ -412,6 +412,8 @@ private struct ChatBody: View {
         // parent that stays put while what's in it changes.
         ZStack { conversation }
             .animation(Theme.Motion.hover, value: source.messages == nil || !turns.isLoaded)
+            // The offer to install the plugin fades out once it's in.
+            .animation(Theme.Motion.hover, value: pluginNeeded?.name)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaBar(edge: .bottom, spacing: 0) { dock }
         .environment(\.chatTimingID, source.timingID)
@@ -718,6 +720,9 @@ private struct ChatBody: View {
         .animation(ChatMotion.dock, value: source.sideQuestion?.id)
         .animation(ChatMotion.dock, value: commandCard)
         .animation(ChatMotion.dock, value: startsSlowly)
+        // The "can't reply" note comes and goes with these.
+        .animation(ChatMotion.dock, value: session?.canReply)
+        .animation(ChatMotion.dock, value: session?.replyProblem)
         .onChange(of: source.draftKey) { _, _ in commandCard = nil }
         .task(id: session?.agent) { await checkHooks() }
         .task(id: StartingKey(session: session?.id, isStarting: session?.isStarting ?? false)) {
