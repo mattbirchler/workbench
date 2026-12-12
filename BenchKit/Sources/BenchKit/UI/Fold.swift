@@ -69,13 +69,26 @@ private struct FoldReveal: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let size = content.sizeThatFits(proposal)
-        return CGSize(width: size.width, height: size.height * min(max(0, progress), 1))
+        guard !subviews.isEmpty else { return .zero }
+        let childProposal = subviews.count == 1 ? proposal : ProposedViewSize(width: proposal.width, height: nil)
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(childProposal)
+            width = max(width, size.width)
+            height += size.height
+        }
+        return CGSize(width: width, height: height * min(max(0, progress), 1))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
-                              proposal: ProposedViewSize(width: bounds.width, height: nil))
+        let childProposal = ProposedViewSize(width: bounds.width, height: nil)
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: childProposal)
+            if index + 1 < subviews.count {
+                y += subview.sizeThatFits(childProposal).height
+            }
+        }
     }
 }

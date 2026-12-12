@@ -328,28 +328,30 @@ struct PullRequestBriefView: View {
             .strokeBorder(isCheck && !looked ? tint.opacity(0.3) : Theme.Fill.hairline))
     }
 
-    @ViewBuilder private func details(_ concern: PullRequestBrief.Concern) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
-            row("What", concern.what)
-            row("Why it matters", concern.why)
-            row("How to check", concern.howToCheck)
-        }
-        if let lines = (previewDiff ?? diff).flatMap({ PullRequestBrief.excerpt(for: concern, in: $0) }), let file = concern.file {
-            excerpt(lines, file: file)
-        }
-        let showsDiff = concern.file != nil && store != nil
-        let canFix = terminals != nil && (pullRequest?.state == .open || pullRequest?.state == .draft)
-        if showsDiff || canFix {
-            HStack(spacing: 8) {
-                if showsDiff, let file = concern.file {
-                    Button("Show the Full Diff") { showDiff(file) }
-                }
-                if canFix {
-                    Button("Ask \(agentName) to Fix This") { askToFix(concern) }
-                        .help("Asks the agent to fix this on the branch, commit and push, without merging")
-                }
+    private func details(_ concern: PullRequestBrief.Concern) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+                row("What", concern.what)
+                row("Why it matters", concern.why)
+                row("How to check", concern.howToCheck)
             }
-            .controlSize(.small)
+            if let lines = (previewDiff ?? diff).flatMap({ PullRequestBrief.excerpt(for: concern, in: $0) }), let file = concern.file {
+                excerpt(lines, file: file)
+            }
+            let showsDiff = concern.file != nil && store != nil
+            let canFix = terminals != nil && (pullRequest?.state == .open || pullRequest?.state == .draft)
+            if showsDiff || canFix {
+                HStack(spacing: 8) {
+                    if showsDiff, let file = concern.file {
+                        Button("Show the Full Diff") { showDiff(file) }
+                    }
+                    if canFix {
+                        Button("Ask \(agentName) to Fix This") { askToFix(concern) }
+                            .help("Asks the agent to fix this on the branch, commit and push, without merging")
+                    }
+                }
+                .controlSize(.small)
+            }
         }
     }
 
