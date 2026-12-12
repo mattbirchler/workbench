@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workbench for Claude Code</title>
-<meta name="description" content="A free, open source Mac app for running Claude Code across all your projects: terminal or chat in every tab, live diffs, agents on their own branches, 36 themes, and an iPhone app to keep up from anywhere. Codex and Antigravity work too, in beta.">
+<title>Workbench for Mac — Claude Code, Codex and Antigravity</title>
+<meta name="description" content="Run Claude Code, Codex and Antigravity across projects on your Mac. Review diffs, approve plans and follow every agent from your iPhone. Free and open source.">
 <meta name="theme-color" content="#050d29">
-<meta property="og:title" content="Workbench for Claude Code">
-<meta property="og:description" content="Run Claude across all your projects, control Claude Code running on a headless Mac, and keep an eye on everything from your iPhone.">
+<meta property="og:title" content="Workbench for Mac">
+<meta property="og:description" content="One workspace for Claude Code, Codex and Antigravity. Follow every project from your Mac or iPhone.">
 <meta property="og:image" content="assets/img/mac-chat.webp">
 <link rel="icon" type="image/png" href="assets/img/favicon.png">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
@@ -61,15 +61,23 @@
 <!-- ================= Hero ================= -->
 <section class="hero">
   <div class="hero-copy">
+    <div class="hero-scene" aria-hidden="true">
+      <svg class="moon" viewBox="0 0 40 40" fill="#ffe4ca">
+        <path d="M30 3a19 19 0 0 1-23 30A20 20 0 0 0 30 3Z"/>
+      </svg>
+      <i class="meteor"></i>
+      <i class="meteor"></i>
+      <i class="meteor"></i>
+    </div>
     <div class="wrap">
       <h1 class="display hero-title">A coding interface for how we work today</h1>
-      <p class="lede">Run Claude Code across projects on your Mac. Review changes as they happen and answer questions from your iPhone.</p>
+      <p class="lede">Run Claude Code, Codex and Antigravity on your Mac. Review their work from your iPhone.</p>
       <div class="hero-cta">
         <a class="btn btn-primary" data-download href="https://github.com/mattbirchler/workbench/releases/latest/download/Workbench.dmg">
           <svg aria-hidden="true"><use href="#download"/></svg>Download for Mac
         </a>
         <a class="btn btn-ghost" href="https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868">
-          <svg aria-hidden="true"><use href="#phone"/></svg>Get the iPhone app
+          <svg aria-hidden="true"><use href="#phone"/></svg><span><span class="long-label">Get the </span>iPhone app</span>
         </a>
       </div>
       <p class="hero-meta">Free and <a href="#open-source">open source</a> · macOS 26+ · Apple silicon</p>
@@ -77,172 +85,93 @@
   </div>
 
   <div class="wrap stage">
-    <div class="aw" role="img" aria-label="The Workbench window: a sidebar of projects where Recipes is working, Field Notes is waiting on you, and Website is done; Claude's chat writing ShoppingList.swift with diffs shown inline; and a checklist and changed files on the right.">
-      <div class="aw-frame" aria-hidden="true">
-        <!-- Sidebar -->
-        <aside class="aw-side">
-          <div class="aw-lights"><i></i><i></i><i></i></div>
-          <div class="aw-row"><span class="aw-pill">This Mac</span><span class="aw-plus">+</span></div>
-          <div class="aw-overview"><span class="aw-grid"></span>Overview<span class="aw-badge">1</span></div>
-          <div class="aw-section">
-            <div class="aw-label">Pinned</div>
-            <div class="aw-proj is-working is-selected">
+    <div class="aw" role="region" aria-label="Interactive Workbench demo" hidden>
+      <div class="aw-frame">
+        <aside class="projects" aria-label="Sample projects">
+          <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+          <strong class="machine">This Mac</strong> <span class="plus">＋</span>
+          <div class="overview"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="5" height="5" rx="1"/><rect x="10" y="1" width="5" height="5" rx="1"/><rect x="1" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/></svg><span>Overview</span> <b data-waiting>1</b></div>
+          <div class="project-list">
+            <div class="section-label">Pinned</div>
+            <button aria-label="Recipes" data-session="claude" aria-pressed="true" class="working">
               <span class="aw-av av-green">R</span>
-              <div class="aw-proj-body">
-                <div class="aw-proj-name">Recipes<svg class="spark spin"><use href="#spark"/></svg></div>
-                <div class="aw-proj-line"><b class="t-time" data-timer="568">9m 28s</b> Adding the button to…</div>
-                <div class="aw-sub">Building the app</div>
-                <div class="aw-progress"><i class="on"></i><i class="on"></i><i data-step="3"></i><i></i><i></i><span data-progress>2/5</span></div>
-              </div>
-            </div>
-            <div class="aw-newagent">+ New Agent on a Branch</div>
+              <span><strong>Recipes</strong><span data-action>Building the app</span>
+                <span class="task"><b data-timer="568">9m 28s</b> <span data-task>Adding the button to each recipe</span></span>
+                <span class="progress"><i></i><i></i><i></i><i></i><i></i><span>2/5</span></span>
+              </span>
+              <svg class="spark spin" aria-hidden="true"><use href="#spark"/></svg>
+            </button>
+            <div class="section-label">Active</div>
+            <button aria-label="Field Notes" data-session="codex" aria-pressed="false" class="waiting">
+              <span class="aw-av av-yellow">F</span>
+              <span><strong>Field Notes</strong><span data-request>Status</span></span>
+            </button>
+            <button aria-label="Website" data-session="antigravity" aria-pressed="false">
+              <span class="aw-av av-blue">W</span>
+              <span><strong>Website</strong>Finished a minute ago<span class="recap">Added the pricing page and linked it from the header.</span></span>
+            </button>
           </div>
-          <div class="aw-label">Active</div>
-          <div class="aw-proj is-waiting">
-            <span class="aw-av av-yellow">F</span>
-            <div class="aw-proj-body">
-              <div class="aw-proj-name">Field Notes<span class="dot"></span></div>
-              <div class="aw-proj-line"><b class="t-time" data-timer="261">4m 21s</b> Waiting on you</div>
-              <div class="aw-bubble">Claude wants you to approve its plan.</div>
-            </div>
-          </div>
-          <div class="aw-proj is-done">
-            <span class="aw-av av-blue">W</span>
-            <div class="aw-proj-body">
-              <div class="aw-proj-name">Website<svg class="tick"><use href="#check"/></svg></div>
-              <div class="aw-proj-line">Finished just now</div>
-              <div class="aw-recap">Added the pricing page with the Free, Pro, and Team plans, and linked it from the header.</div>
-            </div>
-          </div>
-          <div class="aw-label aw-recent">Recent</div>
-          <div class="aw-mini"><span class="aw-av av-magenta">B</span>Blog</div>
-          <div class="aw-rings"><span><i class="ring r1"></i>CPU</span><span><i class="ring r2"></i>Memory</span><span><i class="ring r3"></i>Week</span></div>
+          <div class="section-label">Recent</div>
+          <div class="mini"><span class="aw-av av-magenta">B</span>Blog</div>
         </aside>
-
-        <!-- Chat -->
-        <div class="aw-main">
-          <div class="aw-tabs">
-            <span class="aw-tab"><svg class="spark"><use href="#spark"/></svg>Claude<span class="x">×</span></span>
-            <span class="aw-tabs-right"><span class="aw-newclaude"><svg class="spark"><use href="#spark"/></svg>New Claude</span><span class="aw-branchpill"><i>M</i>Main</span></span>
+        <div class="workspace">
+          <div class="tabs">
+            <button data-view="chat" aria-pressed="true"></button>
+            <button data-view="diff" aria-pressed="false"></button>
+            <span aria-hidden="true">＋ ﹀</span>
           </div>
-          <div class="aw-chat">
-            <div class="aw-scroll" data-chat>
-              <div class="aw-msg"><svg class="spark"><use href="#spark"/></svg><p>I'll add a shopping list model first, then the button on each recipe, then the list screen.</p></div>
-              <div class="aw-tool">Updated its to-do list</div>
-              <div class="aw-card" data-step="diff1">
-                <div class="aw-card-head"><span class="ico">✎</span>Wrote <code>ShoppingList.swift</code> <em data-count="diff1">+0</em></div>
-                <pre class="aw-code" data-lines="diff1"><span><i>+</i><k>import</k> Foundation</span><span><i>+</i><k>import</k> Observation</span><span><i>+</i></span><span><i>+</i><c>/// Ingredients to buy, each remembering the recipe it came from.</c></span><span><i>+</i><z>@Observable</z></span><span><i>+</i><k>final class</k> <t>ShoppingList</t> {</span><span><i>+</i>    <k>struct</k> <t>Item</t>: <t>Identifiable</t>, <t>Codable</t>, <t>Hashable</t> {</span><span><i>+</i>        <k>var</k> id = <t>UUID</t>()</span></pre>
-                <div class="aw-more" data-more>23 more lines</div>
-              </div>
-              <div class="aw-msg" data-step="msg2"><svg class="spark"><use href="#spark"/></svg><p>The model is in. Each item remembers which recipe it came from, so removing a recipe clears its items too. Now the button on each recipe.</p></div>
-              <div class="aw-card" data-step="diff2">
-                <div class="aw-card-head"><span class="ico">✎</span>Edited <code>RecipeDetailView.swift</code> <em data-count="diff2">+0</em></div>
-                <pre class="aw-code" data-lines="diff2"><span><i>+</i>        .toolbar {</span><span><i>+</i>            <t>Button</t>(<v>"Add to Shopping List"</v>, systemImage: <v>"cart.badge.plus"</v>) {</span><span><i>+</i>                store.shoppingList.add(recipe.ingredients, from: recipe)</span><span><i>+</i>            }</span><span><i>+</i>        }</span></pre>
-              </div>
-              <div class="aw-msg" data-step="msg3"><svg class="spark"><use href="#spark"/></svg><p>Let me build it to make sure everything compiles before I start on the list screen.</p></div>
-              <div class="aw-cmd" data-step="cmd"><span class="ico">▤</span><code>xcodebuild -scheme Recipes -destination 'generic/platform=iOS Simulator'</code><span class="aw-status" data-cmd-status><svg class="spark spin"><use href="#spark"/></svg>Running</span></div>
-            </div>
-          </div>
-          <div class="aw-composer">
-            <div class="aw-input">Queue a message for when Claude finishes this step</div>
-            <div class="aw-composer-row"><span class="aw-icons">⌀</span><span class="aw-model">Opus 5.5 ⌃</span><span class="aw-ctx">68k / 1.0M</span><span class="aw-send">↑</span></div>
-          </div>
+          <div class="conversation" aria-live="polite"></div>
+          <div class="diff" hidden></div>
         </div>
-
-        <!-- Changes -->
-        <aside class="aw-right">
-          <div class="aw-seg"><span class="on">Changes</span><span>Files</span><span>Artifacts</span></div>
-          <div class="aw-block">
-            <div class="aw-head">Checklist<span data-check-count>2 of 5</span></div>
-            <div class="aw-bar"><i data-check-bar></i></div>
-            <ul class="aw-checks">
-              <li class="done"><b></b>Add a ShoppingList model</li>
-              <li class="done"><b></b>Save the list with the recipes</li>
-              <li class="active" data-check="3"><b></b><span>Adding the button to each recipe<small class="t-time" data-timer="562">9m 22s</small></span></li>
-              <li data-check="4"><b></b><span>Shopping list screen with check-off</span></li>
-              <li><b></b>Write tests</li>
-            </ul>
-          </div>
-          <div class="aw-block">
-            <div class="aw-head"><span class="aw-branch"><svg><use href="#branch"/></svg>main</span></div>
-            <div class="aw-vs"><span>vs main</span><span>0 ahead · 0 behind</span><span class="aw-np">not pushed</span></div>
-          </div>
-          <div class="aw-block">
-            <div class="aw-head">Unstaged <span class="aw-total" data-total>+33</span></div>
-            <div class="aw-folder">Recipes/Models</div>
-            <div class="aw-file"><span>RecipeStore.swift</span><em>+2</em><b class="m">M</b></div>
-            <div class="aw-file" data-file="diff1"><span>ShoppingList.swift</span><em data-count="diff1">+31</em><b class="u">U</b></div>
-            <div class="aw-folder" data-file="diff2">Recipes/Views</div>
-            <div class="aw-file" data-file="diff2"><span>RecipeDetailView.swift</span><em data-count="diff2">+5</em><b class="m">M</b></div>
-          </div>
-        </aside>
+        <aside class="inspector" aria-label="Changes"></aside>
       </div>
     </div>
+    <noscript><img src="assets/img/mac-chat.webp" alt="Workbench building a shopping list in Recipes"></noscript>
+    <div class="models" role="group" aria-label="Choose a sample session">
+      <button data-session="claude" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffad78" d="M12 0C10 9 9 10 0 12c9 2 10 3 12 12 2-9 3-10 12-12C15 10 14 9 12 0Z"/></svg>
+        <span>Claude Code<small>Fable 5.2</small></span>
+      </button>
+      <button data-session="codex" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 1 9.5 5.5v11L12 23l-9.5-5.5v-11Z" stroke="#84f2ca" stroke-width="2" fill="none"/></svg>
+        <span>Codex<small>GPT-6.3 Astra</small></span>
+      </button>
+      <button data-session="antigravity" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#9cbfff" stroke-width="1.5"><ellipse cx="12" cy="12" rx="11" ry="4"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-60 12 12)"/></svg>
+        <span>Antigravity<small>Gemini 4 Neon</small></span>
+      </button>
+    </div>
+    <p class="demo-note">Try the demo · Switch projects, open a diff or answer Codex.</p>
   </div>
 </section>
 
-<!-- ================= Features ================= -->
 <div id="features">
-
-<section class="feature">
-  <div class="wrap feature-grid">
-    <div class="feature-text">
-      <h2 class="display">Terminal or chat. Same session.</h2>
-      <p>Every Claude tab is Claude Code running in a real terminal, built on Ghostty, so your font and keybindings come along. Press <kbd>⌥⌘T</kbd> and that same session becomes a chat: edits show up as diffs, command output folds away, and questions and permission prompts turn into cards with actual buttons. Press it again to flip back.</p>
-      <ul class="ticks">
-        <li>Slash commands autocomplete, whether they're built in, yours, the project's, or your skills.</li>
-        <li>Claude's suggested next message waits in the box, and <kbd>Tab</kbd> takes it.</li>
-        <li>Queue up messages while Claude works, then edit them, delete them, or send one right away.</li>
-        <li>Subagents get their own cards, so you can see what each one is up to.</li>
-      </ul>
-    </div>
-    <figure class="feature-media">
-      <img class="shot" src="assets/img/mac-plan.webp" alt="A Claude tab in chat view showing Claude's plan for a notebook export, with a question card asking you to approve it and buttons for each answer" width="2400" height="1576" loading="lazy">
-    </figure>
+  <div class="scenery" aria-hidden="true">
+    <div class="forest"></div>
+    <div class="lake"></div>
   </div>
-</section>
 
-<section class="feature">
-  <div class="wrap feature-grid">
-    <div class="feature-text">
-      <h2 class="display">Codex and Antigravity too, in beta.</h2>
-      <p>I built Workbench for Claude Code first, but it also runs OpenAI's Codex and Google's Antigravity in the same kind of tab. That means Gemini 4 Neon in Workbench. Both get the same chat, permission cards, past sessions, recaps, and iPhone app, with their own models and effort levels right there in the message box.</p>
-      <ul class="ticks">
-        <li>Choose which agent new tabs run, or open one of each from the ＋ menu.</li>
-        <li>Start an agent on its own branch with Codex, from the New Agent sheet or with <code>bench agent --with codex</code> or <code>--with antigravity</code>.</li>
-        <li>Keep separate Claude and Codex accounts, and pick which ones each project uses.</li>
-        <li>The sidebar's rings show Codex and Antigravity plan limits while one of their tabs is in front.</li>
-        <li>A few things are still Claude-only for now, like answering their own multiple-choice questions from the chat and attaching pictures.</li>
-      </ul>
+<section class="feature tour">
+  <div class="wrap">
+    <div class="feature-text wide">
+      <h2 class="display">Pick up right where you left off.</h2>
+      <p>Give Claude Code a feature to build, ask Codex to write tests and let Antigravity work on the website. Each project keeps its tabs, drafts and history. Change the model and effort right in the message box.</p>
+      <p class="availability">Codex and Antigravity are in beta. Models depend on your account and CLI version.</p>
     </div>
-    <figure class="feature-media">
-      <img class="shot" src="assets/img/codex-model-picker.webp" alt="The Switch Model list above a Codex message box, listing ten Codex models with a one-line description each, and effort levels from Low to Max underneath" width="1532" height="958" loading="lazy">
-    </figure>
-  </div>
-</section>
-
-<section class="feature">
-  <div class="wrap feature-grid">
-    <div class="feature-text">
-      <h2 class="display">Every project gets its own workspace.</h2>
-      <p>Add a folder and Workbench gives it its own tabs for Claude, shells, files, diffs, and previews of your dev server. The sidebar shows each project's branch, its pull request, and whether Claude is working, waiting on you, or done, plus a one-line recap of what it last finished.</p>
-      <p>Projects sort themselves, too. Pin the ones you always want up top, the ones you're using sit under Active, and the rest fold away until you need them.</p>
+    <div class="gallery" data-gallery>
+      <div class="choices" role="group" aria-label="Explore Workbench">
+        <button aria-pressed="true" data-image="mac-start" data-alt="The Blog project with shortcuts for Claude, Codex, Antigravity, Shell, Browser and an agent on a branch.">
+          <strong>Open a project</strong><span>Each folder keeps its own tabs, dev servers and history. Pin a favorite or jump to the next session that needs you with <kbd>⌘J</kbd>.</span>
+        </button>
+        <button aria-pressed="false" data-image="mac-plan" data-alt="Field Notes with a notebook export plan and keyboard shortcuts for approving it or suggesting a change.">
+          <strong>Approve a plan</strong><span>Read the plan in chat and pick an answer. Press <kbd>⌥⌘T</kbd> to see the same Claude Code session in its Ghostty terminal.</span>
+        </button>
+        <button aria-pressed="false" data-image="mac-diff" data-alt="ShoppingList.swift open in a diff tab with the current checklist and three changed files.">
+          <strong>Review the diff</strong><span>See edits as they land. Narrow the review to the last turn and leave comments on the lines you want changed.</span>
+        </button>
+      </div>
+      <figure><img class="shot" src="assets/img/mac-start.webp" alt="The Blog project with shortcuts for Claude, Codex, Antigravity, Shell, Browser and an agent on a branch." width="2560" height="1652" loading="lazy"><figcaption></figcaption></figure>
     </div>
-    <figure class="feature-media">
-      <img class="shot" src="assets/img/mac-start.webp" alt="A project's start page in Workbench with a Start Claude button, buttons for a new Codex, shell or browser tab and an agent on a branch, and four recent conversations" width="2400" height="1576" loading="lazy">
-    </figure>
-  </div>
-</section>
-
-<section class="feature">
-  <div class="wrap feature-grid">
-    <div class="feature-text">
-      <h2 class="display">Watch the changes land.</h2>
-      <p>The changes panel lists every file Claude touches as it happens, grouped by folder with additions and deletions. Click a file for the full diff, and leave comments on lines to send notes back to Claude. The branch header shows how far ahead or behind you are against whatever branch you pick.</p>
-    </div>
-    <figure class="feature-media">
-      <img class="shot" src="assets/img/mac-diff.webp" alt="A diff tab showing the lines Claude added to RecipeDetailView.swift, next to the checklist and the changes panel" width="2400" height="1576" loading="lazy">
-    </figure>
   </div>
 </section>
 
@@ -250,7 +179,7 @@
   <div class="wrap feature-grid">
     <div class="feature-text">
       <h2 class="display">Hand work to agents on their own branches.</h2>
-      <p>Start an agent with a prompt and Workbench gives it a fresh git worktree on its own branch, so it can't trip over what you're doing. Each one shows its status, its pull request, and whether checks passed. After a PR merges, Workbench follows the deploy on hosts like Vercel and Railway, then cleans up the worktree for you.</p>
+      <p>Give each task its own Git worktree. Keep editing while an agent works on a separate branch. Follow the pull request, checks and deployment from the sidebar.</p>
       <p><strong>Brain Dump</strong> (<kbd>⌥⌘N</kbd>) starts a bunch at once. Describe everything you want done and Claude splits it into one task per project, each with a branch and a prompt you can edit. Nothing starts until you click Start.</p>
     </div>
     <figure class="feature-media">
@@ -288,7 +217,7 @@
       </ul>
     </div>
     <figure class="feature-media">
-      <img class="shot" src="assets/img/linear-tickets.webp" alt="The review step of Pick Up Tickets in Workbench. Three Linear tickets each show the project they'll run in, a branch name and a link to open the ticket in Linear. One card asks which project to use." width="1240" height="1062" loading="lazy">
+      <img class="shot" src="assets/img/linear-tickets.webp" alt="The review step of Pick Up Tickets in Workbench. Three Linear tickets each show the project they'll run in, a branch name and a link to open the ticket in Linear. One card asks which project to use." width="1240" height="960" loading="lazy">
     </figure>
   </div>
 </section>
@@ -299,19 +228,27 @@
       <h2 class="display">36 themes to make it yours.</h2>
       <p>Pick one theme for light mode and one for dark, and Workbench switches along with your Mac. The terminal, sidebars, chat, and diffs all pick up the theme's colors, and its accent color shows up on buttons, checklists, and your messages. Already have a Ghostty theme you love? That works too.</p>
     </div>
-    <figure class="themes-media">
-      <img class="shot" src="assets/img/themes.webp" alt="The same Workbench window in six of its themes: Clean Slate, Northern Lights, Oat Milk, Indigo Works, Sakura Note, and Hearth" width="3048" height="1338" loading="lazy">
-      <figcaption>Clean Slate, Northern Lights, Oat Milk, Indigo Works, Sakura Note, and Hearth.</figcaption>
-    </figure>
+    <div class="themes-media" data-gallery>
+      <div class="swatches" role="group" aria-label="Preview a theme">
+        <button data-image="mac-chat" aria-pressed="true" style="--paper:#111522;--ink:#7cf0c0">Northern Lights</button>
+        <button data-image="clean-slate" aria-pressed="false" style="--paper:#fff;--ink:#2563eb">Clean Slate</button>
+        <button data-image="oat-milk" aria-pressed="false" style="--paper:#f5f1e8;--ink:#c0572f">Oat Milk</button>
+        <button data-image="indigo-works" aria-pressed="false" style="--paper:#141a2e;--ink:#8aa8ff">Indigo Works</button>
+        <button data-image="sakura-note" aria-pressed="false" style="--paper:#fbf1f3;--ink:#d0567a">Sakura Note</button>
+        <button data-image="hearth" aria-pressed="false" style="--paper:#1f1814;--ink:#e8a848">Hearth</button>
+      </div>
+      <figure><img class="shot" src="assets/img/mac-chat.webp" alt="Recipes in the Northern Lights theme" width="2560" height="1652" loading="lazy"></figure>
+    </div>
   </div>
 </section>
 
+<div class="lakeside">
 <section class="feature" id="headless">
   <div class="wrap feature-grid">
     <div class="feature-text">
       <h2 class="display">Run it on a headless Mac. Drive it from anywhere.</h2>
-      <p>Leave Workbench running on a Mac mini in the closet and work in its projects from your laptop's sidebar like they were local. Read and answer its sessions, start Claude tabs and agents, review changes, and run its shortcuts (like the dev server). While an agent is working, Workbench keeps that Mac from dozing off.</p>
-      <p>The Macs connect directly on your home network, or from anywhere over your own Tailscale network. Don't use Tailscale? Turn on the optional <a class="inline-link" href="relay.html">Workbench relay</a> instead. It's encrypted end to end and you don't need an account. To pair them, turn on Remote Access on the headless Mac, copy its pairing link, and paste it into the other one. The <a class="inline-link" href="support.html#using-another-mac">support page</a> has the full steps.</p>
+      <p>Leave the long builds on a Mac mini. From your laptop, switch Macs in the sidebar, start an agent, review its changes or run the dev server. Workbench keeps the remote Mac awake while the agent works.</p>
+      <p><a class="inline-link" href="support.html#using-another-mac">Pair your Macs</a> over your home network, Tailscale or the optional <a class="inline-link" href="relay.html">Workbench relay</a>.</p>
     </div>
     <figure class="feature-media">
       <div class="agents remote" role="img" aria-label="The Workbench sidebar on a laptop, switched to a Mac mini over Tailscale: api-server is working on migration tests, ios-app is waiting for permission to run xcodebuild test, and docs is done.">
@@ -343,15 +280,18 @@
 <section class="feature phone" id="iphone">
   <div class="wrap">
     <div class="feature-text wide">
-      <h2 class="display">Keep up from your iPhone.</h2>
-      <p>The iPhone app connects straight to your Mac on your home Wi-Fi or over your own Tailscale network, with nothing in between. If you'd rather skip Tailscale, the optional <a class="inline-link" href="relay.html">Workbench relay</a> gets you to your Mac from anywhere, and it's encrypted so the relay can't read a thing. Sessions that need you sit at the top. From there you can read along as Claude works, answer its questions, tap Allow or Deny, reply with a message or a photo, and review diffs from the couch. You can start new tabs and agents from your phone too.</p>
+      <h2 class="display">Go for a walk. Bring the build.</h2>
+      <p>Leave your Mac running. Get a notification when an agent needs you, approve a command and read the diff from your iPhone. You can even start the next task on its own branch.</p>
+      <p>Connect over Wi-Fi, Tailscale or the optional end-to-end encrypted <a class="inline-link" href="relay.html">Workbench relay</a>.</p>
       <a class="btn btn-ghost phone-cta" href="https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868">
         <svg aria-hidden="true"><use href="#phone"/></svg>Get it on the App Store
       </a>
     </div>
-    <figure class="phone-media">
-      <img src="assets/img/iphone.webp" alt="The Workbench iPhone app: a project list with sessions that need you, are working, and are done; a working session with its checklist; and a permission prompt with Allow and Deny" width="2400" height="1589" loading="lazy">
-    </figure>
+    <div class="phone-media">
+      <figure><img src="assets/img/iphone-working.webp" alt="The Recipes conversation with its live checklist" width="880" height="1912" loading="lazy"></figure>
+      <figure><img src="assets/img/iphone-permission.webp" alt="A request to run npm run build with Deny and Allow buttons" width="880" height="1912" loading="lazy"></figure>
+      <figure><img src="assets/img/iphone-changes.webp" alt="Unstaged files and pull request checks on the Changes screen" width="880" height="1912" loading="lazy"></figure>
+    </div>
     <ul class="phone-points">
       <li><h3>Notifications you choose</h3><p>Right-click a project on the Mac to pick what you hear about: when Claude needs you, when it finishes, and when checks and deploys are done.</p></li>
       <li><h3>A Lock Screen dashboard</h3><p>Every session on your Lock Screen at once, kept up to date by your Mac.</p></li>
@@ -473,8 +413,14 @@ Field Notes  ~/Code/field-notes  agent/export</span>
   </div>
 </section>
 
+  <div class="shore" aria-hidden="true"></div>
+</div>
 </div>
 </main>
+<dialog class="viewer" aria-label="Enlarged screenshot">
+  <button aria-label="Close screenshot" autofocus>×</button>
+  <img alt="">
+</dialog>
 
 <footer class="site-footer">
   <div class="wrap">
