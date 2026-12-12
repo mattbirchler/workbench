@@ -182,9 +182,12 @@ struct SendTasksSheet: View {
     private func start() {
         Task {
             let count = model.tasks.count
+            let projectNames = model.tasks.compactMap { task in
+                model.projects.first { $0.id == task.projectID }?.name
+            }
             if await model.start(store: store, terminals: terminals) {
                 dismiss()
-                Toasts.shared.show(count == 1 ? "Started 1 agent" : "Started \(count) agents", symbol: "sparkles")
+                Toasts.shared.startedAgents(count: count, in: projectNames)
             }
         }
     }

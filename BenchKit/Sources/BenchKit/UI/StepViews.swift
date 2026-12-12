@@ -1060,6 +1060,7 @@ private struct ArtifactCard: View {
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        ClipboardFeedback.copied("Link copied", symbol: "link")
         #else
         UIPasteboard.general.string = text
         #endif

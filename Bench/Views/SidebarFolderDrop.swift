@@ -50,7 +50,9 @@ enum FolderDrop {
         guard !urls.isEmpty else { return }
         if !store.addProjects(urls, source: .drop) {
             Toasts.shared.show(urls.count == 1 ? "Only a folder can be a project" : "Only folders can be projects",
-                               symbol: "folder.badge.questionmark")
+                               symbol: "folder.badge.questionmark",
+                               tone: .warning,
+                               dedupeKey: "folder-drop")
         }
     }
 }

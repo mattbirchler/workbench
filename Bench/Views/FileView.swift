@@ -297,6 +297,11 @@ struct CopyFileButton: View {
         Button {
             guard let text = text() else {
                 failed = true
+                Toasts.shared.show("Couldn't copy file as text",
+                                   subtitle: "Binary files aren't supported",
+                                   symbol: "exclamationmark.circle",
+                                   tone: .error,
+                                   dedupeKey: "copy-file-error")
                 return
             }
             NSPasteboard.general.clearContents()

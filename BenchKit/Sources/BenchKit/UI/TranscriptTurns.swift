@@ -722,6 +722,7 @@ enum PictureExport {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
+        ClipboardFeedback.copied("Image copied", symbol: "photo")
     }
 
     /// Asks where to save the picture, then writes it there as it came.

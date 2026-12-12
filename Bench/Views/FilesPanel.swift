@@ -273,8 +273,8 @@ struct CopyPathButtons: View {
 
     var body: some View {
         if let root {
-            Button("Copy Path") { Toasts.shared.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path, saying: "Path Copied") }
+            Button("Copy Path") { Toasts.shared.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path, saying: "Path copied") }
         }
-        Button("Copy Relative Path") { Toasts.shared.copy(path, saying: "Path Copied") }
+        Button("Copy Relative Path") { Toasts.shared.copy(path, saying: "Relative path copied") }
     }
 }

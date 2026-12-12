@@ -109,7 +109,7 @@ private struct CodexAccountRow: View {
                 }
                 if !profile.isMain {
                     Button("Copy Terminal Command") {
-                        Toasts.shared.copy(profile.shellPrefix + "codex", saying: "Command Copied")
+                        Toasts.shared.copy(profile.shellPrefix + "codex", saying: "Command copied")
                     }
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }

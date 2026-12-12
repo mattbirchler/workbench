@@ -1630,7 +1630,7 @@ private struct CompanionSettings: View {
                     }
                     HStack {
                         Button("Copy Pairing Link") {
-                            Toasts.shared.copy(url.absoluteString, saying: "Pairing Link Copied", symbol: "link")
+                            Toasts.shared.copy(url.absoluteString, saying: "Pairing link copied", symbol: "link")
                         }
                         Button("Make a New Code…") { confirmNewCode() }
                             .help("Paired iPhones, iPads and Macs will need the new code.")

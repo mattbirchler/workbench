@@ -69,7 +69,15 @@ struct TicketReviewSheet: View {
     }
 
     private func start() {
-        Task { _ = await model.start(store: store, terminals: terminals) }
+        Task {
+            let count = model.tickets.count
+            let projectNames = model.tickets.compactMap { ticket in
+                model.projects.first { $0.id == ticket.projectID }?.name
+            }
+            if await model.start(store: store, terminals: terminals) {
+                Toasts.shared.startedAgents(count: count, in: projectNames)
+            }
+        }
     }
 }
 

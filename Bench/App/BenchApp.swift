@@ -152,6 +152,9 @@ struct BenchApp: App {
         let store = AppStore()
         ArtifactLinks.store = store
         WebLinks.store = store
+        ClipboardFeedback.onCopy = { message, symbol in
+            Toasts.shared.show(message, symbol: symbol, tone: .neutral, dedupeKey: "copy")
+        }
         Analytics.launched([
             "projects": store.projects.filter { $0.parentID == nil }.count,
             "agents": store.projects.filter { $0.isWorktree && !$0.isExternalWorktree }.count,
@@ -207,7 +210,13 @@ struct BenchApp: App {
         pullRequests.onMerged = { [weak deployments] projectID, name, pr, justNow in
             deployments?.watch(projectID: projectID, name: name, pr: pr)
             // A merge you were waiting on gets a word, like checks and deploys do.
-            if justNow { Toasts.shared.show("\(name) #\(pr.number) Merged", symbol: "arrow.triangle.merge") }
+            if justNow {
+                Toasts.shared.show("\(name) #\(pr.number) merged",
+                                   subtitle: pr.title,
+                                   symbol: "arrow.triangle.merge",
+                                   tone: .merged,
+                                   dedupeKey: "pr-merged-\(projectID)-\(pr.number)")
+            }
         }
         deployments.onFinished = { [weak terminals] projectID, project, deploy in
             terminals?.notifier.notifyDeploy(project: project, projectID: projectID, deploy: deploy)

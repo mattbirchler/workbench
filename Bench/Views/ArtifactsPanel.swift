@@ -294,9 +294,7 @@ private struct ServerRow: View {
     private func openInBrowser() { WebLinks.openInBrowser(url) }
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        Toasts.shared.show("Link Copied", symbol: "link")
+        Toasts.shared.copy(url.absoluteString, saying: "Link copied", symbol: "link")
     }
 }
 
@@ -438,8 +436,6 @@ private struct ArtifactRow: View {
     }
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link.url, forType: .string)
-        Toasts.shared.show("Link Copied", symbol: "link")
+        Toasts.shared.copy(link.url, saying: "Link copied", symbol: "link")
     }
 }

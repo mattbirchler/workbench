@@ -469,9 +469,9 @@ private struct TicketRow: View {
             }
             Button("Open in Linear") { NSWorkspace.shared.open(issue.url) }
             Divider()
-            Button("Copy Ticket ID") { Toasts.shared.copy(issue.identifier, saying: "Ticket ID Copied") }
-            Button("Copy Link") { Toasts.shared.copy(issue.url.absoluteString, saying: "Link Copied", symbol: "link") }
-            Button("Copy Branch Name") { Toasts.shared.copy(issue.branchName, saying: "Branch Name Copied") }
+            Button("Copy Ticket ID") { Toasts.shared.copy(issue.identifier, saying: "Ticket ID copied") }
+            Button("Copy Link") { Toasts.shared.copy(issue.url.absoluteString, saying: "Link copied", symbol: "link") }
+            Button("Copy Branch Name") { Toasts.shared.copy(issue.branchName, saying: "Branch name copied") }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(issue.identifier), \(issue.title), \(issue.summaryLine)\(assigneeWords)"))

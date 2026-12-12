@@ -136,8 +136,7 @@ extension WebLinks {
         menu.addItem(openWith)
         menu.addItem(.separator())
         menu.addItem(LinkMenuItem("Copy Link") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            Toasts.shared.copy(url.absoluteString, saying: "Link copied", symbol: "link")
         })
         return menu
     }

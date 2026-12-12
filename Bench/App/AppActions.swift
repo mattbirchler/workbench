@@ -178,9 +178,7 @@ struct AppActions {
     /// than where the tab started.
     func copyPreviewURL(from previews: PreviewPages) {
         guard let tab = browserTab, let url = previews.currentURL(for: tab.id) ?? tab.pageURL ?? tab.previewURL else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        Toasts.shared.show("Address Copied", symbol: "link")
+        Toasts.shared.copy(url.absoluteString, saying: "Address copied", symbol: "link")
     }
 
     /// The pull request for the project on screen, here or on another Mac.
