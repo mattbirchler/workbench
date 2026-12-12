@@ -45,15 +45,17 @@ struct TicketReviewSheet: View {
                     .disabled(model.step == .starting)
                 Button(action: start) {
                     // As on the Brain Dump sheet: the label rolls over to the work.
-                    if model.step == .starting {
-                        HStack(spacing: 6) {
+                    // One label whose words change, not two swapped: the button's
+                    // plate is drawn around each view in its label.
+                    HStack(spacing: 6) {
+                        if model.step == .starting {
                             ProgressView().controlSize(.small)
-                            Text(model.tickets.count == 1 ? "Starting agent…" : "Starting agents…")
+                                .transition(.opacity.combined(with: .scale(scale: 0.5)))
                         }
-                        .transition(.opacity)
-                    } else {
-                        Text(model.tickets.count == 1 ? "Start 1 Agent" : "Start \(model.tickets.count) Agents")
-                            .transition(.opacity)
+                        Text(model.step == .starting
+                             ? (model.tickets.count == 1 ? "Starting agent…" : "Starting agents…")
+                             : (model.tickets.count == 1 ? "Start 1 Agent" : "Start \(model.tickets.count) Agents"))
+                            .contentTransition(.opacity)
                     }
                 }
                 .animation(Theme.Motion.state, value: model.step == .starting)

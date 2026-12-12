@@ -103,28 +103,25 @@ struct NewAgentSheet: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
-                // The button you pressed says what it's doing: its label
-                // rolls over to the work in progress, and it grows to fit.
+                // The button you pressed says what it's doing: it stays put,
+                // turns off, and its label rolls over to the work in progress,
+                // growing to fit. One label, not two swapped in and out: the
+                // button's plate is drawn around each view in its label, so
+                // two crossfading labels would draw two buttons.
                 Button(action: create) {
-                    if isCreating {
-                        HStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        if isCreating {
                             LayerMotion(kind: .arc(NSColor(Theme.onAccent), lineWidth: 1.6))
                                 .frame(width: 10, height: 10)
-                            Text("Creating worktree…")
+                                .transition(.opacity.combined(with: .scale(scale: 0.5)))
                         }
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 5)),
-                                                removal: .opacity.combined(with: .offset(y: -5))))
-                    } else {
-                        Text("Start Agent")
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 5)),
-                                                    removal: .opacity.combined(with: .offset(y: -5))))
+                        Text(isCreating ? "Creating worktree…" : "Start Agent")
+                            .contentTransition(.opacity)
                     }
                 }
                 .buttonStyle(.prominent)
                 .keyboardShortcut(.return, modifiers: .command)
-                // Not dimmed while it works, so the label stays readable.
-                .allowsHitTesting(!isCreating)
-                .disabled(!isCreating && branch.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(isCreating || branch.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .animation(Theme.Motion.state, value: isCreating)
         }
