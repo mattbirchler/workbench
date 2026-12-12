@@ -30,6 +30,7 @@ enum SettingsIndex {
     static let entries: [SettingsEntry] = [
         // General
         .init(page: .general, title: "Open projects in", keywords: "editor xcode vs code cursor zed app"),
+        .init(page: .general, title: "Open web links in", keywords: "browser safari chrome firefox arc default links tab url"),
         .init(page: .general, title: "Share anonymous usage data", keywords: "privacy analytics crash reports telemetry"),
         .init(page: .general, title: "Export Settings", keywords: "move another mac backup transfer save"),
         .init(page: .general, title: "Import Settings", keywords: "move another mac restore transfer"),

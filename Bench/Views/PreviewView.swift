@@ -243,7 +243,7 @@ struct PreviewView: View {
                 button("house", help: "Back to \(BrowserAddress.display(home))", disabled: currentURL == home) { load(home) }
             }
             button("safari", help: "Open in your browser", disabled: currentURL == nil) {
-                if let url = currentURL { NSWorkspace.shared.open(url) }
+                if let url = currentURL { WebLinks.openInBrowser(url) }
             }
         }
         .padding(.horizontal, 8)

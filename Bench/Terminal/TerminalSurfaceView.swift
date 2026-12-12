@@ -38,6 +38,9 @@ final class TerminalSurfaceView: NSView {
     weak var delegate: TerminalSurfaceDelegate?
     private(set) var surface: ghostty_surface_t?
     var cellSize: NSSize = .zero
+    /// The link libghostty has under the pointer: an OSC 8 link, or any
+    /// link while ⌘ is held. nil otherwise.
+    var hoveredLink: URL?
 
     private var markedText = NSMutableAttributedString()
     private var keyTextAccumulator: [String]?
@@ -413,6 +416,49 @@ final class TerminalSurfaceView: NSView {
 
     override func rightMouseUp(with event: NSEvent) {
         if !sendButton(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseUp(with: event) }
+    }
+
+    /// Right-clicking a web link offers Open With. Anywhere else there's
+    /// no menu, as before, and programs that read the mouse get the click.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let url = hoveredLink.flatMap({ WebLinks.isWebLink($0) ? $0 : nil }) ?? link(at: event) else { return nil }
+        return WebLinks.menu(for: url)
+    }
+
+    /// The link written in the text under the pointer, if any.
+    private func link(at event: NSEvent) -> URL? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        let scale = window?.backingScaleFactor ?? 2
+        guard size.cell_width_px > 0, size.cell_height_px > 0, size.columns > 0 else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        // The grid sits inside a little padding: half the leftover space,
+        // at most Ghostty's default of 2 points.
+        let padX = min(2 * scale, Double(Int(size.width_px) - Int(size.columns) * Int(size.cell_width_px)) / 2)
+        let padY = min(2 * scale, Double(Int(size.height_px) - Int(size.rows) * Int(size.cell_height_px)) / 2)
+        let column = Int(((point.x * scale - max(0, padX)) / Double(size.cell_width_px)).rounded(.down))
+        let row = Int((((frame.height - point.y) * scale - max(0, padY)) / Double(size.cell_height_px)).rounded(.down))
+        guard row >= 0, row < Int(size.rows), column >= 0 else { return nil }
+        guard let current = viewportRow(row) else { return nil }
+        let rows = (previous: row > 0 ? viewportRow(row - 1) : nil,
+                    current: current,
+                    next: row + 1 < Int(size.rows) ? viewportRow(row + 1) : nil)
+        return TerminalLinks.url(rows: rows, columns: Int(size.columns), at: column)
+    }
+
+    /// One row of what's on screen, counting from the top.
+    private func viewportRow(_ row: Int) -> String? {
+        guard let surface else { return nil }
+        let y = UInt32(row)
+        let selection = ghostty_selection_s(
+            top_left: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: y),
+            bottom_right: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
+                                          x: UInt32(max(0, Int(ghostty_surface_size(surface).columns) - 1)), y: y),
+            rectangle: false)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return String(cString: text.text).trimmingCharacters(in: .newlines)
     }
 
     override func otherMouseDown(with event: NSEvent) {

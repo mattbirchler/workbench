@@ -291,7 +291,7 @@ private struct ServerRow: View {
 
     private func openInTab() { store.openPreview(url, in: projectID) }
 
-    private func openInBrowser() { NSWorkspace.shared.open(url) }
+    private func openInBrowser() { WebLinks.openInBrowser(url) }
 
     private func copy() {
         NSPasteboard.general.clearContents()
@@ -434,7 +434,7 @@ private struct ArtifactRow: View {
     }
 
     private func openInBrowser() {
-        if let url = URL(string: link.url) { NSWorkspace.shared.open(url) }
+        if let url = URL(string: link.url) { WebLinks.openInBrowser(url) }
     }
 
     private func copy() {
