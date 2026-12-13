@@ -8,7 +8,6 @@ struct SessionScreen: View {
     let sessionID: UUID
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
-    @Environment(AppLock.self) private var lock
     @Environment(\.companionPalette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var chat: ChatState?
@@ -27,7 +26,7 @@ struct SessionScreen: View {
                 content(session, project)
             } else {
                 EmptyMessage(symbol: "bubble.left.and.exclamationmark.bubble.right", title: "This session is closed",
-                             detail: "It was closed on the Mac. Its conversation is in Past sessions.")
+                             detail: "It was closed on the Mac. Its conversation is in Past Sessions.")
             }
         }
         // A comfortable line length on iPad and the inner Duo screen.
@@ -94,13 +93,8 @@ struct SessionScreen: View {
             .padding(.bottom, 8)
             .animation(.snappy, value: session.isCompacting)
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { SessionTitle(session: session, project: project) }
-            ToolbarItem(placement: .topBarTrailing) {
-                SessionMenu(mac: mac, session: session, project: project)
-            }
-        }
+        // The navigation title and the ⋯ menu: see SessionChrome.swift.
+        .modifier(SessionChrome(mac: mac, session: session, project: project))
         .sensoryFeedback(.warning, trigger: session.activity == .waiting) { old, new in new && !old }
     }
 
@@ -238,40 +232,6 @@ struct SessionScreen: View {
     }
 }
 
-/// The title: the project, the session and what it's doing.
-private struct SessionTitle: View {
-    let session: CompanionSession
-    let project: CompanionProject
-    @Environment(\.companionPalette) private var palette
-
-    var body: some View {
-        VStack(spacing: 1) {
-            Text(session.title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-            HStack(spacing: 5) {
-                StateDot(activity: session.activity, size: 7)
-                Text(status).foregroundStyle(palette.inkMuted).lineLimit(1)
-                if let since = session.since, [.working, .remoteWorking, .waiting].contains(session.activity) {
-                    ActiveTimer(since: since, activity: session.activity)
-                }
-                if let tokens = session.contextTokens, let window = session.contextWindow, window > 0 {
-                    ContextRing(tokens: tokens, window: window)
-                }
-            }
-            .font(.caption)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var status: String {
-        switch session.activity {
-        case .working, .remoteWorking: session.isCompacting ? "Compacting" : (session.action ?? "Working")
-        case .waiting, .attention: "Needs you"
-        case .done: "Done"
-        case .idle: project.name
-        }
-    }
-}
-
 /// How full the context is: a small ring that fills clockwise, warming up
 /// to amber and then red as it nears the limit. Matches the Mac's message
 /// box. VoiceOver reads the numbers.
@@ -321,48 +281,6 @@ private struct PendingReply: View {
             DeliveryLine(delivery: delivery)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-}
-
-/// Stop, the permission mode, and the rest, from the corner.
-private struct SessionMenu: View {
-    let mac: MacState
-    let session: CompanionSession
-    let project: CompanionProject
-    @Environment(Router.self) private var router
-    @Environment(AppLock.self) private var lock
-
-    var body: some View {
-        Menu {
-            if session.activity == .working {
-                Button(role: .destructive) { mac.perform(.interrupt(sessionID: session.id), chat: session.id) } label: {
-                    Label("Stop", systemImage: "stop.circle")
-                }
-            }
-            if project.isGit != false {
-                Button { router.open(.changes(mac: mac.id, project: project.id)) } label: { Label("Changes", systemImage: "plusminus") }
-            }
-            Button { router.open(.files(mac: mac.id, project: project.id)) } label: { Label("Files", systemImage: "folder") }
-            Button { router.open(.project(mac: mac.id, id: project.id)) } label: { Label(project.name, systemImage: "square.grid.2x2") }
-            Menu {
-                ForEach(PermissionMode.allCases, id: \.self) { mode in
-                    Button {
-                        Task {
-                            if mode == .bypass, !(await lock.confirm("Turn on bypass mode")) { return }
-                            mac.perform(.setPermissionMode(sessionID: session.id, mode: mode.rawValue), chat: session.id)
-                        }
-                    } label: {
-                        if session.permissionMode == mode.rawValue { Label(mode.name, systemImage: "checkmark") } else { Text(mode.name) }
-                    }
-                }
-            } label: { Label("Permission mode", systemImage: "hand.raised") }
-            Button(role: .destructive) {
-                mac.perform(.closeSession(projectID: project.id, sessionID: session.id))
-            } label: { Label("Close session", systemImage: "xmark") }
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-        .accessibilityLabel("Session actions")
     }
 }
 
