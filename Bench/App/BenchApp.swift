@@ -400,8 +400,7 @@ struct BenchApp: App {
                     files.prune(keeping: Set(ids))
                     pullRequests.forget(keeping: Set(ids))
                 }
-                .frame(minWidth: WindowChrome.minWindowWidth, minHeight: 500)
-                .modifier(FitsWindowWidth(store: store))
+                .windowMinimumSize(fitting: store)
                 .onChange(of: store.allTabIDs) { _, ids in
                     terminals.prune(keeping: ids)
                     previews.prune(keeping: ids)

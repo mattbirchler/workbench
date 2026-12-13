@@ -1,6 +1,16 @@
 import BenchKit
 import SwiftUI
 
+extension View {
+    /// Gives the window its smallest size, then fits the sidebars to its
+    /// width. The two go together because the order matters (see
+    /// `FitsWindowWidth`), and FitWindowTests holds it to that.
+    func windowMinimumSize(fitting store: AppStore) -> some View {
+        frame(minWidth: WindowChrome.minWindowWidth, minHeight: 500)
+            .modifier(FitsWindowWidth(store: store))
+    }
+}
+
 /// Tucks the sidebars away as the window narrows, and brings them back as it
 /// widens.
 ///
@@ -11,7 +21,7 @@ import SwiftUI
 /// an 860 point window read as 1189 points wide with the panel open and
 /// 869 with it closed, so hiding the panel changed the very width that
 /// decides whether to hide it.
-struct FitsWindowWidth: ViewModifier {
+private struct FitsWindowWidth: ViewModifier {
     let store: AppStore
     @State private var isNarrow = false
 
