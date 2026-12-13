@@ -653,9 +653,9 @@ struct BenchCommands: Commands {
             .disabled(!actions.canToggleChat)
             // Works from the terminal too, where it turns the chat on to
             // take the cursor.
-            Button("Focus Message Box") { actions.focusComposer() }
+            Button("Focus Message Box") { actions.focusComposer(macs: macs) }
                 .keyboardShortcut("i")
-                .disabled(!actions.canFocusComposer)
+                .disabled(!actions.canFocusComposer(macs: macs))
             // Works with a message typed, where Escape belongs to the
             // message box.
             Button("Stop Agent") { actions.stopClaude() }

@@ -4,8 +4,9 @@ import Testing
 
 /// ⌘I asks the message box of the Claude tab on screen for the cursor.
 /// The action turns a terminal-side tab to the chat (which takes the
-/// cursor by itself) and otherwise names the tabs to ask, including the
-/// other side of a split.
+/// cursor by itself) and otherwise names the tab to ask. From the other
+/// pane of a split it goes to the chat beside it. With no chat on screen
+/// it does nothing.
 @MainActor
 struct FocusComposerTests {
     private func folder() throws -> URL {
@@ -37,7 +38,7 @@ struct FocusComposerTests {
         #expect(store.project(project.id)?.selectedTab?.showsChat != true)
         let actions = AppActions(store: store, terminals: TerminalManager(store: store))
 
-        actions.focusComposer()
+        actions.focusComposer(macs: RemoteMacs())
 
         #expect(store.project(project.id)?.selectedTab?.showsChat == true)
     }
@@ -53,24 +54,22 @@ struct FocusComposerTests {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        actions.focusComposer()
+        actions.focusComposer(macs: RemoteMacs())
 
         #expect(asked == [tab.id])
         #expect(store.project(project.id)?.selectedTab?.showsChat == true)
     }
 
-    @Test func bothSidesOfASplitAreNamed() throws {
+    @Test func inASplitOnlyTheCurrentChatIsNamed() throws {
         let (store, project, tab) = try storeWithAgentTab()
         store.setShowsChat(true, tab: tab.id, in: project.id)
         store.addTab(.agent, to: project.id)
         guard let second = store.project(project.id)?.tabs.last, second.id != tab.id else {
             Issue.record("second tab wasn't added"); return
         }
+        store.setShowsChat(true, tab: second.id, in: project.id)
         store.pairTabs(tab.id, with: second.id, in: project.id, axis: .sideBySide)
-        guard let partner = store.project(project.id)?.partner(of: tab.id) else {
-            Issue.record("split didn't take"); return
-        }
-        #expect(partner == second.id)
+        store.selectTab(tab.id, in: project.id)
         let actions = AppActions(store: store, terminals: TerminalManager(store: store))
 
         var asked: [UUID] = []
@@ -79,10 +78,64 @@ struct FocusComposerTests {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        actions.focusComposer()
+        actions.focusComposer(macs: RemoteMacs())
 
-        #expect(asked.count == 2)
-        #expect(Set(asked) == Set([tab.id, partner]))
+        #expect(asked == [tab.id])
+        #expect(store.project(project.id)?.selectedTab?.id == tab.id)
+    }
+
+    @Test func fromAShellPaneItGoesToTheChatBesideIt() throws {
+        let (store, project, tab) = try storeWithAgentTab()
+        store.setShowsChat(true, tab: tab.id, in: project.id)
+        store.addTab(.shell, to: project.id)
+        guard let shell = store.project(project.id)?.tabs.last, shell.kind == .shell else {
+            Issue.record("shell tab wasn't added"); return
+        }
+        store.pairTabs(tab.id, with: shell.id, in: project.id, axis: .sideBySide)
+        store.selectTab(shell.id, in: project.id)
+        #expect(store.project(project.id)?.partner(of: shell.id) == tab.id)
+        let actions = AppActions(store: store, terminals: TerminalManager(store: store))
+        #expect(actions.canFocusComposer(macs: RemoteMacs()))
+
+        actions.focusComposer(macs: RemoteMacs())
+
+        #expect(store.project(project.id)?.selectedTab?.id == tab.id)
+    }
+
+    @Test func aShellPaneBesideATerminalSideTabListsNothing() throws {
+        let (store, project, tab) = try storeWithAgentTab()
+        store.setShowsChat(false, tab: tab.id, in: project.id)
+        store.addTab(.shell, to: project.id)
+        guard let shell = store.project(project.id)?.tabs.last, shell.kind == .shell else {
+            Issue.record("shell tab wasn't added"); return
+        }
+        store.pairTabs(tab.id, with: shell.id, in: project.id, axis: .sideBySide)
+        store.selectTab(shell.id, in: project.id)
+        let actions = AppActions(store: store, terminals: TerminalManager(store: store))
+
+        #expect(!actions.canFocusComposer(macs: RemoteMacs()))
+    }
+
+    /// With the Overview (or Settings) over the project, its tab isn't on
+    /// screen: ⌘I leaves it alone rather than flipping it out of sight.
+    @Test func aTabBehindAPageIsLeftAlone() throws {
+        let (store, project, tab) = try storeWithAgentTab()
+        store.setShowsChat(false, tab: tab.id, in: project.id)
+        store.showsOverview = true
+        let actions = AppActions(store: store, terminals: TerminalManager(store: store))
+
+        #expect(!actions.canFocusComposer(macs: RemoteMacs()))
+        actions.focusComposer(macs: RemoteMacs())
+
+        #expect(store.project(project.id)?.selectedTab?.showsChat != true)
+    }
+
+    @Test func theStartPageListsNothing() throws {
+        let (store, project, _) = try storeWithAgentTab()
+        store.openStartPage(project.id)
+        let actions = AppActions(store: store, terminals: TerminalManager(store: store))
+
+        #expect(!actions.canFocusComposer(macs: RemoteMacs()))
     }
 
     @Test func theCommandBarListsItForAnAgentTab() throws {
@@ -100,10 +153,12 @@ struct FocusComposerTests {
         guard case .added(let project) = store.addProject(path: try folder().path, source: .folderPicker) else {
             Issue.record("project wasn't added"); return
         }
+        store.selectedProjectID = project.id
         store.addTab(.shell, to: project.id)
+        #expect(store.selectedProject?.selectedTab?.kind == .shell)
         let actions = AppActions(store: store, terminals: TerminalManager(store: store))
 
-        #expect(!actions.canFocusComposer)
+        #expect(!actions.canFocusComposer(macs: RemoteMacs()))
         #expect(!actions.commandBarActions(pullRequests: PullRequests(), macs: RemoteMacs())
             .contains { $0.id == "focus-message-box" })
     }

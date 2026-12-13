@@ -1278,9 +1278,6 @@ private struct Composer: View {
     @State private var history = ComposerHistory()
     @Environment(\.tabHasKeys) private var tabHasKeys
     @Environment(\.pictureClosings) private var pictureClosings
-    /// ⌘I. Each press asks the message box to take the cursor again,
-    /// which the auto-focus can't do once its task has given up.
-    @State private var focusRequests = 0
     /// Edges of the message box with text scrolled past them.
     @State private var hiddenEdges: Edge.Set = []
     /// Kept as state so the key monitor sees the latest.
@@ -1592,9 +1589,6 @@ private struct Composer: View {
                     .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { note in
                         guard let tabs = note.userInfo?[ComposerFocus.tabsKey] as? [UUID],
                               tabs.contains(session.id) else { return }
-                        focusRequests += 1
-                    }
-                    .onChange(of: focusRequests) {
                         Task { await takeFocus() }
                     }
                     // Past eight lines the box scrolls. Fade whichever edge has
