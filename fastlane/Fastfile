@@ -29,14 +29,19 @@ platform :ios do
     sh("cd .. && python3 scripts/version.py --phone get").split
   end
 
-  def archive
+  # The new app (BenchNext, version 2.0) has its own version and build.
+  def next_version
+    sh("cd .. && python3 scripts/version.py --next get").split
+  end
+
+  def archive(scheme: "BenchPhone", directory: "build/phone", name: "Bench.ipa")
     sh("cd .. && xcodegen generate")
     build_app(
       project: "Bench.xcodeproj",
-      scheme: "BenchPhone",
+      scheme: scheme,
       destination: "generic/platform=iOS",
-      output_directory: "build/phone",
-      output_name: "Bench.ipa",
+      output_directory: directory,
+      output_name: name,
       export_method: "app-store",
       xcargs: auth_xcargs
     )
@@ -70,6 +75,37 @@ platform :ios do
     upload_to_testflight(
       api_key: key,
       ipa: "build/phone/Bench.ipa",
+      changelog: File.exist?(notes_file) ? File.read(notes_file).strip : nil,
+      skip_waiting_for_build_processing: true
+    )
+  end
+
+  # The rebuilt app ships as its own TestFlight app ("Workbench Next")
+  # until it takes over the current one's bundle id. Its notes are in
+  # fastlane/whattotest-next.txt.
+  desc "Build the new iPhone app (Workbench Next) and upload it to TestFlight"
+  lane :beta_next do
+    key = api_key
+    latest = begin
+      latest_testflight_build_number(api_key: key, app_identifier: "me.birchtree.BenchNext", initial_build_number: 0)
+    rescue StandardError => e
+      UI.user_error!("Couldn't read TestFlight builds (#{e.message}). Create the Workbench Next app (me.birchtree.BenchNext) in App Store Connect first.")
+    end
+    version, current = next_version
+    build = [latest, current.to_i].max + 1
+
+    sh("cd .. && python3 scripts/version.py --next set #{version} #{build}")
+    sh("cd .. && git add project.yml && git commit -q -m '#{version} build #{build}'")
+
+    archive(scheme: "BenchNext", directory: "build/next", name: "BenchNext.ipa")
+    dsyms = File.join(lane_context[SharedValues::XCODEBUILD_ARCHIVE], "dSYMs")
+    sh("cd .. && scripts/upload-dsyms.sh #{dsyms.shellescape} me.birchtree.BenchNext")
+
+    notes_file = File.join(__dir__, "whattotest-next.txt")
+    upload_to_testflight(
+      api_key: key,
+      app_identifier: "me.birchtree.BenchNext",
+      ipa: "build/next/BenchNext.ipa",
       changelog: File.exist?(notes_file) ? File.read(notes_file).strip : nil,
       skip_waiting_for_build_processing: true
     )
