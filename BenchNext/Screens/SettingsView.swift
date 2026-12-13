@@ -15,6 +15,19 @@ struct SettingsView: View {
         @Bindable var lock = lock
         @Bindable var model = model
         Form {
+            if model.isDemo {
+                Section {
+                    Button("Pair with Your Mac", systemImage: "qrcode.viewfinder") { pairing = true }
+                    Button("Exit Demo", systemImage: "xmark") {
+                        if let demo = model.mac(DemoConnection.macKey) { model.remove(demo) }
+                    }
+                } header: {
+                    Text("Demo")
+                } footer: {
+                    Text("You're looking at sample projects. Pair with Workbench on your Mac to see your own.")
+                }
+            }
+
             Section("Macs") {
                 ForEach(model.macs) { mac in
                     NavigationLink(value: Route.mac(id: mac.id)) {
@@ -63,6 +76,30 @@ struct SettingsView: View {
                 Text("This beta checks on your Macs in the background every so often and tells you when something needs you.")
             }
 
+            let withUsage = model.macs.filter { $0.usage != nil }
+            if !withUsage.isEmpty {
+                Section {
+                    ForEach(withUsage) { mac in
+                        NavigationLink {
+                            UsageScreen(mac: mac)
+                        } label: {
+                            HStack {
+                                Label(model.macs.count > 1 ? "Usage and Costs on \(mac.name)" : "Usage and Costs",
+                                      systemImage: "chart.bar.xaxis")
+                                Spacer()
+                                if let usage = mac.usage {
+                                    Text(UsageText.money(usage.cost(lastDays: 30)))
+                                        .foregroundStyle(palette.inkMuted)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("What the last 30 days of Claude Code would cost at API prices.")
+                }
+            }
+
             Section("Appearance") {
                 Picker("Colors", selection: $appearance.source) {
                     ForEach(Appearance.Source.allCases) { Text($0.title).tag($0) }
@@ -91,6 +128,18 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Bundle.main.version)
                 LabeledContent("This device", value: model.key.fingerprint)
                     .font(.footnote.monospaced())
+                Link(destination: URL(string: "https://workbenchapp.dev/support")!) {
+                    Label("Help and Support", systemImage: "questionmark.circle")
+                }
+                Link(destination: URL(string: "https://workbenchapp.dev/privacy")!) {
+                    Label("Privacy", systemImage: "hand.raised")
+                }
+                if !model.isDemo {
+                    Button("Try the Demo", systemImage: "sparkles") {
+                        model.startDemo()
+                        router.tab = .home
+                    }
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -155,16 +204,40 @@ struct MacSettingsScreen: View {
     @Environment(\.companionPalette) private var palette
     @State private var confirmingRemove = false
     @State private var devices: [PairedDevice] = []
+    /// What answered at its address the last time it wouldn't connect.
+    @State private var knock: MacProbe.Answer?
+
+    private var isDemo: Bool { mac.id == DemoConnection.macKey }
 
     var body: some View {
         Form {
             Section {
                 LabeledContent("Name", value: mac.name)
+                LabeledContent("Status") {
+                    HStack(spacing: 6) {
+                        Circle().fill(status.color).frame(width: 8, height: 8)
+                        Text(status.text)
+                    }
+                }
+                if let version = (mac.connection as? MacLink)?.macAppVersion {
+                    LabeledContent("Workbench", value: version)
+                }
+                if let address {
+                    LabeledContent("Address", value: address)
+                        .textSelection(.enabled)
+                }
                 LabeledContent("Reaches it by", value: paths)
                 if let updated = mac.updated {
                     LabeledContent("Last update", value: updated.formatted(date: .abbreviated, time: .shortened))
                 }
                 if case .needsPairing(let reason) = mac.state { Text(reason).foregroundStyle(DK.error) }
+            }
+            if !isDemo {
+                Section {
+                    Button("Reconnect", systemImage: "arrow.clockwise") { reconnect() }
+                } footer: {
+                    if !mac.isConnected, let hint = status.hint { Text(hint) }
+                }
             }
             Section("Notifications from \(mac.name)") {
                 ForEach(mac.snapshot.topLevel) { project in
@@ -185,10 +258,53 @@ struct MacSettingsScreen: View {
         .scrollContentBackground(.hidden)
         .canvas()
         .navigationTitle(mac.name)
+        // Knocks again each time the connection changes while it's down.
+        .task(id: mac.state) {
+            guard !mac.isConnected, let url = MacProbe.address(host: mac.pairing.host) else {
+                if mac.isConnected { knock = nil }
+                return
+            }
+            knock = await MacProbe.knock(url)
+        }
         .confirmationDialog("Remove \(mac.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 model.remove(mac)
                 dismiss()
+            }
+        }
+    }
+
+    /// Closes the connection and opens a new one, which also tries again
+    /// after the Mac turned this device away.
+    private func reconnect() {
+        knock = nil
+        mac.connection.stop()
+        mac.connection.start()
+        Haptics.tap()
+    }
+
+    /// Where it is, when it has an address of its own.
+    private var address: String? {
+        let host = mac.pairing.host
+        return host == "demo" || host.hasSuffix(".local-only.workbench") ? nil : host
+    }
+
+    /// How it's doing, in a dot and a few words. When it can't be reached,
+    /// a Mac that's awake with Workbench closed is told apart from one
+    /// that's asleep, where its address lets us ask.
+    private var status: (text: String, color: Color, hint: String?) {
+        switch mac.state {
+        case .connected: return ("Connected", palette.done, nil)
+        case .needsPairing: return ("Needs pairing again", DK.error, "Scan the code in Workbench's settings on that Mac to pair again.")
+        case .connecting, .offline:
+            switch knock {
+            case .macOnly:
+                return ("Workbench isn't open", palette.waiting, "\(mac.name) is awake, but Workbench isn't open on it. Open Workbench there and it connects by itself.")
+            case .nothing:
+                return ("Asleep or offline", palette.inkMuted, "\(mac.name) isn't answering. It may be asleep, off, or away from the network.")
+            case .workbench, nil:
+                if case .connecting = mac.state { return ("Connecting", palette.waiting, nil) }
+                return ("Not connected", palette.inkMuted, nil)
             }
         }
     }

@@ -107,6 +107,8 @@ final class DeviceConnection: @unchecked Sendable {
         var macName: String
         var features: [String]
         var macKey: String
+        /// The Mac's Workbench version, like "0.11". Nil from older Macs.
+        var appVersion: String?
     }
 
     init(path: ConnectionPath, socket: CompanionSocket) {
@@ -126,8 +128,8 @@ final class DeviceConnection: @unchecked Sendable {
             if channel.withLock({ $0 != nil }) {
                 if let plain = try? channel.withLock({ try $0!.open(data) }) {
                     let message = try CompanionCoding.decoder.decode(ServerMessage.self, from: plain)
-                    if case .welcome(let name, _, let features, _) = message {
-                        return Welcome(macName: name, features: features ?? [], macKey: pinned)
+                    if case .welcome(let name, _, let features, let appVersion) = message {
+                        return Welcome(macName: name, features: features ?? [], macKey: pinned, appVersion: appVersion)
                     }
                     continue
                 }
@@ -217,6 +219,8 @@ public final class MacLink {
     public private(set) var lastProblem: String?
     /// When the link was last connected.
     public private(set) var lastConnected: Date?
+    /// The Mac's Workbench version as of the last connection, like "0.11".
+    public private(set) var macAppVersion: String?
     @ObservationIgnored public let session: SyncSession
     /// Messages outside the sync protocol: changes, diffs, files, the
     /// theme, usage, results of requests.
@@ -415,6 +419,7 @@ public final class MacLink {
         lastHeard = .now
         lastConnected = .now
         features = Set(welcome.features)
+        if let version = welcome.appVersion { macAppVersion = version }
         state = .connected(connection.path)
         var changed = pairing
         changed.lastPath = "\(connection.path)"
