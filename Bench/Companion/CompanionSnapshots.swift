@@ -62,7 +62,8 @@ struct CompanionSnapshots {
                 ticket: project.linear.map { CompanionTicket(identifier: $0.identifier, url: $0.url) })
         }
         return ProjectsSnapshot(projects: projects, selectedProjectID: store.selectedProjectID, groups: groups,
-                                claudeAccounts: claudeAccounts, inactiveAfter: store.sidebarTimes.inactiveAfter)
+                                claudeAccounts: claudeAccounts, inactiveAfter: store.sidebarTimes.inactiveAfter,
+                                agents: Self.agentOptions)
     }
 
     /// Remembers which projects had an agent working, between snapshots.
@@ -253,10 +254,22 @@ struct CompanionSnapshots {
         return newClaudeTab(projectID: projectID, prompt: nil, resuming: sessionID, title: title)
     }
 
-    /// Opens a Claude tab and starts it right away, since nobody is going
-    /// to click it on the Mac.
-    func newClaudeTab(projectID: UUID, prompt: String?, resuming sessionID: String? = nil, title: String? = nil) -> UUID? {
-        guard let tab = store.addTab(.agent, to: projectID, prompt: prompt?.nilIfEmpty, resuming: sessionID, title: title, fromPhone: true),
+    /// The agents a new tab can run, your default first, as the New Tab
+    /// page offers them.
+    static var agentOptions: [CompanionAgentOption] {
+        let standard = Agents.standard
+        return ([standard] + Agents.offered.filter { $0.id != standard.id })
+            .map { CompanionAgentOption(id: $0.id, name: $0.name, symbol: $0.symbol) }
+    }
+
+    /// Opens an agent tab and starts it right away, since nobody is going
+    /// to click it on the Mac. An agent that isn't offered (any more)
+    /// gives way to the default.
+    func newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil,
+                      resuming sessionID: String? = nil, title: String? = nil) -> UUID? {
+        let chosen = agent.flatMap { id in Agents.offered.first { $0.id == id }?.id }
+        guard let tab = store.addTab(.agent, to: projectID, prompt: prompt?.nilIfEmpty, resuming: sessionID, title: title,
+                                     agent: chosen, fromPhone: true),
               let project = store.project(projectID) else { return nil }
         _ = terminals.session(for: tab, in: project)
         return tab.id

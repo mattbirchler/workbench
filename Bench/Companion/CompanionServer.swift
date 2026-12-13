@@ -746,9 +746,9 @@ final class CompanionServer {
             } else {
                 send(.problem("Couldn't open that session. Is the project still in Workbench?"), to: client)
             }
-        case .newClaudeTab(let projectID, let prompt):
+        case .newClaudeTab(let projectID, let prompt, let agent):
             guard client.isAuthorized else { return }
-            if let tab = snapshots.newClaudeTab(projectID: projectID, prompt: prompt) {
+            if let tab = snapshots.newClaudeTab(projectID: projectID, prompt: prompt, agent: agent) {
                 send(.started(projectID: projectID, sessionID: tab), to: client)
                 tick()
             } else {

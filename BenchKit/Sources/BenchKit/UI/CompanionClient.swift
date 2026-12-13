@@ -721,9 +721,9 @@ public final class CompanionClient {
         send(.resumeSession(projectID: projectID, sessionID: sessionID))
     }
 
-    public func newClaudeTab(projectID: UUID, prompt: String?) {
+    public func newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil) {
         lastProblem = nil
-        send(.newClaudeTab(projectID: projectID, prompt: prompt))
+        send(.newClaudeTab(projectID: projectID, prompt: prompt, agent: agent))
     }
 
     public func reorderProjects(ids: [UUID]) {

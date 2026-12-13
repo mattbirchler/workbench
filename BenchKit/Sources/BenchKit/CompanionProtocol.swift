@@ -619,14 +619,20 @@ public struct ProjectsSnapshot: Codable, Sendable, Hashable {
     /// seconds, which is how far back Recent reaches. Nil from older Macs,
     /// which always use a day.
     public var inactiveAfter: TimeInterval?
+    /// The agents a new tab can run on the Mac, the one it starts by
+    /// default first. Nil from Macs that predate choosing one, which
+    /// always start their default.
+    public var agents: [CompanionAgentOption]?
 
     public init(projects: [CompanionProject], selectedProjectID: UUID? = nil, groups: [CompanionGroup]? = nil,
-                claudeAccounts: [CompanionClaudeAccount]? = nil, inactiveAfter: TimeInterval? = nil) {
+                claudeAccounts: [CompanionClaudeAccount]? = nil, inactiveAfter: TimeInterval? = nil,
+                agents: [CompanionAgentOption]? = nil) {
         self.projects = projects
         self.selectedProjectID = selectedProjectID
         self.groups = groups
         self.claudeAccounts = claudeAccounts
         self.inactiveAfter = inactiveAfter
+        self.agents = agents
     }
 
     /// The words beside the Recent header, like "Last day" or "Last week".
@@ -671,6 +677,19 @@ public struct GroupedProjects: Sendable, Hashable {
 
     /// Every project, top to bottom: each group's, then the ungrouped.
     public var listed: [CompanionProject] { sections.flatMap(\.projects) + ungrouped }
+}
+
+/// An agent the Mac can start a tab with: what to call it and its SF Symbol.
+public struct CompanionAgentOption: Codable, Sendable, Hashable, Identifiable {
+    public var id: AgentID
+    public var name: String
+    public var symbol: String
+
+    public init(id: AgentID, name: String, symbol: String) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+    }
 }
 
 /// A Claude account on the Mac: its name, and the email it's signed in
@@ -756,8 +775,10 @@ public enum ClientMessage: Codable, Sendable {
     /// Pick a past conversation back up in a Claude tab (or switch to the
     /// tab it's already open in).
     case resumeSession(projectID: UUID, sessionID: String)
-    /// Open a new Claude tab, optionally with a first prompt.
-    case newClaudeTab(projectID: UUID, prompt: String?)
+    /// Open a new agent tab, optionally with a first prompt. `agent` is
+    /// one of the snapshot's `agents`; nil starts the Mac's default. Macs
+    /// that predate it ignore it and start their default.
+    case newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil)
     /// Start an agent on its own branch and worktree. An empty branch name
     /// means suggest one from the prompt; an empty base means the branch
     /// the Mac's own New Agent sheet would pick (usually main).
