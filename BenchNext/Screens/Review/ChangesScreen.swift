@@ -11,6 +11,7 @@ struct ChangesScreen: View {
     @Environment(\.companionPalette) private var palette
     @State private var view: Pane = .uncommitted
     @State private var running: (ChangesAction, Date)?
+    @State private var runTarget: UUID?
 
     enum Pane: String, CaseIterable, Identifiable {
         case uncommitted = "Uncommitted", branch = "Branch", commits = "Commits"
@@ -66,31 +67,53 @@ struct ChangesScreen: View {
                 }
 
                 Section {
-                    ForEach(ChangesAction.available(in: changes, pullRequest: project?.pullRequest)) { action in
-                        Button {
-                            Task { await run(action, changes: changes, project: project) }
-                        } label: {
-                            Label(action.name, systemImage: action.symbol)
+                    // The Mac's grid of actions, each asking Claude to do it.
+                    let actions = ChangesAction.available(in: changes, pullRequest: project?.pullRequest)
+                    if !actions.isEmpty {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(actions) { action in
+                                Button {
+                                    Task { await run(action, changes: changes, project: project) }
+                                } label: {
+                                    Label(action.name, systemImage: action.symbol).labelStyle(.titleAndIcon)
+                                }
+                                .buttonStyle(.bench(.secondary, .large, scale: 1.3, fullWidth: true))
+                            }
                         }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                     if let running {
                         HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Asked Claude to \(running.0.name.lowercased())").font(.footnote).foregroundStyle(palette.inkMuted)
+                            if runningSession?.activity == .working { ProgressView().controlSize(.small) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(runLine(running.0)).font(.subheadline).foregroundStyle(palette.ink)
+                                if let action = runningSession?.action, runningSession?.activity == .working {
+                                    Text(action).font(.caption).foregroundStyle(palette.inkMuted).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            if let session = runningSession {
+                                Button(session.activity == .waiting ? "Answer" : "Watch") {
+                                    router.select(.session(mac: mac.id, id: session.id))
+                                }
+                                .buttonStyle(.bordered)
+                            }
                         }
                     }
                     if let pr = project?.pullRequest {
                         Link(destination: pr.url) {
                             HStack {
                                 PullRequestBadge(pr: pr)
-                                Text(pr.title).lineLimit(1)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(pr.title).lineLimit(1).foregroundStyle(palette.ink)
+                                    Text(checksText(pr)).font(.caption).foregroundStyle(pr.checks == .failing ? DK.error : palette.inkMuted)
+                                }
                                 Spacer()
-                                Text(checksText(pr)).font(.caption).foregroundStyle(palette.inkMuted)
+                                Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkMuted)
                             }
                         }
                     }
-                } header: {
-                    Text("Actions")
                 }
             } else {
                 HStack { Spacer(); ProgressView(); Spacer() }
@@ -157,11 +180,29 @@ struct ChangesScreen: View {
     }
 
     private func checksText(_ pr: CompanionPullRequest) -> String {
+        if pr.state == .merged { return "Merged" }
+        let draft = pr.state == .draft ? "Draft · " : ""
         switch pr.checks {
-        case .passing: "Checks passed"
-        case .failing: "\(pr.failingNames.count) failing"
-        case .pending: "\(pr.passedCount)/\(pr.totalCount) checks"
-        case .none: ""
+        case .passing: return draft + "Checks passed"
+        case .failing:
+            let names = pr.failingNames.prefix(2).joined(separator: ", ")
+            return draft + (names.isEmpty ? "Checks failing" : "Failing: \(names)")
+        case .pending: return draft + "\(pr.passedCount) of \(pr.totalCount) checks done"
+        case .none: return draft + "Open"
+        }
+    }
+
+    /// The session asked to do the action, once it's known.
+    private var runningSession: CompanionSession? {
+        runTarget.flatMap { id in mac.session(id)?.0 }
+    }
+
+    private func runLine(_ action: ChangesAction) -> String {
+        guard let session = runningSession else { return "Asked Claude: \(action.name)" }
+        switch session.activity {
+        case .working, .remoteWorking: return "Claude is on it: \(action.name)"
+        case .waiting, .attention: return "Claude needs an answer to carry on"
+        default: return "Asked Claude: \(action.name)"
         }
     }
 
@@ -172,7 +213,9 @@ struct ChangesScreen: View {
         let prompt = action.filledPrompt(for: changes)
         if let target = project?.sessions.last(where: \.canReply) {
             mac.perform(.reply(sessionID: target.id, text: prompt), chat: target.id, text: prompt)
+            runTarget = target.id
         } else {
+            runTarget = nil
             mac.perform(.newClaudeTab(projectID: projectID, prompt: prompt))
         }
         running = (action, .now)
