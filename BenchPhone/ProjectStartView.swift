@@ -113,8 +113,8 @@ struct ProjectStartView: View {
                         ProgressView()
                         Text("Starting Agent")
                     } else {
-                        Image(systemName: hasPrompt ? "arrow.up" : "sparkle")
-                        Text(hasPrompt ? "Start with This Message" : "Start Agent")
+                        Image(systemName: hasPrompt ? "arrow.up" : (defaultAgent?.symbol ?? "sparkle"))
+                        Text(hasPrompt ? "Start with This Message" : defaultAgent.map { "Start \($0.name)" } ?? "Start Agent")
                     }
                 }
                 .contentTransition(.opacity)
@@ -129,17 +129,37 @@ struct ProjectStartView: View {
 
     private var hasPrompt: Bool { !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private func start() {
+    /// The agent the big button starts, as the Mac's page names it. Nil
+    /// from Macs that don't say.
+    private var defaultAgent: CompanionAgentOption? { client.snapshot?.agents?.first }
+
+    /// The other agents installed on the Mac, each a tile of its own.
+    private var otherAgents: [CompanionAgentOption] { Array((client.snapshot?.agents ?? []).dropFirst()) }
+
+    private func start() { start(agent: nil) }
+
+    private func start(agent: AgentID?) {
+        guard !starting else { return }
         typing = false
         starting = true
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        client.newClaudeTab(projectID: project.id, prompt: text.isEmpty ? nil : text)
+        client.newClaudeTab(projectID: project.id, prompt: text.isEmpty ? nil : text, agent: agent)
     }
 
     /// The other ways in, two to a row so they line up whatever their
     /// labels say: as the Mac's New Tab page has them.
     private var tiles: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            // Like the Mac's page: your default agent is the big button,
+            // and any other you have installed comes first here. A first
+            // message goes to whichever you pick.
+            ForEach(otherAgents) { agent in
+                Button { start(agent: agent.id) } label: {
+                    Tile(symbol: agent.symbol, title: agent.name)
+                }
+                .disabled(starting)
+                .accessibilityLabel(hasPrompt ? "Start \(agent.name) with This Message" : "Start \(agent.name)")
+            }
             if project.isGit != false {
                 NavigationLink(value: NewAgentRoute(projectID: project.parentID ?? project.id)) {
                     Tile(symbol: "arrow.triangle.branch", title: "Agent on a Branch")
