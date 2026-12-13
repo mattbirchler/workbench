@@ -25,8 +25,6 @@ final class CompanionServer {
         // Background work keeps a livelier pace while a device shows this Mac.
         didSet { Attention.shared.setRemoteWatching(!connectedDevices.isEmpty) }
     }
-    /// The key fingerprints of devices connected by their own keys.
-    private(set) var connectedPairedDevices: Set<String> = []
     private(set) var lastError: String?
     /// Where the home network listener ended up, once it's ready.
     private(set) var localPort: UInt16?
@@ -83,24 +81,6 @@ final class CompanionServer {
     /// Tabs whose side question changed and will be sent shortly.
     @ObservationIgnored private var pendingSideQuestions: Set<UUID> = []
 
-    // The new app's side of things (CompanionServer+Sync.swift).
-    /// Devices paired by their own keys, and the codes to pair more.
-    let devices: DeviceRegistry
-    let offers = PairingOffers()
-    @ObservationIgnored let ledger: CommandLedger
-    /// The Mac's signing key for the device handshake, loaded the first
-    /// time a device says hello.
-    @ObservationIgnored lazy var deviceKey = MacDeviceKey.loadOrMake()
-    /// The numbered history of the project list, for sync clients.
-    @ObservationIgnored var journal = HostJournal()
-    /// Watches on the transcript files sync clients are reading, so new
-    /// messages go out as they're written instead of on the next tick.
-    @ObservationIgnored var transcriptWatches: [UUID: TranscriptFileWatch] = [:]
-    /// When artifacts and the day were last read for sync clients.
-    @ObservationIgnored var extrasRead = Date.distantPast
-    /// Called when a device pairs, with its name, so the Mac can say so.
-    @ObservationIgnored var onDeviceAdded: ((String) -> Void)?
-
     final class Client {
         /// The socket, for a client that connected straight to this Mac.
         let connection: NWConnection?
@@ -126,19 +106,6 @@ final class CompanionServer {
         /// fresh; one that goes quiet for a minute has gone away.
         var lastHeard = Date.now
         var keepsAlive: Bool { features.contains(CompanionFeature.keepalive) }
-        /// The sealed channel, once a device has finished its handshake.
-        /// Everything after that goes through it both ways.
-        var channel: SealedChannel?
-        /// The handshake in progress.
-        var handshake: DeviceHandshake.Mac?
-        /// The device's key fingerprint, for a device paired by its key.
-        var pairedDevice: String?
-        /// Projects whose artifacts it watches, and what it was last sent.
-        var artifacts: [UUID: [ArtifactLink]] = [:]
-        /// The day it watches, and what it was last sent.
-        var day: Int?
-        var lastDay: CompanionDay?
-        var syncs: Bool { features.contains(CompanionFeature.sync) }
         /// Transcript frames in flight, in order. Making previews of a
         /// frame's pictures takes a moment, and a frame with none mustn't
         /// overtake one with some.
@@ -212,7 +179,7 @@ final class CompanionServer {
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
                            CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay, CompanionFeature.sync]
+                           CompanionFeature.relay]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -220,18 +187,13 @@ final class CompanionServer {
 
     /// `identity` turns on the home network listener; `advertises` puts it
     /// on Bonjour, which tests leave off.
-    let support: URL
-
     init(snapshots: CompanionSnapshots, token: @escaping () -> String, port: UInt16 = CompanionServer.port,
-         identity: LocalIdentity? = nil, advertises: Bool = true, support: URL = BenchPaths.support) {
-        devices = DeviceRegistry(support: support)
-        ledger = CommandLedger(support: support)
+         identity: LocalIdentity? = nil, advertises: Bool = true) {
         self.snapshots = snapshots
         self.token = token
         self.listeningPort = port
         self.identity = identity
         self.advertises = advertises
-        self.support = support
     }
 
     private static func webSocketOptions() -> NWProtocolWebSocket.Options {
@@ -262,9 +224,6 @@ final class CompanionServer {
     func start() {
         isStarted = true
         noteToken()
-        #if DEBUG
-        writeTestEnrollment()
-        #endif
         if identity != nil {
             wantsLocal = true
             startLocal()
@@ -477,12 +436,9 @@ final class CompanionServer {
         sentRevisions[ObjectIdentifier(client)] = nil
         updateDevices()
         transcripts.forget(except: watchedTabs)
-        dropUnwatchedTranscriptWatches()
     }
 
     func updateDevices() {
-        let paired = Set(clients.values.compactMap(\.pairedDevice))
-        if paired != connectedPairedDevices { connectedPairedDevices = paired }
         connectedDevices = clients.values.compactMap(\.device).sorted()
         if connectedDevices.isEmpty { stopTimer() } else { startTimer() }
     }
@@ -511,28 +467,13 @@ final class CompanionServer {
 
     private func handle(_ data: Data, from client: Client) {
         client.lastHeard = .now
-        var data = data
-        if client.channel != nil {
-            // A frame that doesn't open was tampered with, replayed or
-            // dropped: the connection is no use after that.
-            guard let plain = try? client.channel!.open(data) else {
-                remove(client)
-                return
-            }
-            data = plain
-        }
         guard let message = try? CompanionCoding.decoder.decode(ClientMessage.self, from: data) else {
             send(.error("Couldn't read that message."), to: client)
             return
         }
-        // Nothing but hello (or the device handshake) before the pairing
-        // has been checked. The cases below check too, but this way a new
-        // message can't forget.
+        // Nothing but hello before the pairing has been checked. The
+        // cases below check too, but this way a new message can't forget.
         if !client.isAuthorized {
-            if case .device(let device) = message {
-                handleDevice(device, from: client)
-                return
-            }
             guard case .hello = message else { return }
         }
         handle(message, from: client)
@@ -561,11 +502,6 @@ final class CompanionServer {
             client.device = device.isEmpty ? "iPhone" : device
             updateDevices()
             welcome(client)
-        case .device:
-            break  // only before the device is in (see handle(_:from:))
-        case .sync(let sync):
-            guard client.isAuthorized, client.syncs else { return }
-            handleSync(sync, from: client)
         case .ping:
             guard client.isAuthorized else { return }
             send(.pong, to: client)
@@ -1078,11 +1014,6 @@ final class CompanionServer {
     /// the first message sent.
     func sendTranscript(sessionID: UUID, messages: [TranscriptMessage], replaces: Bool = false, earlier: Bool = false,
                                 hasMore: Bool? = nil, to client: Client) {
-        if client.syncs {
-            sendChat(sessionID: sessionID, messages: messages, kind: replaces ? .reset : earlier ? .earlier : .append,
-                     hasMore: hasMore ?? false, to: client)
-            return
-        }
         var fitted = client.fitted(messages)
         var hasMore = hasMore
         if replaces {
@@ -1167,11 +1098,6 @@ final class CompanionServer {
     }
 
     func send(data: Data, to client: Client) {
-        var data = data
-        if client.channel != nil {
-            guard let sealed = try? client.channel!.seal(data) else { return }
-            data = sealed
-        }
         // Binary, so neither end makes a UTF-8 string of a frame that can
         // run to megabytes. Clients have always taken both.
         guard let connection = client.connection else {
@@ -1246,10 +1172,8 @@ final class CompanionServer {
         let snapshot = snapshots.build()
         if snapshot != lastSnapshot {
             lastSnapshot = snapshot
-            for client in clients.values where client.isAuthorized && !client.syncs { send(.projects(snapshot), to: client) }
-            syncTick(snapshot)
+            for client in clients.values where client.isAuthorized { send(.projects(snapshot), to: client) }
         }
-        syncExtrasTick()
         let icons = snapshots.iconData()
         if icons != lastIcons {
             lastIcons = icons
@@ -1305,4 +1229,14 @@ final class CompanionServer {
         usageRefreshed = .now
         UsageLedger.shared.refresh()
     }
+}
+
+/// Compares two secrets in time that doesn't depend on where they differ.
+func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+    let x = Array(a.utf8), y = Array(b.utf8)
+    var difference = UInt8(x.count == y.count ? 0 : 1)
+    for index in 0..<max(x.count, y.count) {
+        difference |= (index < x.count ? x[index] : 0) ^ (index < y.count ? y[index] : 0)
+    }
+    return difference == 0
 }

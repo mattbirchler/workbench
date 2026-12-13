@@ -878,11 +878,6 @@ public enum ClientMessage: Codable, Sendable {
     case browseFolder(path: String?)
     /// Add this folder on the Mac as a project. Answered with `projectAdded`.
     case addProject(path: String)
-    /// The device handshake, in place of `hello`, from a device paired by
-    /// its own key (see DeviceHandshake).
-    case device(DeviceClientMessage)
-    /// The sync protocol, for a client that asked for the sync feature.
-    indirect case sync(SyncClientMessage)
 }
 
 /// Mac to phone.
@@ -975,13 +970,6 @@ public enum ServerMessage: Codable, Sendable {
     /// The answer to `addProject`: the project, new or already there, or
     /// `problem` says why not.
     case projectAdded(path: String, projectID: UUID?, problem: String?)
-    /// The device handshake (see DeviceHandshake).
-    case device(DeviceServerMessage)
-    /// How to reach the Mac beyond the home network, for a device paired
-    /// by its own key. Sent right after the welcome.
-    case access(DeviceAccess)
-    /// The sync protocol, to a client that asked for the sync feature.
-    case sync(SyncServerMessage)
 }
 
 /// A past conversation, as Bench's Past Sessions popover lists it.

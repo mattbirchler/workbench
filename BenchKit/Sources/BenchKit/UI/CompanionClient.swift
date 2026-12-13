@@ -1142,8 +1142,6 @@ public final class CompanionClient {
             self.usage = usage
         case .morningSummary:
             break  // the feature is gone; older Macs may still send it
-        case .device, .access, .sync:
-            break  // only for the new app, which never asks this client for them
         case .taskSplit(let result):
             taskSplit = result
         case .tasksStarted(let failures):
