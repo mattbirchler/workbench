@@ -137,7 +137,7 @@ struct SettingsView: View {
                 if !model.isDemo {
                     Button("Try the Demo", systemImage: "sparkles") {
                         model.startDemo()
-                        router.tab = .home
+                        router.showSidebar()
                     }
                 }
             }
