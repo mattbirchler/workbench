@@ -154,18 +154,14 @@ struct ArtifactsScreen: View {
     var body: some View {
         List {
             if let links = mac.artifacts[projectID] {
-                if links.isEmpty { Text("No artifacts in this project yet.").foregroundStyle(palette.inkMuted) }
-                ForEach(links) { link in
-                    Button { open = link } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "sparkles.rectangle.stack").foregroundStyle(palette.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(link.title).font(.body.weight(.semibold)).foregroundStyle(palette.ink)
-                                Text(link.updated, format: .relative(presentation: .named)).font(.caption).foregroundStyle(palette.inkMuted)
-                            }
-                        }
-                    }
+                if links.isEmpty {
+                    Text("Pages Claude publishes for this project, like dashboards and mockups, show up here.")
+                        .foregroundStyle(palette.inkMuted)
                 }
+                let today = links.filter { Calendar.current.isDateInToday($0.updated) }
+                let earlier = links.filter { !Calendar.current.isDateInToday($0.updated) }
+                if !today.isEmpty { Section("Today") { ForEach(today) { row($0) } } }
+                if !earlier.isEmpty { Section("Earlier") { ForEach(earlier) { row($0) } } }
             } else {
                 ProgressView()
             }
@@ -176,6 +172,41 @@ struct ArtifactsScreen: View {
         .sheet(item: $open) { link in
             if let url = URL(string: link.url) { SafariView(url: url).ignoresSafeArea() }
         }
+    }
+}
+
+extension ArtifactsScreen {
+    private func row(_ link: ArtifactLink) -> some View {
+        Button { open = link } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: link.icon ?? "doc.richtext")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 34, height: 34)
+                    .background(palette.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(link.title).font(.body.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2)
+                    Text(when(link)).font(.footnote).foregroundStyle(palette.inkMuted)
+                    if let session = link.sessionTitle {
+                        Text("From “\(session)”").font(.caption).foregroundStyle(palette.inkMuted.opacity(0.8)).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .contextMenu {
+            if let url = URL(string: link.url) {
+                Button { UIPasteboard.general.url = url } label: { Label("Copy Link", systemImage: "link") }
+                ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
+            }
+        }
+    }
+
+    /// "Updated 2 hours ago · version 3".
+    private func when(_ link: ArtifactLink) -> String {
+        let updated = "Updated " + link.updated.formatted(.relative(presentation: .named))
+        if let version = link.version, version > 1 { return updated + " · version \(version)" }
+        return updated
     }
 }
 

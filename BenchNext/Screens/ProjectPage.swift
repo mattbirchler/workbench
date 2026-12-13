@@ -308,33 +308,57 @@ struct PastSessionsScreen: View {
     let projectID: UUID
     @Environment(Router.self) private var router
     @Environment(\.companionPalette) private var palette
+    @State private var query = ""
 
     var body: some View {
         List {
             if let sessions = mac.pastSessions[projectID] {
-                if sessions.isEmpty { Text("No past sessions.").foregroundStyle(palette.inkMuted) }
-                ForEach(sessions, id: \.id) { past in
+                let shown = sessions.filter(matches)
+                if shown.isEmpty {
+                    Text(sessions.isEmpty ? "No past sessions." : "Nothing matches.").foregroundStyle(palette.inkMuted)
+                }
+                ForEach(shown, id: \.id) { past in
                     Button {
                         if let open = past.openTabID {
-                            router.open(.session(mac: mac.id, id: open))
+                            router.select(.session(mac: mac.id, id: open))
                         } else {
                             mac.perform(.resumeSession(projectID: projectID, sessionID: past.id))
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(past.title ?? past.firstPrompt ?? "Untitled").font(.body.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2)
-                            Text(past.modified, format: .relative(presentation: .named)).font(.caption).foregroundStyle(palette.inkMuted)
+                            if past.title != nil, let prompt = past.lastPrompt ?? past.firstPrompt {
+                                Text(prompt).font(.subheadline).foregroundStyle(palette.inkMuted).lineLimit(2)
+                            }
+                            HStack(spacing: 8) {
+                                Text(past.modified, format: .relative(presentation: .named))
+                                if let branch = past.branch {
+                                    Label(branch, systemImage: "arrow.triangle.branch").labelStyle(.titleAndIcon).lineLimit(1)
+                                }
+                                if past.openTabID != nil { Text("Open on \(mac.name)").foregroundStyle(palette.accent) }
+                            }
+                            .font(.caption).foregroundStyle(palette.inkMuted)
                         }
                     }
                 }
-            } else {
+            } else if mac.isConnected {
                 ProgressView()
+            } else {
+                Text("Past sessions load when \(mac.name) is back.").foregroundStyle(palette.inkMuted)
             }
         }
+        .searchable(text: $query, prompt: "Search past sessions")
         .navigationTitle("Past Sessions")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { mac.ask(.pastSessions(projectID: projectID)) }
         .onChange(of: mac.started?.session) { _, session in
-            if let session { router.open(.session(mac: mac.id, id: session)) }
+            if let session, mac.started?.project == projectID { router.select(.session(mac: mac.id, id: session)) }
         }
+    }
+
+    private func matches(_ past: PastSessionSummary) -> Bool {
+        guard !query.isEmpty else { return true }
+        return [past.title, past.firstPrompt, past.lastPrompt, past.branch].compactMap { $0 }
+            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
