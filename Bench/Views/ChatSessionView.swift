@@ -3121,7 +3121,7 @@ private struct ScrollEdgesWatcher: NSViewRepresentable {
         view.reportCaret = reportCaret
         view.caret = caret
         // After AppKit has laid out the new text.
-        DispatchQueue.main.async { view.check() }
+        view.scheduleCheck()
     }
 
     final class WatcherView: NSView {
@@ -3135,12 +3135,12 @@ private struct ScrollEdgesWatcher: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            DispatchQueue.main.async { self.check() }
+            scheduleCheck()
         }
 
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
-            DispatchQueue.main.async { self.check() }
+            scheduleCheck()
         }
 
         /// The text field drawn over this view.
@@ -3167,7 +3167,27 @@ private struct ScrollEdgesWatcher: NSViewRepresentable {
         }
         private weak var foundField: NSTextField?
 
-        func check() {
+        private var checkScheduled = false
+
+        /// Checks on the next turn of the run loop, once however often
+        /// it's asked before then. Never right away: the selection and
+        /// scroll notifications that ask can arrive while SwiftUI is in
+        /// the middle of updating the field (it sets the text and the
+        /// cursor when a suggestion or an earlier message goes in), and
+        /// reporting then changes the message box's state inside its own
+        /// update. That kept the window laying the chat out again and
+        /// again until it was force quit (#208).
+        func scheduleCheck() {
+            guard !checkScheduled else { return }
+            checkScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                checkScheduled = false
+                check()
+            }
+        }
+
+        private func check() {
             guard let field else { return }
             var edges: Edge.Set = []
             if let editor = field.currentEditor() as? NSTextView {
@@ -3209,8 +3229,8 @@ private struct ScrollEdgesWatcher: NSViewRepresentable {
             report?(edges)
         }
 
-        @objc private func scrolled() { check() }
-        @objc private func selectionChanged() { check() }
+        @objc private func scrolled() { scheduleCheck() }
+        @objc private func selectionChanged() { scheduleCheck() }
     }
 }
 
