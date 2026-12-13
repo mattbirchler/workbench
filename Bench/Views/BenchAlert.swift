@@ -85,6 +85,7 @@ final class BenchAlert {
         }
         panel.pressDefault = { choose(0) }
         panel.pressCancel = cancel.map { index in { choose(index) } }
+        panel.pressButton = choose
 
         let theme = TerminalTheme.shared
         let palette = theme.chatPalette
@@ -144,13 +145,48 @@ final class BenchAlert {
 /// A window with no title bar can't take the keyboard unless it says so.
 /// Return and Escape are read here, so they work whatever has the focus,
 /// a text field included.
+///
+/// Clicks on the buttons are read here too. SwiftUI holds every button's
+/// action until the one it's running has returned, and an alert asked for
+/// from a SwiftUI button (a tab's close button, say) waits inside that
+/// one. Its own buttons' actions would sit in the queue for good, and the
+/// alert could only be answered from the keyboard.
 private final class AlertPanel: NSPanel {
     var pressDefault: (() -> Void)?
     var pressCancel: (() -> Void)?
+    var pressButton: ((Int) -> Void)?
+    /// The button the mouse went down on.
+    private var buttonDown: Int?
 
     override var canBecomeKey: Bool { true }
 
+    /// Which button is under this point of the window.
+    private func button(at point: NSPoint) -> Int? {
+        func find(in view: NSView) -> Int? {
+            if let mark = view as? ButtonMark.Mark, mark.convert(mark.bounds, to: nil).contains(point) { return mark.index }
+            for subview in view.subviews {
+                if let index = find(in: subview) { return index }
+            }
+            return nil
+        }
+        return contentView.flatMap(find)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            buttonDown = button(at: event.locationInWindow)
+        case .leftMouseUp:
+            let pressed = buttonDown
+            buttonDown = nil
+            // SwiftUI sees the click first, for the pressed look and for
+            // the action when it can run it. Answering twice does nothing.
+            super.sendEvent(event)
+            if let pressed, button(at: event.locationInWindow) == pressed { pressButton?(pressed) }
+            return
+        default:
+            break
+        }
         if event.type == .keyDown {
             // Not while a text field is still composing a character.
             let composing = (firstResponder as? NSTextView)?.hasMarkedText() ?? false
@@ -276,6 +312,7 @@ private struct AlertFace: View {
     private func face(_ button: BenchAlert.Button, at index: Int) -> some View {
         SwiftUI.Button(button.title) { choose(index) }
             .buttonStyle(style(for: button, isMain: index == 0))
+            .background(ButtonMark(index: index))
     }
 
     private func style(for button: BenchAlert.Button, isMain: Bool) -> BenchButtonStyle {
@@ -286,6 +323,28 @@ private struct AlertFace: View {
         case (false, true): .bench(.destructive, .large, fullWidth: true)
         case (false, false): .bench(.secondary, .large, fullWidth: true)
         }
+    }
+}
+
+/// Says where a button is, so the alert's window can tell which one a
+/// click landed on. It takes no clicks itself.
+private struct ButtonMark: NSViewRepresentable {
+    final class Mark: NSView {
+        var index = 0
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    let index: Int
+
+    func makeNSView(context: Context) -> Mark {
+        let mark = Mark()
+        mark.index = index
+        return mark
+    }
+
+    func updateNSView(_ mark: Mark, context: Context) {
+        mark.index = index
     }
 }
 
