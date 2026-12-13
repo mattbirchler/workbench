@@ -402,8 +402,7 @@ struct OverviewFeed: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Circle().fill(color).frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    (Text("\(event.row.name) \(verb)").fontWeight(.semibold).foregroundStyle(palette.ink)
-                        + Text(event.text.map { " \($0)" } ?? "").foregroundStyle(palette.inkMuted))
+                    Text("\(Text("\(event.row.name) \(verb)").fontWeight(.semibold).foregroundStyle(palette.ink))\(Text(event.text.map { " \($0)" } ?? "").foregroundStyle(palette.inkMuted))")
                         .font(.subheadline)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
