@@ -22,10 +22,15 @@ for 2.0. Paired devices are listed below it and can be removed there.
   Mac adapter. The connection itself is `MacLink` in BenchKit.
 - `BenchNext/Store`: the GRDB database (`AppDatabase`), one `MacState` per
   Mac (the sync store plus the outbox), and `AppModel` across Macs.
-- `BenchNext/Screens`: Home (the Projects tab, laid out like the Mac's
-  sidebar: `HomeView`), the project page, Session (chat list, message box,
-  cards), Review (changes, diffs, commits, files, artifacts), Start (new
-  task, split, tickets), Today, Search, Settings, pairing.
+- `BenchNext/Screens`: laid out as the Mac's window is. Home is the
+  Mac's sidebar (`HomeView`): Overview, then the projects in the Mac's
+  sections. A project (`ProjectScreen`) has the Mac's tab row with the
+  open session under it, and the plus opens the New Tab page
+  (`StartPage`). The right-hand panel is `InspectorScreen` (Changes,
+  Files, Artifacts). Start has the New Agent sheet, Brain Dump and the
+  ticket picker. Then Overview, Search, Settings and pairing. On an iPad
+  the sidebar stays beside the open project (`AppShell`); on an iPhone it
+  is the first screen.
 - `BenchNext/Shared`: compiled into the app and the widget extension.
 - `BenchNextWidgets`: widgets and the Live Activity. It shares
   `BenchPhoneWidgets/DashboardViews.swift` with the current app.
@@ -34,8 +39,9 @@ for 2.0. Paired devices are listed below it and can be removed there.
 
 - `BENCH_DEMO=1` starts with the demo Mac.
 - Debug only: `BENCH_PAIR_URL` pairs at launch, `BENCH_OPEN_URL` opens a
-  `workbench-next://` link, `BENCH_TAB` picks a tab (`home`, `today`,
-  `settings`, `search`), and
+  `workbench-next://` link, `BENCH_TAB` picks a screen (`home`,
+  `overview`, `settings`, `search`), `BENCH_OPEN_PROJECT` opens a project
+  by name, and
   `BENCH_DEMO_GLANCE=1` lets the demo fill the widgets and Live Activity.
 - A Debug Mac test copy with `BENCH_TEST_COMPANION_PORT` set writes a fresh
   pairing link to `<support>/test-enroll-url` at launch and after each
@@ -56,7 +62,10 @@ for 2.0. Paired devices are listed below it and can be removed there.
 
 ## Switching over
 
-1. TestFlight "Workbench Next" as its own app while both ship.
+1. TestFlight "Workbench Next" as its own app while both ship
+   (`fastlane beta_next`, notes in `fastlane/whattotest-next.txt`). The
+   app has to exist in App Store Connect first, which only a person
+   signed in there can do.
 2. Once push works and the beta has run for a few weeks, move the code
    into the current app's target and bundle id as version 2.0, so people
    update in place and keep their notification settings.
