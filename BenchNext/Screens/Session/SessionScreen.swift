@@ -36,7 +36,6 @@ struct SessionScreen: View {
         .frame(maxWidth: .infinity)
         .canvas()
         // On iPad the sidebar stays; on iPhone the tab bar steps aside.
-        .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
         .onAppear { chat = mac.open(chat: sessionID) }
         .onDisappear { mac.close(chat: sessionID) }
         .overlay {

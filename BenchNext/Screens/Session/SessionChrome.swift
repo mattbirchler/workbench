@@ -158,9 +158,6 @@ struct SessionMenu: View {
                     awaitsNewTab = true
                     mac.perform(.newClaudeTab(projectID: project.id, prompt: nil))
                 }
-                Button { router.open(.project(mac: mac.id, id: project.id)) } label: {
-                    Label(project.name, systemImage: "square.grid.2x2")
-                }
             }
             if mac.features.contains(CompanionFeature.agentLifecycle) {
                 Section {
@@ -187,13 +184,8 @@ struct SessionMenu: View {
                 mac.ask(.artifacts(projectID: project.id))
             }
         }
-        // The tab opened here: show it.
-        .onChange(of: mac.started?.session) { _, started in
-            guard awaitsNewTab, let started, mac.started?.project == project.id else { return }
-            awaitsNewTab = false
-            let route = Route.session(mac: mac.id, id: started)
-            if router.currentPath.last != route { router.open(route) }
-        }
+        // The project screen switches to a tab opened from here.
+        .onChange(of: mac.started?.session) { _, _ in awaitsNewTab = false }
     }
 
     /// "main · #127", over the menu's git section.
