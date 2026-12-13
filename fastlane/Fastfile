@@ -52,6 +52,11 @@ platform :ios do
     archive
   end
 
+  desc "Archive and export the new iPhone app without uploading or committing"
+  lane :build_only_next do
+    archive(scheme: "BenchNext", directory: "build/next", name: "BenchNext.ipa")
+  end
+
   desc "Build the iPhone app and upload it to TestFlight"
   lane :beta do
     key = api_key

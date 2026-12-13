@@ -1,0 +1,10 @@
+New in 2.0:
+• The app is laid out like the Mac now: sidebar first, no tab bar.
+• Projects open with their tabs across the top, like on the Mac.
+• The plus opens the Mac's New Tab page, with Start Claude.
+• The message box has the Mac's controls: mode, model, effort and commands.
+• Overview is here, with every session and the day's timeline.
+• Usage and Costs is back, with the plan rings in the sidebar.
+• New Agent takes a Linear ticket and a branch to start from.
+• Queued messages can be sent now, edited or removed again.
+• iPad keeps the sidebar beside the open project.
