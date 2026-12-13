@@ -51,13 +51,13 @@ private struct OverviewRow: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     @Environment(\.companionPalette) private var palette
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.sidebarShowsSelection) private var showsSelection
 
     var body: some View {
         let sessions = model.allSessions.map(\.session.activity)
         let waiting = sessions.filter { $0 == .waiting || $0 == .attention }.count
         let working = sessions.filter { $0 == .working || $0 == .remoteWorking }.count
-        let isSelected = sizeClass == .regular && (router.selected == nil || router.selected == .overview)
+        let isSelected = showsSelection && (router.selected == nil || router.selected == .overview)
         Button { router.select(.overview) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "square.grid.2x2").font(.body.weight(.medium)).foregroundStyle(palette.ink.opacity(0.85)).frame(width: 32)
@@ -218,7 +218,7 @@ struct HomeProjectRow: View {
     var isWorktree = false
     @Environment(Router.self) private var router
     @Environment(\.companionPalette) private var palette
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.sidebarShowsSelection) private var showsSelection
 
     var body: some View {
         let lead = project.leadSession
@@ -281,7 +281,7 @@ struct HomeProjectRow: View {
 
     /// On an iPad, the project open beside the sidebar.
     private var isSelected: Bool {
-        guard sizeClass == .regular else { return false }
+        guard showsSelection else { return false }
         switch router.selected {
         case .project(let macID, let id): return macID == mac.id && id == project.id
         case .session(let macID, let id): return macID == mac.id && project.sessions.contains { $0.id == id }
@@ -506,4 +506,10 @@ extension CompanionProject {
             return (a.since ?? .distantFuture) < (b.since ?? .distantFuture)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// True when the sidebar sits beside what's open (an iPad), so it
+    /// marks the open project as the Mac's does.
+    @Entry var sidebarShowsSelection = false
 }

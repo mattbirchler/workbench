@@ -167,15 +167,15 @@ struct StartPage: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             ForEach(actions) { action in
                 Button(action: action.run) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Image(systemName: action.symbol)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(action.tint ?? palette.ink.opacity(0.85))
-                            .frame(width: 18)
+                            .frame(width: 16)
                         Text(action.title)
-                            .font(.subheadline.weight(.medium))
+                            .font(.footnote.weight(.medium))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         if let trailing = action.trailing {
                             Text(trailing).font(.caption.monospacedDigit()).foregroundStyle(palette.inkMuted.opacity(0.8)).fixedSize()

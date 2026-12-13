@@ -117,6 +117,7 @@ struct AppShell: View {
             if sizeClass == .regular {
                 NavigationSplitView {
                     HomeView()
+                        .environment(\.sidebarShowsSelection, true)
                         .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
                 } detail: {
                     NavigationStack(path: detailPath) {
