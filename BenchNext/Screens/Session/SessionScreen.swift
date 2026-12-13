@@ -16,6 +16,8 @@ struct SessionScreen: View {
     /// The message box's draft, kept here so the conversation can hand
     /// text back to it.
     @State private var box = ComposerModel()
+    /// Replies that didn't go and were put back in the box or removed.
+    @State private var dismissed = DismissedReplies.load()
 
     /// The corner radius of the message box and the cards above it.
     static let dockRadius: CGFloat = 18
@@ -186,7 +188,7 @@ struct SessionScreen: View {
     /// Replies sent from here that the conversation doesn't have yet.
     private func footer(_ session: CompanionSession, chat: ChatState) -> AnyView? {
         let sent = mac.deliveries(in: sessionID).filter { delivery in
-            guard let text = delivery.text else { return false }
+            guard let text = delivery.text, !dismissed.contains(delivery.id) else { return false }
             if case .applied = delivery.state {
                 // A command typed for you (a model, compacting) isn't a
                 // message: the conversation never shows it.
@@ -199,7 +201,15 @@ struct SessionScreen: View {
         let side = mac.sideQuestions[sessionID]
         guard !sent.isEmpty || side != nil else { return nil }
         return AnyView(VStack(alignment: .trailing, spacing: 8) {
-            ForEach(sent) { delivery in PendingReply(delivery: delivery) }
+            ForEach(sent) { delivery in
+                // One the Mac refused, or that answered something that had
+                // changed: offer the words back, or to drop it.
+                PendingReply(delivery: delivery, edit: {
+                    if let text = delivery.text { box.putBack(text) }
+                    replyingInstead = true
+                    dismiss(delivery)
+                }, remove: { dismiss(delivery) })
+            }
             if let side {
                 SideQuestionCard(question: side, maxHeight: 260) {
                     mac.perform(.dismissSideQuestion(sessionID: sessionID, id: side.id))
@@ -207,6 +217,12 @@ struct SessionScreen: View {
                 }
             }
         }.environment(\.companionPalette, palette))
+    }
+
+    private func dismiss(_ delivery: Delivery) {
+        dismissed.insert(delivery.id)
+        DismissedReplies.save(dismissed)
+        Haptics.tap()
     }
 
     @ViewBuilder
@@ -266,21 +282,68 @@ struct ContextRing: View {
     }
 }
 
-/// A reply on its way, until the conversation shows it.
+/// A reply on its way, until the conversation shows it, in the bubble
+/// your messages have. One that didn't go says why, with Edit to put its
+/// words back in the message box and Remove to drop it.
 private struct PendingReply: View {
     let delivery: Delivery
+    let edit: () -> Void
+    let remove: () -> Void
     @Environment(\.companionPalette) private var palette
 
+    private var failed: Bool {
+        switch delivery.state {
+        case .refused, .stale: true
+        default: false
+        }
+    }
+
     var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6,
+                                           topTrailingRadius: 20, style: .continuous)
         VStack(alignment: .trailing, spacing: 4) {
             Text(delivery.text ?? "")
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .foregroundStyle(palette.ink)
-                .background(palette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .opacity(delivery.state == .applied ? 1 : 0.7)
+                .foregroundStyle(failed ? palette.inkMuted : palette.ink)
+                .background(palette.accent.opacity(failed ? 0.07 : 0.16), in: shape)
+                .overlay { if failed { shape.strokeBorder(DK.error.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+                .opacity(delivery.state == .applied || failed ? 1 : 0.7)
+                .padding(.leading, 48)
             DeliveryLine(delivery: delivery)
+                .multilineTextAlignment(.trailing)
+            if failed {
+                HStack(spacing: 4) {
+                    Button("Edit", action: edit)
+                        .fontWeight(.semibold)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .contentShape(Rectangle())
+                        .accessibilityHint("Puts this message back in the message box")
+                    Button("Remove", action: remove)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .font(.footnote)
+                .buttonStyle(.borderless)
+                .tint(palette.accent)
+                .padding(.top, -6)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// The replies that didn't go and have been dealt with, remembered so
+/// they don't come back the next time the app opens.
+private enum DismissedReplies {
+    private static let key = "next.dismissedReplies"
+
+    static func load() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    static func save(_ ids: Set<String>) {
+        // Commands are only kept a day, so a short list is plenty.
+        UserDefaults.standard.set(Array(ids.suffix(100)), forKey: key)
     }
 }
 
