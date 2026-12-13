@@ -6,6 +6,23 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.14</title>
+      <pubDate>Sun, 13 Dec 2026 17:08:36 GMT</pubDate>
+      <sparkle:version>81</sparkle:version>
+      <sparkle:shortVersionString>0.14</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Workbench 0.14 brings GitHub into Workbench, so you can start agents right from your issues and pull requests.</p>
+<p><strong>A GitHub page for every project.</strong> Open the GitHub tab to see the repo&#x27;s open issues and pull requests. Start an agent on an issue and it gets its own worktree on a branch named for it. Start one on a pull request and it checks out that branch (forks too) to review it, respond to review comments, or fix failing checks. If something already has an agent on it, Workbench takes you to that agent instead. It uses the GitHub CLI&#x27;s own login, and Settings &gt; Integrations shows who you&#x27;re signed in as. You can also start one from the command line with <code>bench agent --pr</code>.</p>
+<p><strong>A more useful pull request page.</strong> The pull request page is now built around one question: is this ready to merge? A line at the top tells you how many things are worth trying first, and each one starts with what to do. Beside them you&#x27;ll see the checks, test changes, where the change lives, and what was left alone. It also reads the whole pull request, checks it against the issue or ticket the agent started from, and keeps your progress when you update it after new commits.</p>
+<p><strong>Smaller stuff:</strong></p>
+<ul><li>Agents in the sidebar are named after their issue or ticket instead of their branch, and you can right-click one to rename it.</li><li>Pinned and active projects in the sidebar sit on their own cards.</li><li>⌘I jumps to the message box.</li><li>Alerts animate in and out.</li><li>Toasts stay up longer and wait for you to come back.</li><li>Clicking any session card in Overview opens it, not just the waiting ones.</li><li>Tools you run in a tab can ask for Calendar access.</li></ul>
+<p><strong>Fixes:</strong></p>
+<ul><li>Claude Code&#x27;s folder trust question shows up in the chat again.</li><li>Agent worktrees you remove from a terminal now disappear from the sidebar.</li><li>Narrow windows hide their sidebars at the right size.</li><li>⌥⌘T only switches a Claude tab that&#x27;s on screen.</li><li>The Start button no longer doubles up while agents start.</li><li>Alerts are centered over the window again.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.14-81/Workbench-0.14-81.zip" type="application/octet-stream" sparkle:edSignature="mduywzTi/m75ganim4Bjgyhf744J4xxW/FsA/4wkw1/0kgJQrTQJWEcRH1fDPY4tJQ9FkKFS/rzFlCkD0n+tBg==" length="69364462"/>
+    </item>
+    <item>
       <title>Workbench 0.13</title>
       <pubDate>Sat, 12 Dec 2026 19:51:15 GMT</pubDate>
       <sparkle:version>80</sparkle:version>
