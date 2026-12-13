@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>$(BENCH_BUNDLE_PREFIX).BenchNext.refresh</string>
+		<string>$(BENCH_BUNDLE_PREFIX).$(BENCH_NEXT_ID).refresh</string>
 	</array>
 	<key>BenchSharedKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(BENCH_BUNDLE_PREFIX).BenchNext.shared</string>

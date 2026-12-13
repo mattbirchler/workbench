@@ -405,14 +405,14 @@ targets:
           - remote-notification
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
-          - $(BENCH_BUNDLE_PREFIX).BenchNext.refresh
+          - $(BENCH_BUNDLE_PREFIX).$(BENCH_NEXT_ID).refresh
         CFBundleURLTypes:
           - CFBundleURLName: $(BENCH_BUNDLE_PREFIX).BenchNext
             CFBundleURLSchemes:
               - workbench-next
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(BENCH_BUNDLE_PREFIX).BenchNext
+        PRODUCT_BUNDLE_IDENTIFIER: $(BENCH_BUNDLE_PREFIX).$(BENCH_NEXT_ID)
         CODE_SIGN_ENTITLEMENTS: BenchNext/BenchNext.entitlements
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         PRODUCT_NAME: BenchNext
@@ -424,7 +424,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Workbench Next
+        INFOPLIST_KEY_CFBundleDisplayName: $(BENCH_NEXT_NAME)
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSCameraUsageDescription: "Workbench uses the camera to scan the pairing code shown in Workbench on your Mac."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Workbench can ask for Face ID before opening, and before pushing or discarding work."
@@ -450,7 +450,7 @@ targets:
     info:
       path: BenchNextWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Workbench Next
+        CFBundleDisplayName: $(BENCH_NEXT_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BenchSharedKeychainGroup: $(AppIdentifierPrefix)$(BENCH_BUNDLE_PREFIX).BenchNext.shared
@@ -458,7 +458,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(BENCH_BUNDLE_PREFIX).BenchNext.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(BENCH_BUNDLE_PREFIX).$(BENCH_NEXT_ID).widgets
         PRODUCT_NAME: BenchNextWidgets
         CODE_SIGN_ENTITLEMENTS: BenchNextWidgets/BenchNextWidgets.entitlements
         MARKETING_VERSION: "2.0"

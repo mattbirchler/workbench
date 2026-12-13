@@ -62,10 +62,12 @@ for 2.0. Paired devices are listed below it and can be removed there.
 
 ## Switching over
 
-1. TestFlight "Workbench Next" as its own app while both ship
-   (`fastlane beta_next`, notes in `fastlane/whattotest-next.txt`). The
-   app has to exist in App Store Connect first, which only a person
-   signed in there can do.
+1. TestFlight: `fastlane beta_next` builds the BenchNext target under the
+   current app's bundle id and name (`BENCH_NEXT_ID`, `BENCH_NEXT_NAME` in
+   `Config/Signing.xcconfig`) and uploads it as version 2.0 of the current
+   app, so a tester's 1.x is updated in place. Notes are in
+   `fastlane/whattotest-next.txt`. Built from Xcode it is still its own
+   app, "Workbench Next", beside 1.x.
 2. Once push works and the beta has run for a few weeks, move the code
    into the current app's target and bundle id as version 2.0, so people
    update in place and keep their notification settings.

@@ -1,4 +1,6 @@
 New in 2.0:
+• This is the rebuilt app. It replaces 1.2.8 and brings your Macs over.
+• Push notifications aren't in yet. It checks in the background for now.
 • The app is laid out like the Mac now: sidebar first, no tab bar.
 • Projects open with their tabs across the top, like on the Mac.
 • The plus opens the Mac's New Tab page, with Start Claude.

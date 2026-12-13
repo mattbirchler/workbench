@@ -8,4 +8,11 @@
 DEVELOPMENT_TEAM = ZPU7B69KH3
 BENCH_BUNDLE_PREFIX = me.birchtree
 
+// The new iPhone app (BenchNext). Built from Xcode it's its own app,
+// "Workbench Next", so it can sit beside 1.x on a phone. The TestFlight
+// lane (fastlane beta_next) sets these to BenchPhone and Workbench, so it
+// ships as version 2.0 of the current app and updates it in place.
+BENCH_NEXT_ID = BenchNext
+BENCH_NEXT_NAME = Workbench Next
+
 #include? "Local.xcconfig"
