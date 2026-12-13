@@ -14,6 +14,12 @@ struct SessionScreen: View {
     @State private var chat: ChatState?
     @State private var shown: ShownPicture?
     @State private var replyingInstead = false
+    /// The message box's draft, kept here so the conversation can hand
+    /// text back to it.
+    @State private var box = ComposerModel()
+
+    /// The corner radius of the message box and the cards above it.
+    static let dockRadius: CGFloat = 18
 
     var body: some View {
         Group {
@@ -43,11 +49,6 @@ struct SessionScreen: View {
     @ViewBuilder
     private func content(_ session: CompanionSession, _ project: CompanionProject) -> some View {
         VStack(spacing: 0) {
-            if let items = session.checklist, !items.isEmpty {
-                ChecklistStrip(items: items, session: session)
-            } else if let agents = session.agents, !agents.isEmpty {
-                AgentsStrip(agents: agents)
-            }
             if let chat {
                 ChatList(turns: chat.turns, liveID: session.activity == .working ? chat.turns.last?.id : nil,
                          environment: environment(project), hasMore: chat.hasMore, anchor: chat.anchor,
@@ -70,9 +71,24 @@ struct SessionScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            bottom(session, project)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+            // As on the Mac: the checklist or the agents, then whatever the
+            // session needs from you, or the message box.
+            VStack(spacing: 8) {
+                if let items = session.checklist, !items.isEmpty {
+                    ChecklistBar(items: items, session: session, agents: session.agents)
+                } else if let agents = session.agents, !agents.isEmpty {
+                    AgentsBar(agents: agents)
+                }
+                if session.isCompacting {
+                    CompactingBanner()
+                        .transition(.opacity)
+                }
+                bottom(session, project)
+            }
+            .environment(\.dockCardStyle, Self.dockCards)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .animation(.snappy, value: session.isCompacting)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -93,11 +109,21 @@ struct SessionScreen: View {
             agentStatuses: Dictionary((mac.session(sessionID)?.0.agents ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
     }
 
+    /// The cards above the message box share its corners and a thin
+    /// border, as the Mac's do, in the phone's own type sizes.
+    private static let dockCards = DockCardStyle(
+        radius: dockRadius, borderWidth: 1,
+        title: .subheadline.weight(.semibold), heading: .body, body: .callout, caption: .caption, action: .body,
+        compactActions: false)
+
     /// Replies sent from here that the conversation doesn't have yet.
     private func footer(_ session: CompanionSession, chat: ChatState) -> AnyView? {
         let sent = mac.deliveries(in: sessionID).filter { delivery in
             guard let text = delivery.text else { return false }
             if case .applied = delivery.state {
+                // A command typed for you (a model, compacting) isn't a
+                // message: the conversation never shows it.
+                if text.hasPrefix("/"), !text.contains("\n") { return false }
                 // Shown until the conversation has it.
                 return Date.now.timeIntervalSince(delivery.created) < 60 && !chat.messages.suffix(6).contains { $0.role == .user && $0.text == text }
             }
@@ -130,7 +156,7 @@ struct SessionScreen: View {
         } else if session.activity == .waiting, session.isAllowOrDeny, let request, !replyingInstead {
             PermissionCard(session: session, project: project, mac: mac, request: request) { replyingInstead = true }
         } else {
-            Composer(mac: mac, session: session, project: project)
+            Composer(mac: mac, session: session, project: project, box: box)
                 .onDisappear { replyingInstead = false }
         }
     }
@@ -170,84 +196,37 @@ private struct SessionTitle: View {
     }
 }
 
+/// How full the context is: a small ring that fills clockwise, warming up
+/// to amber and then red as it nears the limit. Matches the Mac's message
+/// box. VoiceOver reads the numbers.
 struct ContextRing: View {
     let tokens: Int
     let window: Int
+    var size: CGFloat = 11
     @Environment(\.companionPalette) private var palette
 
     var body: some View {
         let fraction = min(1, Double(tokens) / Double(max(1, window)))
         let color = fraction >= 0.85 ? DK.error : fraction >= 0.7 ? palette.waiting : palette.inkMuted
+        let line = max(2, size * 0.18)
         ZStack {
-            Circle().stroke(palette.inkMuted.opacity(0.25), lineWidth: 2)
-            Circle().trim(from: 0, to: max(0.03, fraction)).stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+            Circle().stroke(palette.inkMuted.opacity(0.25), lineWidth: line)
+            // A sliver even when nearly empty, so the ring reads as a meter.
+            Circle().trim(from: 0, to: max(0.03, fraction)).stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
         }
-        .frame(width: 11, height: 11)
-        .accessibilityLabel("Context \(Int(fraction * 100)) percent full")
+        .frame(width: size, height: size)
+        .animation(.easeOut(duration: 0.3), value: fraction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Context \(Int((fraction * 100).rounded())) percent full, \(Self.short(tokens)) of \(Self.short(window)) tokens")
     }
-}
 
-private struct ChecklistStrip: View {
-    let items: [ChecklistItem]
-    let session: CompanionSession
-    @AppStorage("next.checklistExpanded") private var expanded = false
-    @Environment(\.companionPalette) private var palette
-
-    var body: some View {
-        let done = items.filter { $0.status == .completed }.count
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.snappy) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "checklist").foregroundStyle(palette.accent)
-                    Text(items.first { $0.status == .inProgress }?.activeTitle ?? "\(done) of \(items.count) done")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                    Spacer()
-                    Text("\(done)/\(items.count)").font(.caption.monospacedDigit()).foregroundStyle(palette.inkMuted)
-                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0)).font(.caption).foregroundStyle(palette.inkMuted)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if expanded {
-                ChecklistRows(items: items, textSize: 15, spacing: 9)
-            }
+    /// "182k", "1M".
+    static func short(_ tokens: Int) -> String {
+        if tokens >= 1_000_000 {
+            let millions = Double(tokens) / 1_000_000
+            return millions == millions.rounded() ? "\(Int(millions))M" : String(format: "%.1fM", millions)
         }
-        .padding(12)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.hairline).frame(height: 1) }
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: done) { old, new in new > old }
-    }
-}
-
-private struct AgentsStrip: View {
-    let agents: [AgentStatus]
-    @AppStorage("next.agentsExpanded") private var expanded = false
-    @Environment(\.companionPalette) private var palette
-
-    var body: some View {
-        let running = agents.filter(\.isRunning)
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.snappy) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    if running.isEmpty { Image(systemName: "checkmark").foregroundStyle(palette.done) } else { ProgressView().controlSize(.small) }
-                    Text(running.isEmpty ? (agents.count == 1 ? "Agent done" : "\(agents.count) agents done")
-                         : running.count == 1 ? "1 agent working" : "\(running.count) agents working")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)
-                    Spacer()
-                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0)).font(.caption).foregroundStyle(palette.inkMuted)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if expanded { AgentStatusRows(agents: agents, textSize: 15, spacing: 10, usesPalette: true) }
-        }
-        .padding(12)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.hairline).frame(height: 1) }
+        return tokens >= 1000 ? "\(tokens / 1000)k" : "\(tokens)"
     }
 }
 
