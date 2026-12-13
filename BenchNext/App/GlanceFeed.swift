@@ -85,6 +85,15 @@ enum GlanceFeed {
     /// updates while it's closed need the push service.
     private static func updateActivity(macName: String, state: DashboardAttributes.ContentState) {
         let busy = state.working > 0 || state.waiting > 0
+        // Switched off in Settings: end one that's up, and start none.
+        if UserDefaults.standard.object(forKey: "next.liveActivity") as? Bool == false {
+            if !Activity<DashboardAttributes>.activities.isEmpty {
+                Task.detached {
+                    for activity in Activity<DashboardAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+                }
+            }
+            return
+        }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(DashboardActivity.staleAfter))
         if !Activity<DashboardAttributes>.activities.isEmpty {

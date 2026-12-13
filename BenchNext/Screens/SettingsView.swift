@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.companionPalette) private var palette
     @State private var pairing = false
     @AppStorage("next.lockScreenDetail") private var lockScreenDetail = "projects"
+    @AppStorage("next.liveActivity") private var liveActivity = true
     @State private var notificationsAllowed: Bool?
 
     var body: some View {
@@ -65,6 +66,8 @@ struct SettingsView: View {
                 if notificationsAllowed == false {
                     Text("Turn notifications on for Workbench Next in the Settings app.").font(.footnote).foregroundStyle(palette.inkMuted)
                 }
+                Toggle("Live Activity", isOn: $liveActivity)
+                    .onChange(of: liveActivity) { GlanceFeed.update(model, force: true) }
                 Picker("Lock Screen shows", selection: $lockScreenDetail) {
                     Text("Project names").tag("projects")
                     Text("Session titles").tag("sessions")
