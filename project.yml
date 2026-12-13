@@ -109,6 +109,12 @@ targets:
         # refuses without asking.
         NSRemindersFullAccessUsageDescription: An agent or tool running in one of your Workbench tabs wants to see and change your reminders.
         NSAppleEventsUsageDescription: An agent or tool running in one of your Workbench tabs wants to use AppleScript to control this app.
+        # Calendar works the same way as Reminders (issue #119). A tool can
+        # ask to read and change events or only to add them, and each ask
+        # has its own text. Tools built before macOS 14 ask with the old key.
+        NSCalendarsFullAccessUsageDescription: An agent or tool running in one of your Workbench tabs wants to see and change your calendar events.
+        NSCalendarsWriteOnlyAccessUsageDescription: An agent or tool running in one of your Workbench tabs wants to add events to your calendar.
+        NSCalendarsUsageDescription: An agent or tool running in one of your Workbench tabs wants to see and change your calendar events.
         # The sessions dashboard in the menu bar, on macOS 27.3 and later
         # (MacActivity, and the BenchWidgets extension that draws it).
         NSSupportsLiveActivities: true

@@ -26,6 +26,12 @@
 	<array>
 		<string>_workbench._tcp</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>An agent or tool running in one of your Workbench tabs wants to see and change your calendar events.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>An agent or tool running in one of your Workbench tabs wants to see and change your calendar events.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>An agent or tool running in one of your Workbench tabs wants to add events to your calendar.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Workbench looks for your Mac on your home network when Tailscale isn't available.</string>
 	<key>NSMicrophoneUsageDescription</key>
