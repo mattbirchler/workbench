@@ -64,8 +64,9 @@ nonisolated struct ClaudeTerminalDriver: AgentTerminalDriver {
     func trustFolder(in screen: String) -> String? {
         guard screen.contains("Yes, I trust this folder"), screen.contains("No, exit") else { return nil }
         let lines = screen.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        // Still asking, not left on screen after Claude Code quit.
-        guard lines.last(where: { !$0.isEmpty })?.hasPrefix("Enter to confirm") == true else { return nil }
+        // Still asking, not left on screen after Claude Code quit. Claude
+        // Code 2.1 writes the line in lowercase; older ones capitalized it.
+        guard lines.last(where: { !$0.isEmpty })?.lowercased().hasPrefix("enter to confirm") == true else { return nil }
         // A long path wraps onto more lines, up to the blank line after it.
         guard let heading = lines.firstIndex(where: { $0.hasPrefix("Accessing workspace") }) else { return "" }
         let rest = lines[(heading + 1)...].drop { $0.isEmpty }

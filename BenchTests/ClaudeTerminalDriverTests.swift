@@ -51,6 +51,30 @@ struct ClaudeTerminalDriverTests {
         #expect(StartupPrompt.cursorIsOn("Yes, I trust this folder", in: "  1. No, exit\n❯ 2. Yes, I trust this folder"))
     }
 
+    /// Claude Code 2.1.346: no numbers on the options, and a lowercase hint.
+    @Test func readsTheTrustPromptWithALowercaseHint() {
+        let screen = """
+            Accessing workspace:
+
+            /Users/me/Apps/Recipes
+
+            Quick safety check: Is this a project you created or one you trust?
+
+            Claude Code'll be able to read, edit, and execute files here.
+
+            Security guide
+
+             ❯ No, exit
+               Yes, I trust this folder
+
+             enter to confirm · esc to cancel
+            """
+        #expect(driver.trustFolder(in: screen) == "/Users/me/Apps/Recipes")
+        #expect(driver.startupPrompt(in: screen)?.question.options.map(\.label) == ["Yes, I trust this folder", "No, exit"])
+        #expect(StartupPrompt.cursorIsOn("No, exit", in: screen))
+        #expect(!StartupPrompt.cursorIsOn("Yes, I trust this folder", in: screen))
+    }
+
     @Test func aTrustPromptLeftOnScreenAfterQuittingIsNotAsking() {
         #expect(driver.startupPrompt(in: "Yes, I trust this folder\nNo, exit\n\nme@mac ~ %") == nil)
         #expect(driver.startupPrompt(in: "❯ hello") == nil)
