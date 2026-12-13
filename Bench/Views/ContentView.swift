@@ -1,24 +1,41 @@
 import BenchKit
 import SwiftUI
 
+/// Tucks the sidebars away as the window narrows, and brings them back as it
+/// widens.
+///
+/// This goes outside the window's minimum size frame, on a view that is
+/// always exactly as wide as the window. The columns themselves are not:
+/// when they need more room than the window has, they run past its edge,
+/// and how far depends on whether the right panel is open. Measured there,
+/// an 860 point window read as 1189 points wide with the panel open and
+/// 869 with it closed, so hiding the panel changed the very width that
+/// decides whether to hide it.
+struct FitsWindowWidth: ViewModifier {
+    let store: AppStore
+    @State private var isNarrow = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.isNarrowWindow, isNarrow)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                store.fitWindow(width: width)
+                isNarrow = width < WindowChrome.narrowWindowWidth
+            }
+    }
+}
+
 struct ContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(RemoteMacs.self) private var macs
     @Environment(OfflineQueue.self) private var offlineQueue
     @Environment(\.openWindow) private var openWindow
-    @State private var isNarrow = false
     #if DEBUG
     @Environment(RepoMonitors.self) private var repos
     #endif
 
     var body: some View {
         splitView
-            // Sidebars tuck away as the window narrows, and come back as it widens.
-            .environment(\.isNarrowWindow, isNarrow)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                store.fitWindow(width: width)
-                isNarrow = width < WindowChrome.narrowWindowWidth
-            }
             .terminalColorScheme()
             .background(ControlTabCycler { offset in
                 // A project on this Mac, with its tabs on screen. The
