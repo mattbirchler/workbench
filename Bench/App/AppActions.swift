@@ -111,10 +111,18 @@ struct AppActions {
         FileDrafts.shared.saveOrExplain(currentFile)
     }
 
+    /// The Claude tab ⌥⌘T flips: the current one, when it's on screen and
+    /// can show a chat. Nil behind a page (Overview, Settings), the start
+    /// page, or a project on another Mac, so a tab never changes out of sight.
+    private var chatToggleTab: (project: Project, tab: TabRecord)? {
+        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+              !store.showsStartPage(project), let tab = project.selectedTab, canShowChat(tab) else { return nil }
+        return (project, tab)
+    }
+
     /// Flips the current Claude tab between its terminal and the chat.
     func toggleChat() {
-        guard let project = store.selectedProject, let tab = project.selectedTab, tab.kind == .agent,
-              terminals.existingSession(tab.id)?.remoteHost == nil else { return }
+        guard let (project, tab) = chatToggleTab else { return }
         // From the keyboard, so it changes at once: no fade to wait out.
         var instant = Transaction()
         instant.disablesAnimations = true
@@ -123,7 +131,7 @@ struct AppActions {
         }
     }
 
-    var canToggleChat: Bool { store.selectedProject?.selectedTab?.kind == .agent }
+    var canToggleChat: Bool { chatToggleTab != nil }
 
     /// Where ⌘I puts the cursor: a Claude tab of the project on screen, or
     /// a chat on another Mac.
