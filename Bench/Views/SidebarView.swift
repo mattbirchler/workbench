@@ -114,8 +114,8 @@ struct SidebarView: View {
     }
 
     /// This Mac's Overview, then three levels that each look quieter than
-    /// the one above: Pinned and Active together on a raised tray (what
-    /// you're working on), Recent in compact rows (the last day), and
+    /// the one above: Pinned and Active as individual soft cards (what
+    /// you're working on), Recent in flat compact rows (the last day), and
     /// everything else, dimmed, under Inactive, which folds away.
     private var localList: some View {
         // Each of these sorts every project, so each is worked out once
@@ -131,7 +131,7 @@ struct SidebarView: View {
         let recent = groups.first { $0.title == "Recent" }
         return VStack(spacing: 0) {
             OverviewRow()
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 6)
             // An overlay, so nothing above asks the scroll view how wide it
             // would like to be: the window does on every change, to work out
@@ -177,30 +177,32 @@ struct SidebarView: View {
         }
     }
 
-    /// Pinned and Active together on a raised tray: what you're working on.
+    /// Pinned and Active as individual soft cards: what you're working on.
     @ViewBuilder
     private func currentTray(_ current: [(title: String, entries: [ActiveEntry])],
                              shortcuts: [SidebarShortcuts.Target: Int]) -> some View {
         if !current.isEmpty {
-            VStack(spacing: 2) {
+            VStack(spacing: 5) {
                 ForEach(Array(current.enumerated()), id: \.element.title) { index, group in
                     SectionTitle(title: group.title, symbol: nil,
                                  addsProject: index == 0)
+                        .padding(.top, index == 0 ? 0 : 6)
                     rows(group.entries, compact: false, shortcuts: shortcuts)
                 }
             }
-            .sidebarTray()
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
         }
     }
 
-    /// With custom groups: your groups on the raised tray, each folding
-    /// away, then everything else in compact rows under Ungrouped.
+    /// With custom groups: your groups as individual soft cards, each folding
+    /// away, then everything else in flat compact rows under Ungrouped.
     @ViewBuilder
     private func customGroups(shortcuts: [SidebarShortcuts.Target: Int]) -> some View {
         let groups = store.groups
         if groups.isEmpty {
             SectionTitle(title: "Groups", addsProject: true)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 10)
             if !store.projects.isEmpty {
                 Text("Make a group, then right-click a project and choose Move to Group, or drag it in.")
                     .font(.ui(size: 11))
@@ -210,17 +212,18 @@ struct SidebarView: View {
                     .padding(.vertical, 6)
             }
             NewGroupButton()
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 14)
                 .padding(.bottom, 6)
         } else {
-            VStack(spacing: 2) {
+            VStack(spacing: 5) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                     GroupHeader(title: group.name, entries: group.entries, collapsed: group.isCollapsed,
                                 groupID: group.id, addsProject: index == 0, dragging: $dragging) {
                         store.setGroupCollapsed(group.id, !group.isCollapsed)
                     }
+                    .padding(.top, index == 0 ? 0 : 4)
                     Fold(isOpen: !group.isCollapsed) {
-                        VStack(spacing: 2) {
+                        VStack(spacing: 5) {
                             if group.entries.isEmpty {
                                 Text("Drag projects here")
                                     .font(.ui(size: 11))
@@ -235,10 +238,11 @@ struct SidebarView: View {
                     }
                 }
                 NewGroupButton()
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 4)
                     .padding(.top, 2)
             }
-            .sidebarTray()
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
         }
         let ungrouped = store.ungroupedEntries
         if !ungrouped.isEmpty {
@@ -246,8 +250,6 @@ struct SidebarView: View {
                         groupID: nil, addsProject: false, dragging: $dragging) {
                 store.ungroupedCollapsed.toggle()
             }
-            // With the header's own 6pt, 16pt in all: the left edge of the
-            // group headers on the tray above and of Inactive.
             .padding(.horizontal, 10)
             Fold(isOpen: !store.ungroupedCollapsed) {
                 VStack(spacing: 1) {
@@ -265,7 +267,6 @@ struct SidebarView: View {
     private func recentSection(_ recent: (title: String, entries: [ActiveEntry])?, isFirst: Bool,
                                shortcuts: [SidebarShortcuts.Target: Int]) -> some View {
         if let recent {
-            // Inset to line up with the tray's titles and icons above.
             SectionTitle(title: "Recent", hint: store.sidebarTimes.recentHint, addsProject: isFirst)
                 .padding(.horizontal, 10)
             VStack(spacing: 1) {
@@ -280,7 +281,7 @@ struct SidebarView: View {
     @ViewBuilder
     private var emptyListed: some View {
         SectionTitle(title: "Projects", addsProject: true)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10)
         if !store.projects.isEmpty {
             Text("Projects you've used in the last day show up here. Right-click one and choose Pin to Top to keep it here.")
                 .font(.ui(size: 11))
@@ -557,10 +558,10 @@ struct SectionTitle: View {
         }
         .foregroundStyle(.secondary)
         .frame(minHeight: 20)
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.leading, 4)
+        .padding(.trailing, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 1)
     }
 }
 
@@ -634,8 +635,8 @@ struct InactiveHeader: View {
                 }
             }
             .foregroundStyle(.secondary)
-            .padding(.leading, 16)
-            .padding(.trailing, 14)
+            .padding(.leading, 14)
+            .padding(.trailing, 12)
             .padding(.top, 8)
             .padding(.bottom, 6)
             .contentShape(Rectangle())
@@ -652,22 +653,6 @@ extension TabActivity {
         if all.contains(.working) { return .working }
         if all.contains(.remoteWorking) { return .remoteWorking }
         return nil
-    }
-}
-
-extension View {
-    /// The raised tray Pinned and Active (or your groups) sit on.
-    func sidebarTray() -> some View {
-        padding(4)
-            .padding(.bottom, 2)
-            .background {
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.07)))
-            }
-            .padding(.horizontal, 6)
-            .padding(.bottom, 4)
     }
 }
 
@@ -726,10 +711,10 @@ private struct GroupHeader: View {
         }
         .foregroundStyle(.secondary)
         .frame(minHeight: 20)
-        .padding(.leading, 6)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.leading, 4)
+        .padding(.trailing, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 1)
         .sidebarDrop(GroupDropDelegate(groupID: groupID, dragging: $dragging, store: store))
         .contextMenu {
             if let groupID {
@@ -879,7 +864,8 @@ private struct ProjectRow: View {
         let activity = terminals.activity(for: project)
         SidebarRowBody(model: model(activity: activity, monitor: monitor), isSelected: isSelected, compact: compact,
                        actions: actions, isHovering: isHovering)
-            .modifier(SidebarRowChrome(activity: activity, isSelected: isSelected, isHovering: isHovering, isPressed: isPressed))
+            .modifier(SidebarRowChrome(activity: activity, isSelected: isSelected, isHovering: isHovering,
+                                       isPressed: isPressed, isCard: !compact))
             // The whole row opens the project. Only the Allow, Deny, and
             // Clean Up buttons go elsewhere.
             .onTapGesture { store.selectedProjectID = project.id }
@@ -1342,8 +1328,11 @@ struct WaitingDetail: View {
     let prompt: WaitingPrompt
     let allow: () -> Void
     let deny: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let dark = colorScheme == .dark
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
             if let question = prompt.question {
                 Text(question)
@@ -1370,7 +1359,13 @@ struct WaitingDetail: View {
         .font(.ui(size: 11))
         .padding(7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .background {
+            shape.fill(dark ? Color.black.opacity(0.20) : Color.white.opacity(0.56))
+                .overlay {
+                    shape.strokeBorder(dark ? Color.white.opacity(0.07) : ActivityBackground.waiting.opacity(0.28),
+                                       lineWidth: 0.75)
+                }
+        }
         .padding(.top, 5)
     }
 }
@@ -1506,14 +1501,14 @@ enum LocalRowsPreview {
             // Its own settings, so the real app's layout is left alone.
             let defaults = UserDefaults(suiteName: "LocalRowsPreview-\(name)")!
             defaults.set(layout.rawValue, forKey: SidebarLayout.key)
-            let view = VStack(spacing: 2) {
+            let view = VStack(spacing: compact ? 2 : 5) {
                 ProjectRow(project: bench, isSelected: true, compact: compact)
                 ProjectRow(project: worktree, isSelected: false, compact: compact)
                     .padding(.leading, compact ? 14 : 18)
                 ProjectRow(project: recipes, isSelected: false, shortcut: 2, compact: compact)
                 ProjectRow(project: website, isSelected: false, compact: compact)
             }
-            .padding(8).frame(width: 280)
+            .padding(10).frame(width: 280)
             .environment(store).environment(terminals).environment(monitors).environment(icons).environment(ports)
             .environment(pullRequests).environment(deployments).environment(cleaner).environment(companion)
             .defaultAppStorage(defaults)

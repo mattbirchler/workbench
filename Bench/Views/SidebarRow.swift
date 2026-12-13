@@ -124,9 +124,11 @@ struct NewAgentButton: View {
     let isRowHovering: Bool
     let action: () -> Void
     @State private var isHovering = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let shape = Capsule(style: .continuous)
         Button(action: action) {
             HStack(spacing: 3) {
                 Image(systemName: "plus")
@@ -142,16 +144,8 @@ struct NewAgentButton: View {
             .foregroundStyle(isHovering ? Theme.onAccent : Color.primary)
             .padding(.horizontal, 6)
             .frame(minWidth: Self.collapsedWidth, minHeight: Self.height)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(isHovering ? Theme.accent : Color.primary.opacity(0.07))
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.primary.opacity(isHovering ? 0 : 0.12), lineWidth: 1)
-            }
-            .clipShape(Capsule(style: .continuous))
-            .contentShape(Capsule(style: .continuous))
+            .background { face(shape) }
+            .contentShape(shape)
         }
         .buttonStyle(.pressableChip)
         .fixedSize()
@@ -160,6 +154,43 @@ struct NewAgentButton: View {
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .help("New Agent on a Branch: start an agent on its own branch and worktree (⇧⌘N)")
         .accessibilityLabel("New Agent on a Branch")
+    }
+
+    /// Matches BenchButtonStyle's secondary and primary recipes so the chip
+    /// stays crisp over tinted activity cards in both light and dark modes.
+    @ViewBuilder
+    private func face(_ shape: Capsule) -> some View {
+        let dark = colorScheme == .dark
+        if isHovering {
+            shape.fill(Theme.accent.gradient)
+                .shadow(color: .black.opacity(0.24), radius: 1, y: 1)
+                .overlay {
+                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.45 : 0.22), .white.opacity(0)],
+                                                      startPoint: .top, endPoint: .center), lineWidth: 1)
+                }
+        } else if !dark {
+            ZStack {
+                ZStack {
+                    shape.fill(.black).shadow(color: .black.opacity(0.09), radius: 1.5, y: 1)
+                    shape.fill(.black).blendMode(.destinationOut)
+                }
+                .compositingGroup()
+                shape.fill(LinearGradient(colors: [.white.opacity(0.92), .white.opacity(0.74)],
+                                          startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.75)
+            }
+        } else {
+            ZStack {
+                ZStack {
+                    shape.fill(.black).shadow(color: .black.opacity(0.18), radius: 0.75, y: 1)
+                    shape.fill(.black).blendMode(.destinationOut)
+                }
+                .compositingGroup()
+                shape.fill(LinearGradient(colors: [Color.primary.opacity(0.10), Color.primary.opacity(0.05)],
+                                          startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+            }
+        }
     }
 }
 
@@ -241,8 +272,8 @@ struct SidebarRowBody: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, compact ? 4 : 6)
+        .padding(.horizontal, compact ? 8 : 9)
+        .padding(.vertical, compact ? 4 : (model.isWorktree ? 5.5 : 7))
     }
 
     /// What of the row shows: all of it, a little past its edges so a mark
@@ -537,54 +568,133 @@ private struct SidebarRowNameField: View {
     }
 }
 
-/// A row's background and outline: a tint for its activity, a fill while
-/// the pointer is over it, and for the selected project a soft fill and an
-/// accent ring set apart from the tint. Activity is a tint with no outline
-/// here, so the ring is the only line in the sidebar and the project
-/// you're in is easy to find with many agents working.
+/// A row's surface and selection border. Pinned and Active rows (`isCard`)
+/// each sit on their own soft raised card over the sidebar, with activity
+/// tints blended over the card's face so busy rows stay clean and legible;
+/// Recent and Inactive rows stay flat on the sidebar until hovered or picked.
+/// The selected row steps forward with a flush 2pt accent border and a soft
+/// lift shadow so it stands out immediately even among several colored cards.
 struct SidebarRowChrome: ViewModifier {
     let activity: TabActivity
     let isSelected: Bool
     let isHovering: Bool
     /// The pointer is down on the row.
     var isPressed = false
+    /// True for Pinned, Active and custom group rows; false for Recent,
+    /// Inactive and Ungrouped, which stay flat on the sidebar canvas.
+    var isCard = true
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
+        let radius = isCard ? Theme.Radius.card : Theme.Radius.row
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .background {
-                // Selected, the row's fill and activity tint draw inset, so
-                // the ring sits apart from them with a gap, like a focus
-                // ring. The tint keeps its true color and stays easy to
-                // read, and the ring never merges into it.
-                let inset = isSelected ? SelectionRing.inset : 0
-                let radius = SelectionRing.radius - inset
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(isSelected ? Theme.Fill.selected : isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
-                    ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
+                if isCard {
+                    cardSurface(shape, radius: radius)
+                } else {
+                    flatSurface(shape, radius: radius)
                 }
-                .padding(inset)
             }
-            .overlay { SelectionRing(isOn: isSelected) }
+            .overlay { SelectionRing(isOn: isSelected, cornerRadius: radius) }
             .animation(.easeOut(duration: 0.15), value: isSelected)
-            .contentShape(Rectangle())
+            .contentShape(shape)
             .animation(.easeOut(duration: 0.12), value: isHovering)
             .pressAnimation(isPressed)
     }
+
+    private var sidebarBase: Color {
+        let theme = TerminalTheme.shared
+        if theme.colorScheme == colorScheme, let panel = theme.panel { return panel }
+        return Color(nsColor: .windowBackgroundColor)
+    }
+
+    @ViewBuilder
+    private func cardSurface(_ shape: RoundedRectangle, radius: CGFloat) -> some View {
+        let dark = colorScheme == .dark
+        ZStack {
+            // Solid base in the sidebar's color so the shadow falls only outside
+            // the card and tinted activity faces stay opaque and luminous.
+            shape.fill(sidebarBase)
+                .shadow(color: .black.opacity(cardShadowOpacity(dark: dark)),
+                        radius: isSelected ? 5 : 2.5,
+                        y: isSelected ? 2 : 1)
+            shape.fill(Color.white.opacity(cardFaceOpacity(dark: dark)))
+            ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
+            if !isSelected {
+                if let edge = activityEdgeColor {
+                    shape.strokeBorder(edge.opacity(dark ? 0.30 : 0.34), lineWidth: 1)
+                } else {
+                    shape.strokeBorder(Color.primary.opacity(dark ? 0.08 : 0.085), lineWidth: 1)
+                }
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(topLitOpacity(dark: dark)), .white.opacity(0)],
+                                                  startPoint: .top, endPoint: .center), lineWidth: 1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func flatSurface(_ shape: RoundedRectangle, radius: CGFloat) -> some View {
+        let dark = colorScheme == .dark
+        ZStack {
+            if isSelected {
+                shape.fill(sidebarBase)
+                    .shadow(color: .black.opacity(dark ? 0.28 : 0.11), radius: 4, y: 1.5)
+                shape.fill(Color.white.opacity(dark ? 0.095 : 0.90))
+            } else {
+                shape.fill(isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
+            }
+            ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
+        }
+    }
+
+    private func cardFaceOpacity(dark: Bool) -> Double {
+        if dark {
+            if isSelected { return activity == .idle ? 0.095 : 0.06 }
+            if isPressed { return 0.075 }
+            if isHovering { return 0.065 }
+            return 0.045
+        } else {
+            if isSelected { return activity == .idle ? 0.92 : 0.72 }
+            if isPressed { return 0.50 }
+            if isHovering { return 0.74 }
+            return 0.60
+        }
+    }
+
+    private func cardShadowOpacity(dark: Bool) -> Double {
+        if isSelected { return dark ? 0.34 : 0.14 }
+        return dark ? 0.14 : 0.06
+    }
+
+    private func topLitOpacity(dark: Bool) -> Double {
+        if dark { return activity == .idle ? 0.07 : 0.08 }
+        return activity == .idle ? 0.85 : 0.55
+    }
+
+    private var activityEdgeColor: Color? {
+        switch activity {
+        case .working: ActivityBackground.working
+        case .remoteWorking: ActivityBackground.remote
+        case .waiting: ActivityBackground.waiting
+        case .done: ActivityBackground.done
+        case .attention: ActivityBackground.attention
+        case .idle: nil
+        }
+    }
 }
 
-/// The selected row's mark in the sidebar lists: a 2pt accent ring on the
-/// row's edge, with whatever fills the row drawn `inset` inside it.
+/// The selected row's border in the sidebar lists: a crisp 2pt accent stroke
+/// flush with the row or card edge so the active project is unmistakable.
 struct SelectionRing: View {
     let isOn: Bool
+    var cornerRadius: CGFloat = Theme.Radius.row
     static let radius: CGFloat = Theme.Radius.row
     static let width: CGFloat = 2
-    /// The ring and a 2pt gap inside it.
-    static let inset: CGFloat = width + 2
 
     var body: some View {
         if isOn {
-            RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(Theme.accent, lineWidth: Self.width)
                 .transition(.opacity)
         }

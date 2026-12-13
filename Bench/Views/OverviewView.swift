@@ -536,6 +536,7 @@ private struct StateLabel: View {
 struct OverviewRow: View {
     @Environment(AppStore.self) private var store
     @Environment(TerminalManager.self) private var terminals
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
     @State private var isPressed = false
 
@@ -572,13 +573,23 @@ struct OverviewRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        // The same selection as the project rows below it.
+        // The same selection border and lifted face as the project rows below it.
         .background {
-            RoundedRectangle(cornerRadius: selected ? SelectionRing.radius - SelectionRing.inset : SelectionRing.radius, style: .continuous)
-                .fill(selected ? Theme.Fill.selected : isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
-                .padding(selected ? SelectionRing.inset : 0)
+            let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            if selected {
+                let dark = colorScheme == .dark
+                let theme = TerminalTheme.shared
+                let base = theme.colorScheme == colorScheme ? (theme.panel ?? Color(nsColor: .windowBackgroundColor)) : Color(nsColor: .windowBackgroundColor)
+                ZStack {
+                    shape.fill(base)
+                        .shadow(color: .black.opacity(dark ? 0.28 : 0.11), radius: 4, y: 1.5)
+                    shape.fill(Color.white.opacity(dark ? 0.095 : 0.90))
+                }
+            } else {
+                shape.fill(isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
+            }
         }
-        .overlay { SelectionRing(isOn: selected) }
+        .overlay { SelectionRing(isOn: selected, cornerRadius: Theme.Radius.row) }
         // On the same clocks as the project rows, so the ring fades in
         // here as it fades out there.
         .animation(.easeOut(duration: 0.15), value: selected)
