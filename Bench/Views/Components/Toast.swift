@@ -9,6 +9,11 @@ import SwiftUI
 /// Distinct toasts stack up to three deep, newest on top; toasts that share a
 /// `dedupeKey` (such as rapid copy actions) replace in place so repeated clicks
 /// stay tidy. Hovering a toast pauses its timer and clicking dismisses it.
+///
+/// A toast only leaves on its own once there is a sign someone could have
+/// read it: Workbench is the active app and the mouse or keyboard was used
+/// while the toast was up (or just before it arrived). Otherwise it waits,
+/// and gets its full reading time again once the user is back.
 @MainActor
 @Observable
 final class Toasts {
@@ -35,10 +40,10 @@ final class Toasts {
 
         var defaultDuration: Duration {
             switch self {
-            case .neutral: .seconds(2.2)
-            case .success: .seconds(3.0)
-            case .merged: .seconds(3.2)
-            case .warning, .error: .seconds(4.0)
+            case .neutral: .seconds(4.4)
+            case .success: .seconds(6.0)
+            case .merged: .seconds(6.4)
+            case .warning, .error: .seconds(8.0)
             }
         }
     }
@@ -72,6 +77,21 @@ final class Toasts {
     /// Waits before auto-dismissing a toast. Tests replace this so timer
     /// behavior is deterministic regardless of main-actor load.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    /// Whether the user looks present: Workbench is the active app and there
+    /// was mouse or keyboard input within the given window. Tests replace this.
+    var userWasActive: @MainActor (_ within: Duration) -> Bool = { window in
+        guard NSApp?.isActive == true else { return false }
+        // ~0 is kCGAnyInputEventType: any mouse, keyboard or trackpad input.
+        guard let anyInput = CGEventType(rawValue: ~0) else { return true }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+        return .seconds(idle) < window
+    }
+
+    /// Input this long before a toast arrived still counts as having seen it.
+    static let presenceSlack: Duration = .seconds(5)
+    /// How often a toast that outlived its timer checks for the user's return.
+    static let presencePoll: Duration = .milliseconds(400)
 
     private var hideTasks: [UUID: Task<Void, Never>] = [:]
     private var durations: [UUID: Duration] = [:]
@@ -153,7 +173,7 @@ final class Toasts {
             hideTasks.removeValue(forKey: id)?.cancel()
         } else {
             hoveredIDs.remove(id)
-            let remaining = durations[id] ?? .seconds(2.2)
+            let remaining = durations[id] ?? Tone.neutral.defaultDuration
             scheduleDismiss(id: id, after: min(remaining, .seconds(1.5)))
         }
     }
@@ -180,9 +200,22 @@ final class Toasts {
         guard !hoveredIDs.contains(id) else { return }
         let sleep = self.sleep
         hideTasks[id] = Task { [weak self] in
-            try? await sleep(duration)
-            guard !Task.isCancelled else { return }
-            self?.dismiss(id)
+            var wait = duration
+            while true {
+                try? await sleep(wait)
+                guard !Task.isCancelled, let self else { return }
+                if self.userWasActive(wait + Self.presenceSlack) {
+                    self.dismiss(id)
+                    return
+                }
+                // Nobody was around to read it. Hold until there is fresh
+                // input in Workbench, then give the full reading time again.
+                repeat {
+                    try? await sleep(Self.presencePoll)
+                    guard !Task.isCancelled else { return }
+                } while !self.userWasActive(Self.presencePoll * 2)
+                wait = self.durations[id] ?? duration
+            }
         }
     }
 

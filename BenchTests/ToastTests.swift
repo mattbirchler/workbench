@@ -10,6 +10,7 @@ struct ToastTests {
     private func makeToasts() -> Toasts {
         let toasts = Toasts()
         toasts.announcesAccessibility = false
+        toasts.userWasActive = { _ in true }
         return toasts
     }
 
@@ -119,7 +120,7 @@ struct ToastTests {
             Issue.record("Expected a toast to be shown")
             return
         }
-        #expect(clock.waits[0].duration == .seconds(4))
+        #expect(clock.waits[0].duration == .seconds(8))
 
         toasts.setHovered(true, id: id)
         for _ in 0..<200 where !clock.waits[0].cancelled {
@@ -133,6 +134,41 @@ struct ToastTests {
         #expect(clock.waits[1].duration == .seconds(1.5))
 
         clock.finishWait(at: 1)
+        for _ in 0..<200 where !toasts.items.isEmpty {
+            await Task.yield()
+        }
+        #expect(toasts.items.isEmpty)
+    }
+
+    @Test func staysWhileUserIsAwayThenGetsFullTimeOnReturn() async {
+        let toasts = makeToasts()
+        let clock = ManualClock()
+        toasts.sleep = { try await clock.sleep($0) }
+        var present = false
+        toasts.userWasActive = { _ in present }
+
+        toasts.show("Merged while you were out", tone: .merged)
+        await clock.waitForCount(1)
+
+        // The timer runs out with nobody around: the toast holds and polls.
+        clock.finishWait(at: 0)
+        await clock.waitForCount(2)
+        #expect(toasts.items.count == 1)
+        #expect(clock.waits[1].duration == Toasts.presencePoll)
+
+        clock.finishWait(at: 1)
+        await clock.waitForCount(3)
+        #expect(toasts.items.count == 1)
+        #expect(clock.waits[2].duration == Toasts.presencePoll)
+
+        // The user comes back: a fresh full reading time, then it leaves.
+        present = true
+        clock.finishWait(at: 2)
+        await clock.waitForCount(4)
+        #expect(toasts.items.count == 1)
+        #expect(clock.waits[3].duration == Toasts.Tone.merged.defaultDuration)
+
+        clock.finishWait(at: 3)
         for _ in 0..<200 where !toasts.items.isEmpty {
             await Task.yield()
         }
