@@ -14,8 +14,8 @@ public struct Plate<S: InsettableShape>: ViewModifier {
         case panel
         /// A small mark over the content: a round button, a pill.
         case mark
-        /// A whole window of its own, like an alert. The window casts the
-        /// shadow, so the plate draws none.
+        /// A whole window of its own, like an alert. What puts it up casts
+        /// the shadow, so the plate draws none.
         case window
         /// One of many in a scrolling list, as on the iPhone: the same
         /// plate under a lighter shadow, so a screen of them stays calm.

@@ -89,8 +89,10 @@ final class BenchAlert {
 
         let theme = TerminalTheme.shared
         let palette = theme.chatPalette
+        let still = AlertMotion.isStill
         let content = AlertFace(title: messageText, message: informativeText, isCritical: alertStyle == .critical,
-                                accessory: accessoryView, buttons: buttons, choose: choose)
+                                accessory: accessoryView, buttons: buttons, choose: choose, marksLand: !still)
+            .modifier(AlertStage())
             .environment(\.companionPalette, palette)
         let host = NSHostingView(rootView: content)
         // Measured while the hosting view still reports a size; with its
@@ -98,11 +100,14 @@ final class BenchAlert {
         let size = host.fittingSize
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
+        host.wantsLayer = true
 
         panel.title = messageText
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // The alert draws its own shadow (see `AlertStage`), so the shadow
+        // grows and fades with it.
+        panel.hasShadow = false
         panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
         // The alert is a window of its own, so it has to be told the
@@ -119,26 +124,135 @@ final class BenchAlert {
         panel.setFrameOrigin(Self.origin(for: size, over: parent))
         panel.initialFirstResponder = initialFirstResponder
 
-        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         if let initialFirstResponder { panel.makeFirstResponder(initialFirstResponder) }
-        panel.invalidateShadow()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 1
-        }
+        if let layer = host.layer { AlertMotion.arrive(layer, still: still) }
         let response = NSApp.runModal(for: panel)
-        panel.orderOut(nil)
+
+        // The answer goes back right away, and the alert leaves on its own
+        // time: nothing waits for it. It stays above its window until it's
+        // gone, and can't be clicked or take the keyboard on the way out.
+        panel.isLeaving = true
+        panel.ignoresMouseEvents = true
         parent?.makeKeyAndOrderFront(nil)
+        guard let layer = host.layer else {
+            panel.orderOut(nil)
+            return response
+        }
+        let above = parent.flatMap { $0.isVisible ? $0 : nil }
+        above?.addChildWindow(panel, ordered: .above)
+        AlertMotion.leave(layer, still: still) {
+            above?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
         return response
     }
 
     /// Centered across the window it's about, and a little above its
     /// middle, where an alert sits. The middle of the screen with no window.
+    /// `size` is the alert's window, which has `AlertStage.margin` of
+    /// nothing around the alert itself.
     private static func origin(for size: CGSize, over parent: NSWindow?) -> CGPoint {
         guard let frame = parent?.frame ?? NSScreen.main?.visibleFrame else { return .zero }
+        let margin = AlertStage.margin
         return CGPoint(x: (frame.midX - size.width / 2).rounded(),
-                       y: (frame.minY + (frame.height - size.height) * 0.58).rounded())
+                       y: (frame.minY + (frame.height - (size.height - margin * 2)) * 0.58 - margin).rounded())
+    }
+}
+
+/// How an alert comes and goes. It pops up from a little small and a
+/// little low, past its size and back; it leaves quicker than it came,
+/// shrinking and sinking as it fades.
+///
+/// These are Core Animation's own animations on the alert's layer, which
+/// keep running while the app is busy: what was asked for often starts
+/// work the moment the alert is answered.
+@MainActor
+private enum AlertMotion {
+    /// With the Motion setting on Still, or the system's Reduce Motion on,
+    /// an alert only fades.
+    static var isStill: Bool {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return true }
+        let level = UserDefaults.standard.string(forKey: MotionLevel.key).flatMap(MotionLevel.init) ?? MotionLevel.standard
+        return level == .still
+    }
+
+    static func arrive(_ layer: CALayer, still: Bool) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.12
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(fade, forKey: "fade")
+        guard !still else { return }
+        let pop = CASpringAnimation(perceptualDuration: 0.32, bounce: 0.42)
+        pop.keyPath = "transform"
+        pop.fromValue = transform(scale: 0.82, rise: -12, in: layer.bounds)
+        pop.toValue = CATransform3DIdentity
+        pop.duration = pop.settlingDuration
+        layer.add(pop, forKey: "move")
+    }
+
+    /// Starts from wherever the alert is, in case it's answered while
+    /// still arriving. `done` runs once it can't be seen.
+    static func leave(_ layer: CALayer, still: Bool, then done: @escaping @MainActor () -> Void) {
+        let now = layer.presentation() ?? layer
+        let opacity = now.opacity
+        let from = now.transform
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated(done) }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = opacity
+        fade.toValue = 0
+        var moves: [CAAnimation] = [fade]
+        if !still {
+            let sink = CABasicAnimation(keyPath: "transform")
+            sink.fromValue = from
+            sink.toValue = transform(scale: 0.9, rise: -8, in: layer.bounds)
+            moves.append(sink)
+        }
+        layer.removeAllAnimations()
+        for (index, move) in moves.enumerated() {
+            move.duration = 0.15
+            move.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            // Held at the end: the window is taken away a moment later.
+            move.fillMode = .forwards
+            move.isRemovedOnCompletion = false
+            layer.add(move, forKey: index == 0 ? "fade" : "move")
+        }
+        CATransaction.commit()
+        // Sent now, not at the end of this turn of the run loop, which may
+        // be a while if what was asked for is slow.
+        CATransaction.flush()
+    }
+
+    /// `scale` about the middle of `bounds`, and `rise` points up. A view's
+    /// layer is pinned at its corner, so scaling alone would shrink it
+    /// toward that corner.
+    private static func transform(scale: CGFloat, rise: CGFloat, in bounds: CGRect) -> CATransform3D {
+        var transform = CATransform3DMakeTranslation(-bounds.midX, -bounds.midY, 0)
+        transform = CATransform3DConcat(transform, CATransform3DMakeScale(scale, scale, 1))
+        return CATransform3DConcat(transform, CATransform3DMakeTranslation(bounds.midX, bounds.midY + rise, 0))
+    }
+}
+
+/// The alert's shadow, and room around the alert for the shadow and for
+/// the alert to grow past its size as it arrives. A window's own shadow
+/// can't be scaled or faded along with what's in it.
+private struct AlertStage: ViewModifier {
+    static let margin: CGFloat = 56
+
+    @Environment(\.companionPalette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    AlertFace.shape.fill(palette.canvas).shadow(color: .black.opacity(0.26), radius: 10, y: 6)
+                    AlertFace.shape.fill(palette.canvas).shadow(color: .black.opacity(0.36), radius: 0.5)
+                }
+            }
+            .padding(Self.margin)
     }
 }
 
@@ -155,10 +269,12 @@ private final class AlertPanel: NSPanel {
     var pressDefault: (() -> Void)?
     var pressCancel: (() -> Void)?
     var pressButton: ((Int) -> Void)?
+    /// Answered and on its way out.
+    var isLeaving = false
     /// The button the mouse went down on.
     private var buttonDown: Int?
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !isLeaving }
 
     /// Which button is under this point of the window.
     private func button(at point: NSPoint) -> Int? {
@@ -218,9 +334,13 @@ private struct AlertFace: View {
     let accessory: NSView?
     let buttons: [BenchAlert.Button]
     let choose: (Int) -> Void
+    /// The mark at the top lands a beat after the alert does.
+    var marksLand = false
 
     @Environment(\.companionPalette) private var palette
+    @State private var markLanded = false
 
+    static let shape = RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
     private static let width: CGFloat = 320
     private static let padding: CGFloat = 20
     /// A solid red that white text reads on in either look.
@@ -235,7 +355,12 @@ private struct AlertFace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             mark
+                .scaleEffect(marksLand && !markLanded ? 0.4 : 1)
+                .rotationEffect(.degrees(marksLand && !markLanded ? -18 : 0))
                 .padding(.bottom, 14)
+                .onAppear {
+                    withAnimation(.spring(duration: 0.45, bounce: 0.5).delay(0.06)) { markLanded = true }
+                }
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.ink)
@@ -272,7 +397,7 @@ private struct AlertFace: View {
         }
         .padding(Self.padding)
         .frame(width: Self.width, alignment: .leading)
-        .plate(palette, in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous), level: .window)
+        .plate(palette, in: Self.shape, level: .window)
     }
 
     /// The app's icon, or a warning sign when what's asked can't be undone
