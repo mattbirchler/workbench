@@ -112,18 +112,16 @@ struct QuickAnswers: View {
 
     // A size down from a page's main button: these sit inside a list row.
     private var secondary: BenchButtonStyle { .bench(.secondary, .large, scale: 1.3, fullWidth: true) }
-    private var primary: BenchButtonStyle {
-        .bench(.primary, .large, fill: palette.accent, ink: palette.onAccent, scale: 1.3, fullWidth: true)
-    }
 
     var body: some View {
         let session = ref.session
         if let delivery = lastDelivery {
             DeliveryLine(delivery: delivery)
         } else if session.isAllowOrDeny, let request = session.requestID {
+            // The Mac's order: Allow first, in the waiting color.
             HStack(spacing: 10) {
+                Button("Allow") { answer(true, request) }.buttonStyle(.bench(.answer, .large, scale: 1.3, fullWidth: true))
                 Button("Deny") { answer(false, request) }.buttonStyle(secondary)
-                Button("Allow") { answer(true, request) }.buttonStyle(primary)
             }
         } else if let question = session.questions?.first, session.questions?.count == 1, !question.multiSelect,
                   let request = session.requestID, question.options.count <= 4 {
@@ -140,7 +138,7 @@ struct QuickAnswers: View {
             }
         } else {
             Button("Open") {
-                router.open([.project(mac: ref.mac, id: ref.project.id), .session(mac: ref.mac, id: session.id)])
+                router.select(.session(mac: ref.mac, id: session.id))
             }
             .buttonStyle(secondary)
         }

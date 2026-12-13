@@ -14,52 +14,6 @@ struct ProjectIcon: View {
     }
 }
 
-struct ProjectRow: View {
-    let mac: MacState
-    let project: CompanionProject
-    @Environment(Router.self) private var router
-    @Environment(\.companionPalette) private var palette
-
-    var body: some View {
-        Button {
-            router.open(.project(mac: mac.id, id: project.id))
-        } label: {
-            HStack(spacing: 12) {
-                ProjectIcon(mac: mac, project: project)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(project.name).font(.body.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                        if project.activity != .idle { StateDot(activity: project.activity, size: 7) }
-                    }
-                    Text(subtitle).font(.caption).foregroundStyle(palette.inkMuted).lineLimit(1)
-                }
-                Spacer()
-                if let pr = project.pullRequest { PullRequestBadge(pr: pr) }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.inkMuted.opacity(0.5))
-            }
-            .padding(12)
-            .cardPlate(DK.Radius.control)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu { ProjectMenu(mac: mac, project: project) }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var subtitle: String {
-        var parts: [String] = []
-        if let branch = project.branch { parts.append(branch) }
-        let working = project.sessions.filter { $0.activity == .working }.count
-        let waiting = project.sessions.filter { $0.activity == .waiting }.count
-        if waiting > 0 { parts.append("\(waiting) needs you") }
-        if working > 0 { parts.append("\(working) working") }
-        if parts.count < 2, !project.sessions.isEmpty, working + waiting == 0 {
-            parts.append(project.sessions.count == 1 ? "1 session" : "\(project.sessions.count) sessions")
-        }
-        return parts.joined(separator: " · ")
-    }
-}
-
 struct PullRequestBadge: View {
     let pr: CompanionPullRequest
     @Environment(\.companionPalette) private var palette
@@ -75,142 +29,114 @@ struct PullRequestBadge: View {
     }
 }
 
-/// Pin, rename, mark inactive and the rest, from a long press.
+/// What right-clicking a project in the Mac's sidebar offers.
 struct ProjectMenu: View {
     let mac: MacState
     let project: CompanionProject
     @Environment(Router.self) private var router
 
     var body: some View {
+        let home = project.parentID ?? project.id
         Button {
-            router.newTask = .init(mac: mac.id, project: project.id)
-        } label: { Label("New session", systemImage: "plus.bubble") }
-        let pinned = project.section == .pinned || project.isPinned == true
-        Button {
-            mac.perform(.pinProject(projectID: project.id, pinned: !pinned))
-        } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
-        let inactive = project.section == .inactive
-        Button {
-            mac.perform(.setProjectActive(projectID: project.id, active: inactive))
-        } label: { Label(inactive ? "Mark active" : "Mark inactive", systemImage: inactive ? "tray.and.arrow.up" : "tray.and.arrow.down") }
-        if project.isGit == true {
+            mac.perform(.newClaudeTab(projectID: project.id, prompt: nil))
+            router.select(.project(mac: mac.id, id: project.id))
+        } label: { Label("New Claude Tab", systemImage: "sparkle") }
+        if project.isGit != false {
+            Button { router.newAgent = .init(mac: mac.id, project: home) } label: {
+                Label("New Agent on a Branch…", systemImage: "arrow.triangle.branch")
+            }
+        }
+        Divider()
+        if !project.isWorktree {
+            let pinned = project.section == .pinned || project.isPinned == true
+            Button {
+                mac.perform(.pinProject(projectID: project.id, pinned: !pinned))
+            } label: { Label(pinned ? "Unpin" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") }
+            let inactive = project.section == .inactive
+            Button {
+                mac.perform(.setProjectActive(projectID: project.id, active: inactive))
+            } label: { Label(inactive ? "Mark Active" : "Mark Inactive", systemImage: inactive ? "tray.and.arrow.up" : "tray.and.arrow.down") }
+            Divider()
+        }
+        if project.isGit != false {
             Button { router.open(.changes(mac: mac.id, project: project.id)) } label: { Label("Changes", systemImage: "plusminus") }
         }
         Button { router.open(.files(mac: mac.id, project: project.id)) } label: { Label("Files", systemImage: "folder") }
+        Button { router.open(.pastSessions(mac: mac.id, project: project.id)) } label: {
+            Label("Past Sessions…", systemImage: "clock.arrow.circlepath")
+        }
     }
 }
 
-/// A project: its sessions, what's changed, and everything else it has.
-struct ProjectPage: View {
+/// A project the way the Mac shows one: its tabs across the top and the
+/// open tab under them. With no tabs, or after the plus, it's the New Tab
+/// page.
+struct ProjectScreen: View {
     let mac: MacState
     let projectID: UUID
+    /// The session to show first, when the screen was opened for one.
+    var opening: UUID?
     @Environment(Router.self) private var router
     @Environment(\.companionPalette) private var palette
+    @State private var chosen: ProjectTab?
     @State private var renaming = false
     @State private var newName = ""
     @State private var iconItem: PhotosPickerItem?
+    @State private var closing: CompanionSession?
+
+    enum ProjectTab: Hashable {
+        case session(UUID)
+        case start
+    }
 
     var body: some View {
         if let project = mac.project(projectID) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DK.Space.m) {
-                    HStack(spacing: 14) {
-                        ProjectIcon(mac: mac, project: project, size: 52)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(project.name).font(DK.display(24)).foregroundStyle(palette.ink)
-                            if let branch = project.branch {
-                                Label(branch, systemImage: "arrow.triangle.branch").font(.subheadline).foregroundStyle(palette.inkMuted)
-                            }
-                        }
-                    }
-                    .padding(.top, 4)
-
-                    if let pr = project.pullRequest {
-                        Card {
-                            HStack {
-                                PullRequestBadge(pr: pr)
-                                Text(pr.title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(2)
-                                Spacer()
-                            }
-                        }
-                    }
-
-                    HStack(spacing: 10) {
-                        if project.isGit != false {
-                            Tile(symbol: "plusminus", title: "Changes", detail: changeDetail(project)) {
-                                router.open(.changes(mac: mac.id, project: project.id))
-                            }
-                        }
-                        Tile(symbol: "folder", title: "Files", detail: nil) { router.open(.files(mac: mac.id, project: project.id)) }
-                        if mac.features.contains(CompanionFeature.artifacts) {
-                            Tile(symbol: "sparkles.rectangle.stack", title: "Artifacts", detail: nil) {
-                                router.open(.artifacts(mac: mac.id, project: project.id))
-                            }
-                        }
-                    }
-
-                    SectionTitle(title: "Sessions", count: project.sessions.count)
-                    if project.sessions.isEmpty {
-                        Text("No sessions open.").font(.subheadline).foregroundStyle(palette.inkMuted).padding(.horizontal, 4)
-                    }
-                    ForEach(project.sessions) { session in
-                        SessionRow(ref: SessionRef(mac: mac.id, macName: mac.name, project: project, session: session))
-                    }
-                    Button {
-                        router.newTask = .init(mac: mac.id, project: project.id)
-                    } label: {
-                        Label("New session", systemImage: "plus").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    Button {
-                        router.open(.pastSessions(mac: mac.id, project: project.id))
-                    } label: {
-                        Label("Past sessions", systemImage: "clock.arrow.circlepath").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-
-                    let worktrees = mac.snapshot.projects.filter { $0.parentID == project.id }
-                    if !worktrees.isEmpty {
-                        SectionTitle(title: "Agents", count: worktrees.count)
-                        ForEach(worktrees) { ProjectRow(mac: mac, project: $0) }
-                    }
-
-                    if let shortcuts = project.shortcuts, !shortcuts.isEmpty {
-                        SectionTitle(title: "Shortcuts")
-                        ForEach(shortcuts, id: \.id) { shortcut in
-                            HStack {
-                                Text(shortcut.name).foregroundStyle(palette.ink)
-                                Spacer()
-                                Button(shortcut.isRunning ? "Stop" : "Run") {
-                                    mac.perform(shortcut.isRunning ? .stopShortcut(projectID: project.id, shortcutID: shortcut.id)
-                                                                           : .runShortcut(projectID: project.id, shortcutID: shortcut.id))
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                            .padding(12)
-                            .cardPlate(DK.Radius.control)
-                        }
-                    }
+            let tab = shown(in: project)
+            VStack(spacing: 0) {
+                TabStrip(project: project, selected: tab, select: { choose($0) }, close: { closing = $0 })
+                switch tab {
+                case .session(let id):
+                    SessionScreen(mac: mac, sessionID: id).id(id)
+                case .start:
+                    StartPage(mac: mac, project: project) { choose(.session($0)) }
                 }
-                .padding(.horizontal, DK.Space.l)
-                .padding(.bottom, 24)
             }
-            .canvas()
-            .navigationTitle(project.name)
+            .background(palette.canvas.ignoresSafeArea())
+            .navigationTitle(project.isWorktree ? (project.branch ?? project.name) : project.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ProjectMenu(mac: mac, project: project)
-                        Button { newName = project.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
-                        PhotosPicker(selection: $iconItem, matching: .images) { Label("Set icon", systemImage: "photo") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if tab == .start {
+                        Menu {
+                            ProjectMenu(mac: mac, project: project)
+                            Divider()
+                            Button { newName = project.name; renaming = true } label: { Label("Rename…", systemImage: "pencil") }
+                            PhotosPicker(selection: $iconItem, matching: .images) { Label("Choose Icon…", systemImage: "photo") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("Project actions")
+                    }
+                    Button { router.open(project.isGit != false ? .changes(mac: mac.id, project: project.id) : .files(mac: mac.id, project: project.id)) } label: {
+                        Image(systemName: "sidebar.right")
+                    }
+                    .accessibilityLabel("Changes, Files and Artifacts")
                 }
             }
-            .alert("Rename project", isPresented: $renaming) {
+            .alert("Rename Project", isPresented: $renaming) {
                 TextField("Name", text: $newName)
                 Button("Rename") { mac.perform(.renameProject(projectID: project.id, name: newName)) }
                 Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Close this tab?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+                                titleVisibility: .visible, presenting: closing) { session in
+                Button("Close Tab", role: .destructive) {
+                    mac.perform(.closeSession(projectID: project.id, sessionID: session.id))
+                    if chosen == .session(session.id) { chosen = nil }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { session in
+                Text(session.activity == .working || session.activity == .remoteWorking
+                     ? "\(session.title) is still working. Closing the tab stops it. The conversation stays in Past Sessions."
+                     : "The conversation stays in Past Sessions.")
             }
             .onChange(of: iconItem) { _, item in
                 guard let item else { return }
@@ -220,36 +146,160 @@ struct ProjectPage: View {
                     mac.perform(.setProjectIcon(projectID: project.id, image: small.pngData(), fileExtension: "png"))
                 }
             }
+            .onChange(of: mac.started?.session) { _, session in
+                // A tab asked for from here is open: show it, even when
+                // it's in a new agent's worktree.
+                guard let started = mac.started, let session else { return }
+                if started.project == projectID {
+                    choose(.session(session))
+                } else if mac.project(started.project)?.parentID == projectID {
+                    router.select(.session(mac: mac.id, id: session))
+                }
+            }
+            .onAppear {
+                if chosen == nil, let opening { chosen = .session(opening) }
+            }
         } else {
-            EmptyMessage(symbol: "folder.badge.questionmark", title: "This project is gone", detail: "It was removed on the Mac.")
+            EmptyMessage(symbol: "folder.badge.questionmark", title: "Project Closed",
+                         detail: "It's no longer in Workbench's sidebar on \(mac.name).")
         }
     }
 
-    private func changeDetail(_ project: CompanionProject) -> String? {
-        let added = project.uncommittedAdditions ?? 0, removed = project.uncommittedDeletions ?? 0
-        return added + removed == 0 ? nil : "+\(added) −\(removed)"
+    /// The tab to show: the one picked here, else the one last open here,
+    /// else the session that most needs a look, else the New Tab page.
+    private func shown(in project: CompanionProject) -> ProjectTab {
+        let ids = Set(project.sessions.map(\.id))
+        if let chosen {
+            switch chosen {
+            case .start: return .start
+            case .session(let id): if ids.contains(id) { return chosen }
+            }
+        } else if let opening, ids.contains(opening) {
+            return .session(opening)
+        }
+        if let last = UserDefaults.standard.string(forKey: "tab.\(projectID)").flatMap(UUID.init(uuidString:)), ids.contains(last) {
+            return .session(last)
+        }
+        return project.leadSession.map { .session($0.id) } ?? .start
+    }
+
+    private func choose(_ tab: ProjectTab) {
+        chosen = tab
+        if case .session(let id) = tab { UserDefaults.standard.set(id.uuidString, forKey: "tab.\(projectID)") }
     }
 }
 
-struct Tile: View {
+extension CompanionSession {
+    /// The icon the Mac gives this session's agent in its tab.
+    var agentSymbol: String {
+        switch agent {
+        case AgentID.codex?: "hexagon"
+        case AgentID.antigravity?: "atom"
+        default: "sparkle"
+        }
+    }
+
+    /// The word the Mac puts beside a tab's title, when it has one.
+    var statusWord: String? {
+        switch activity {
+        case .working, .remoteWorking: "Working"
+        case .waiting: "Needs you"
+        case .done: "Done"
+        case .attention: "Ping"
+        case .idle: nil
+        }
+    }
+}
+
+/// The Mac's tab row: each session with its icon, title and a word for
+/// what it's doing, a line under the open one, and a plus for a new tab.
+private struct TabStrip: View {
+    let project: CompanionProject
+    let selected: ProjectScreen.ProjectTab
+    let select: (ProjectScreen.ProjectTab) -> Void
+    let close: (CompanionSession) -> Void
+    @Environment(\.companionPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(project.sessions) { session in
+                            chip(session).id(ProjectScreen.ProjectTab.session(session.id))
+                        }
+                        if selected == .start {
+                            TabChip(symbol: "plus.square", tint: palette.inkMuted, title: "New Tab", status: nil, statusColor: nil,
+                                    isSelected: true) {}
+                                .id(ProjectScreen.ProjectTab.start)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .onChange(of: selected, initial: true) { _, tab in
+                    withAnimation(.snappy) { proxy.scrollTo(tab, anchor: .center) }
+                }
+            }
+            Rectangle().fill(palette.hairline).frame(width: 1, height: 20)
+            Button { select(.start) } label: {
+                Image(systemName: "plus").font(.body.weight(.medium))
+                    .foregroundStyle(palette.ink.opacity(0.85))
+                    .frame(width: 48, height: 42)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New Tab")
+        }
+        .frame(height: 42)
+        .background(palette.canvas)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.hairline).frame(height: 1) }
+    }
+
+    private func chip(_ session: CompanionSession) -> some View {
+        TabChip(symbol: session.agentSymbol, tint: palette.working, title: session.title, status: session.statusWord,
+                statusColor: palette.color(for: session.activity), isSelected: selected == .session(session.id)) {
+            select(.session(session.id))
+        }
+        .contextMenu {
+            Button(role: .destructive) { close(session) } label: { Label("Close Tab", systemImage: "xmark") }
+        }
+    }
+}
+
+private struct TabChip: View {
     let symbol: String
+    let tint: Color
     let title: String
-    let detail: String?
+    let status: String?
+    let statusColor: Color?
+    let isSelected: Bool
     let action: () -> Void
     @Environment(\.companionPalette) private var palette
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(palette.accent)
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)
-                Text(detail ?? " ").font(.caption.monospacedDigit()).foregroundStyle(palette.inkMuted)
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.footnote).foregroundStyle(tint)
+                Text(title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? palette.ink : palette.inkMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: 190)
+                    .fixedSize(horizontal: true, vertical: false)
+                if let status {
+                    Text(status).font(.footnote.weight(.semibold)).foregroundStyle(statusColor ?? palette.inkMuted)
+                }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .cardPlate(DK.Radius.control)
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .overlay(alignment: .bottom) {
+                if isSelected { Capsule().fill(palette.accent).frame(height: 2).padding(.horizontal, 4) }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel([title, status].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -281,7 +331,7 @@ struct PastSessionsScreen: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Past sessions")
+        .navigationTitle("Past Sessions")
         .onAppear { mac.ask(.pastSessions(projectID: projectID)) }
         .onChange(of: mac.started?.session) { _, session in
             if let session { router.open(.session(mac: mac.id, id: session)) }

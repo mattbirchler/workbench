@@ -36,9 +36,10 @@ enum DK {
     static let error = Color(light: Color(red: 0.80, green: 0.20, blue: 0.17), dark: Color(red: 0.96, green: 0.42, blue: 0.38))
     static let added = Color(light: Color(red: 0.10, green: 0.53, blue: 0.26), dark: Color(red: 0.2, green: 0.75, blue: 0.4))
 
-    /// Headings in Workbench's display face, scaled with Dynamic Type.
+    /// Headings: the system font, semibold, as on the Mac, scaled with
+    /// Dynamic Type.
     static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title2) -> Font {
-        .custom("DM Sans", size: size, relativeTo: style).weight(.semibold)
+        .system(size: UIFontMetrics(forTextStyle: style.uiKit).scaledValue(for: size), weight: .semibold)
     }
 }
 
@@ -162,7 +163,8 @@ struct SectionTitle: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(title).font(.footnote.weight(.semibold)).textCase(.uppercase).tracking(0.6)
+            // Sentence case and small, as the Mac's sidebar has them.
+            Text(title).font(.footnote.weight(.semibold))
             if let count { Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(palette.inkMuted.opacity(0.7)) }
             Spacer()
         }
@@ -297,4 +299,22 @@ enum Haptics {
     @MainActor static func needsYou() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
     @MainActor static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     @MainActor static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+}
+
+private extension Font.TextStyle {
+    var uiKit: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
+    }
 }

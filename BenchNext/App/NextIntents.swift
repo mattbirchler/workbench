@@ -2,7 +2,7 @@ import AppIntents
 import BenchKit
 import SwiftUI
 
-/// Opens the new task sheet with what you said or typed.
+/// Opens Brain Dump with what you said or typed.
 struct StartTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Start a Task"
     static let description = IntentDescription("Starts a new task in Workbench on your Mac.")
@@ -13,7 +13,7 @@ struct StartTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppDelegate.router?.newTask = Router.NewTaskRequest(text: text)
+        AppDelegate.router?.brainDump = Router.BrainDumpRequest(text: text)
         return .result()
     }
 }

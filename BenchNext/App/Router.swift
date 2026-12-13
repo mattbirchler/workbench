@@ -2,15 +2,13 @@ import BenchKit
 import Foundation
 import Observation
 
-enum AppTab: String, Hashable, Codable {
-    case home, today, settings, search
-}
-
-/// Every screen that can be pushed, by what it shows rather than how it
+/// Every screen that can be shown, by what it shows rather than how it
 /// was reached, so links from notifications, widgets and URLs land the
 /// same way taps do.
 enum Route: Hashable, Codable {
+    /// A project, on the tab it would show on the Mac.
     case project(mac: String, id: UUID)
+    /// A project, on this session's tab.
     case session(mac: String, id: UUID)
     case changes(mac: String, project: UUID)
     case diff(mac: String, project: UUID, change: FileChange)
@@ -20,94 +18,89 @@ enum Route: Hashable, Codable {
     case artifacts(mac: String, project: UUID)
     case pastSessions(mac: String, project: UUID)
     case mac(id: String)
+    case overview
+    case settings
+    case search
 }
 
+/// Where the app is, as the Mac's window would have it: the sidebar is
+/// always the start, and `path` is what's open beside it (on an iPad) or
+/// on top of it (on an iPhone).
 @MainActor
 @Observable
 final class Router {
-    var tab: AppTab = .home { didSet { save() } }
-    var home: [Route] = [] { didSet { save() } }
-    var today: [Route] = [] { didSet { save() } }
-    var settings: [Route] = []
-    var search: [Route] = []
-    /// The open tab's navigation path.
-    var currentPath: [Route] {
-        switch tab {
-        case .home: home
-        case .today: today
-        case .settings: settings
-        case .search: search
-        }
-    }
+    var path: [Route] = [] { didSet { save() } }
 
-    /// The capture bar stays out of the way inside a session, which has
-    /// its own message box.
-    var showsCaptureBar: Bool {
-        if case .session = currentPath.last { return false }
-        return true
-    }
+    /// The Brain Dump sheet, open with this text.
+    var brainDump: BrainDumpRequest?
+    /// The New Agent sheet, for this project.
+    var newAgent: NewAgentRequest?
+    /// The Linear ticket picker, for this Mac.
+    var tickets: TicketsRequest?
 
-    /// The new task sheet, open with this text.
-    var newTask: NewTaskRequest?
-
-    struct NewTaskRequest: Identifiable {
+    struct BrainDumpRequest: Identifiable {
         let id = UUID()
         var text: String = ""
         var mac: String?
-        var project: UUID?
     }
 
-    private struct Saved: Codable {
-        var tab: AppTab
-        var home: [Route]
-        var today: [Route]
+    struct NewAgentRequest: Identifiable {
+        let id = UUID()
+        var mac: String
+        var project: UUID
+    }
+
+    struct TicketsRequest: Identifiable {
+        let id = UUID()
+        var mac: String
     }
 
     @ObservationIgnored private var restoring = false
 
     init() {
         restoring = true
-        if let data = UserDefaults.standard.data(forKey: "router"), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-            tab = saved.tab
-            home = saved.home
-            today = saved.today
+        if let data = UserDefaults.standard.data(forKey: "router.path"), let saved = try? JSONDecoder().decode([Route].self, from: data) {
+            path = saved.filter { $0 != .settings && $0 != .search }
         }
         restoring = false
     }
 
     private func save() {
         guard !restoring else { return }
-        let saved = Saved(tab: tab == .search || tab == .settings ? .home : tab, home: home, today: today)
-        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "router")
+        UserDefaults.standard.set(try? JSONEncoder().encode(path), forKey: "router.path")
     }
 
-    /// Shows a screen: on top of the current tab, or from the Projects tab
-    /// when it comes from outside the app.
+    /// Shows a screen on top of what's open. From outside the app (a
+    /// notification, a widget, a link) it replaces what's open instead.
     func open(_ route: Route, fromOutside: Bool = false) {
-        if fromOutside || tab == .settings || tab == .search {
-            tab = .home
-            home = [route]
-            return
-        }
-        switch tab {
-        case .home: home.append(route)
-        case .today: today.append(route)
-        case .settings: settings.append(route)
-        case .search: search.append(route)
+        if fromOutside {
+            path = [route]
+        } else if path.last != route {
+            path.append(route)
         }
     }
 
-    /// Shows several screens at once, the last on top: a session with its
-    /// project behind it, so Back from the conversation lands on the
-    /// project. Screens already at the top of the stack aren't repeated.
+    /// Shows several screens at once, the last on top.
     func open(_ routes: [Route]) {
-        var routes = routes[...]
-        if let first = routes.first, routes.count > 1, currentPath.last == first { routes = routes.dropFirst() }
         for route in routes { open(route) }
     }
 
+    /// What clicking in the Mac's sidebar does: this, in place of
+    /// whatever was open.
+    func select(_ route: Route) {
+        path = [route]
+    }
+
+    /// Back to the sidebar (on an iPad, the Overview beside it).
+    func showSidebar() {
+        path = []
+    }
+
+    /// The project or session at the root, which the sidebar marks.
+    var selected: Route? { path.first }
+
     /// `workbench-next://session/<mac>/<id>`, `…/project/<mac>/<id>`,
-    /// `…/new?text=…`, `…/now`.
+    /// `…/new?text=…`, `…/now`, `…/today`.
     func open(url: URL) {
         let parts = url.pathComponents.filter { $0 != "/" }
         switch url.host {
@@ -117,12 +110,11 @@ final class Router {
             if parts.count >= 2, let id = UUID(uuidString: parts[1]) { open(.project(mac: parts[0], id: id), fromOutside: true) }
         case "new":
             let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "text" }?.value
-            newTask = NewTaskRequest(text: text ?? "")
+            brainDump = BrainDumpRequest(text: text ?? "")
         case "now":
-            tab = .home
-            home = []
-        case "today":
-            tab = .today
+            path = []
+        case "today", "overview":
+            path = [.overview]
         default:
             break
         }
@@ -130,7 +122,7 @@ final class Router {
 
     /// Drops screens for things that no longer exist (a closed session).
     func prune(_ exists: (Route) -> Bool) {
-        home = home.prefix { exists($0) }.map { $0 }
-        today = today.prefix { exists($0) }.map { $0 }
+        let kept = path.prefix { exists($0) }.map { $0 }
+        if kept.count != path.count { path = kept }
     }
 }
