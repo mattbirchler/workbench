@@ -11,6 +11,8 @@ final class ComposerModel {
     var attachments: [Composer.Attachment] = []
     /// Counts requests to put the cursor in the box.
     var focusRequests = 0
+    /// Set to put the cursor in the box when it next comes on screen.
+    var focusOnAppear = false
 
     /// Puts text back in the box, under anything already typed there.
     func putBack(_ text: String) {

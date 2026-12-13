@@ -598,6 +598,11 @@ struct Composer: View {
         if box.draft.isEmpty, let draft = mac.database.draft(for: session.id) { box.draft = draft }
         if mac.slashCommands[project.id] == nil { mac.ask(.slashCommands(projectID: project.id)) }
         askForFiles(box.draft)
+        if box.focusOnAppear {
+            box.focusOnAppear = false
+            // Once the field is on screen: a moment later.
+            Task { focused = true }
+        }
     }
 
     /// The project's files, once an `@` has asked for them.

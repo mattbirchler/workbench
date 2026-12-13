@@ -227,7 +227,10 @@ struct SessionScreen: View {
                 mac.perform(.answerQuestions(sessionID: sessionID, requestID: request, answers: answers), chat: sessionID)
             }
         } else if session.activity == .waiting, session.isAllowOrDeny, let request, !replyingInstead {
-            PermissionCard(session: session, project: project, mac: mac, request: request) { replyingInstead = true }
+            PermissionCard(session: session, mac: mac, request: request) {
+                box.focusOnAppear = true
+                replyingInstead = true
+            }
         } else {
             Composer(mac: mac, session: session, project: project, box: box)
                 .onDisappear { replyingInstead = false }
@@ -300,58 +303,6 @@ struct ContextRing: View {
             return millions == millions.rounded() ? "\(Int(millions))M" : String(format: "%.1fM", millions)
         }
         return tokens >= 1000 ? "\(tokens / 1000)k" : "\(tokens)"
-    }
-}
-
-/// Claude asks to run something. The answer is bound to this request: if
-/// it changes before the answer arrives, the Mac does nothing.
-private struct PermissionCard: View {
-    let session: CompanionSession
-    let project: CompanionProject
-    let mac: MacState
-    let request: String
-    let replyInstead: () -> Void
-    @Environment(\.companionPalette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                StateDot(activity: .waiting)
-                Text(session.question ?? "Claude wants to run this").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)
-                Spacer()
-                if let since = session.since { ActiveTimer(since: since, activity: .waiting).font(.footnote) }
-            }
-            if let command = session.command, !command.isEmpty {
-                ScrollView {
-                    Text(command).font(.system(.footnote, design: .monospaced)).foregroundStyle(palette.ink)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 140)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(10)
-                .background(palette.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            HStack(spacing: 10) {
-                Button("Deny") { answer(false) }.buttonStyle(SecondaryButtonStyle()).keyboardShortcut(.escape, modifiers: [])
-                Button("Allow") { answer(true) }.buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.return, modifiers: [])
-            }
-            if session.canReply {
-                Button("Reply instead", action: replyInstead)
-                    .font(.footnote.weight(.medium)).foregroundStyle(palette.inkMuted)
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.plain)
-            }
-        }
-        .padding(16)
-        .cardPlate(26)
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(palette.hairline))
-        .shadow(color: .black.opacity(0.15), radius: 14, y: 5)
-    }
-
-    private func answer(_ allow: Bool) {
-        mac.perform(.answer(sessionID: session.id, requestID: request, allow: allow), chat: session.id)
-        Haptics.tap()
     }
 }
 
