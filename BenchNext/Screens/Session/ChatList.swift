@@ -10,13 +10,30 @@ struct ChatEnvironment {
     var loadFullImage: (@Sendable (TranscriptImage) async -> TranscriptImage?)?
     var openStepFile: ((String) -> Void)?
     var agentStatuses: [String: AgentStatus] = [:]
+    /// How a turn is drawn: the phone's fonts, with the Mac's bubble.
+    var style = ChatEnvironment.turnStyle
+    /// Send Now, Edit and Remove for queued messages, when the Mac can.
+    var queueActions: QueueActions?
+    /// Set to list the files each finished turn changed under it.
+    var turnReview: TurnReviewActions?
+    /// The agent is on a turn or waiting on you. The newest turn's
+    /// changes aren't listed until it's finished.
+    var isBusy = false
+
+    /// The phone's type sizes, with your messages in the Mac's bubble: a
+    /// soft tint of the accent with the corner tucked in.
+    static let turnStyle: ChatTurnStyle = {
+        var style = ChatTurnStyle.phone
+        style.userBubble = .tail(radius: 20, tailRadius: 6)
+        return style
+    }()
 }
 
 /// A conversation, newest at the bottom: a collection view of the shared
 /// turn views. Only what's on screen is built, heights are measured once
 /// and kept, it stays at the bottom while you're there, holds still while
-/// you read further up (with a count of what's new), and remembers where
-/// you were.
+/// you read further up (with a button back to the latest, and a count of
+/// what's new), and remembers where you were.
 struct ChatList: UIViewControllerRepresentable {
     let turns: [TranscriptTurn]
     let liveID: String?
@@ -66,6 +83,8 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
     private var newCount = 0
     private var didFirstLayout = false
     private let newButton = UIButton(configuration: .filled())
+    /// The files each turn changed, by the row they're listed under.
+    private var changes: [String: TurnChanges] = [:]
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -89,14 +108,25 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
 
         let turnCell = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
             guard let self, let turn = turns[id], let environment else { return }
+            let changed = shownChanges(under: id)
             cell.contentConfiguration = UIHostingConfiguration {
-                TranscriptTurnView(turn: turn, isLive: id == self.liveID)
-                    .environment(\.companionPalette, environment.palette)
-                    .environment(\.showPicture, environment.showPicture)
-                    .environment(\.loadFullImage, environment.loadFullImage)
-                    .environment(\.openStepFile, environment.openStepFile)
-                    .environment(\.agentStatuses, environment.agentStatuses)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 14) {
+                    TranscriptTurnView(turn: turn, isLive: id == self.liveID)
+                    // The files a finished turn changed, under its last row.
+                    if let changed { TurnChangesCard(changes: changed) }
+                }
+                .environment(\.companionPalette, environment.palette)
+                .environment(\.chatTurnStyle, environment.style)
+                .environment(\.showPicture, environment.showPicture)
+                .environment(\.loadFullImage, environment.loadFullImage)
+                .environment(\.openStepFile, environment.openStepFile)
+                .environment(\.agentStatuses, environment.agentStatuses)
+                .environment(\.queueActions, environment.queueActions)
+                .environment(\.turnReview, environment.turnReview)
+                // Edits fold to their counts until tapped, to keep the
+                // conversation readable on a phone.
+                .environment(\.collapsesDiffs, true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .margins(.horizontal, 16)
             .margins(.vertical, 0)
@@ -124,14 +154,30 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
 
         newButton.isHidden = true
         newButton.configuration?.cornerStyle = .capsule
-        newButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        newButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14)
+        newButton.configuration?.image = UIImage(systemName: "arrow.down")
+        newButton.configuration?.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        newButton.configuration?.imagePadding = 6
+        newButton.layer.shadowColor = UIColor.black.cgColor
+        newButton.layer.shadowOpacity = 0.18
+        newButton.layer.shadowRadius = 8
+        newButton.layer.shadowOffset = CGSize(width: 0, height: 3)
         newButton.addAction(UIAction { [weak self] _ in self?.scrollToBottom(animated: true) }, for: .primaryActionTriggered)
         newButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(newButton)
         NSLayoutConstraint.activate([
             newButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             newButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            newButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 38),
+            newButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 38),
         ])
+    }
+
+    /// The changes to list under a row: a finished turn's, so not the
+    /// newest turn's while the agent is still on it.
+    private func shownChanges(under id: String) -> TurnChanges? {
+        guard environment?.turnReview != nil, let found = changes[id] else { return nil }
+        return found.isLatest && environment?.isBusy == true ? nil : found
     }
 
     func update(turns new: [TranscriptTurn], liveID: String?, environment: ChatEnvironment, hasMore: Bool, footer: AnyView?) {
@@ -139,6 +185,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         let oldTurns = turns
         let liveChanged = liveID != self.liveID
         let oldLive = self.liveID
+        let old = self.environment
         self.environment = environment
         self.liveID = liveID
         self.hasMore = hasMore
@@ -154,6 +201,22 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         var changed = order.filter { id in oldTurns[id].map { $0 != turns[id] } ?? false }
         if liveChanged {
             for id in [oldLive, liveID].compactMap({ $0 }) where turns[id] != nil && !changed.contains(id) { changed.append(id) }
+        }
+        // What each turn changed, worked out when the turns change rather
+        // than on every draw.
+        let oldChanges = changes
+        if environment.turnReview == nil {
+            changes = [:]
+        } else if oldOrder != order || !changed.isEmpty || old?.turnReview == nil {
+            changes = Dictionary(TurnChanges.all(in: new).map { ($0.lastRowID, $0) }, uniquingKeysWith: { _, last in last })
+        }
+        let busyChanged = old?.isBusy != environment.isBusy
+        for id in Set(oldChanges.keys).union(changes.keys) where turns[id] != nil && !changed.contains(id) {
+            if oldChanges[id] != changes[id] || (busyChanged && changes[id]?.isLatest == true) { changed.append(id) }
+        }
+        // Queued messages read their actions when they're drawn.
+        if old?.queueActions != environment.queueActions {
+            for id in order where turns[id]?.isQueued == true && !changed.contains(id) { changed.append(id) }
         }
         snapshot.reconfigureItems(changed.map { .turn($0) } + (footer != nil && oldOrder == order ? [.footer] : []))
 
@@ -172,6 +235,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
                     collectionView.layoutIfNeeded()
                     collectionView.scrollToItem(at: indexPath(of: .turn(order[index]))!, at: .top, animated: false)
                     isAtBottom = false
+                    showNewButton()
                 } else {
                     scrollToBottom(animated: false)
                 }
@@ -203,26 +267,40 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         showNewButton()
     }
 
+    /// The way back to the latest message, whenever you've scrolled up:
+    /// an arrow, with a count in the accent color once there's something
+    /// new down there.
     private func showNewButton() {
-        newButton.isHidden = newCount == 0 || isAtBottom
+        let hides = isAtBottom || order.isEmpty
+        if hides != newButton.isHidden {
+            newButton.isHidden = hides
+            if !hides, !UIAccessibility.isReduceMotionEnabled {
+                newButton.alpha = 0
+                UIView.animate(withDuration: 0.18) { self.newButton.alpha = 1 }
+            }
+        }
+        guard !hides, let palette = environment?.palette else { return }
         if newCount > 0 {
             var title = AttributedString(newCount == 1 ? "1 new" : "\(newCount) new")
             title.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
             newButton.configuration?.attributedTitle = title
-            newButton.configuration?.image = UIImage(systemName: "arrow.down")
-            newButton.configuration?.imagePadding = 6
-            newButton.configuration?.baseBackgroundColor = environment.map { UIColor($0.palette.accent) }
-            newButton.configuration?.baseForegroundColor = environment.map { UIColor($0.palette.onAccent) }
+            newButton.configuration?.baseBackgroundColor = UIColor(palette.accent)
+            newButton.configuration?.baseForegroundColor = UIColor(palette.onAccent)
+            newButton.accessibilityLabel = newCount == 1 ? "1 new message. Jump to latest" : "\(newCount) new messages. Jump to latest"
+        } else {
+            newButton.configuration?.attributedTitle = nil
+            newButton.configuration?.baseBackgroundColor = UIColor(palette.surface)
+            newButton.configuration?.baseForegroundColor = UIColor(palette.ink)
+            newButton.accessibilityLabel = "Jump to latest"
         }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let distance = scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom - scrollView.contentOffset.y
+        let wasAtBottom = isAtBottom
         isAtBottom = distance < 60
-        if isAtBottom, newCount > 0 {
-            newCount = 0
-            showNewButton()
-        }
+        if isAtBottom { newCount = 0 }
+        if isAtBottom != wasAtBottom { showNewButton() }
         if scrollView.contentOffset.y < 400, hasMore, scrollView.isDragging || scrollView.isDecelerating {
             onTop()
         }

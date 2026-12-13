@@ -50,8 +50,12 @@ struct SessionScreen: View {
     private func content(_ session: CompanionSession, _ project: CompanionProject) -> some View {
         VStack(spacing: 0) {
             if let chat {
-                ChatList(turns: chat.turns, liveID: session.activity == .working ? chat.turns.last?.id : nil,
-                         environment: environment(project), hasMore: chat.hasMore, anchor: chat.anchor,
+                // Queued messages last, and only while the agent is busy: a
+                // queue left behind when it quit isn't waiting on anything.
+                let busy = Self.isBusy(session)
+                let turns = busy ? chat.turns : chat.turns.filter { !$0.isQueued }
+                ChatList(turns: turns, liveID: session.activity == .working ? turns.last { !$0.isQueued }?.id : nil,
+                         environment: environment(session, project, chat: chat), hasMore: chat.hasMore, anchor: chat.anchor,
                          footer: footer(session, chat: chat),
                          onTop: { mac.loadEarlier(in: sessionID) },
                          onAnchor: { anchor in
@@ -100,13 +104,82 @@ struct SessionScreen: View {
         .sensoryFeedback(.warning, trigger: session.activity == .waiting) { old, new in new && !old }
     }
 
-    private func environment(_ project: CompanionProject) -> ChatEnvironment {
+    /// On a turn or waiting on you, so queued messages are still waiting
+    /// on something.
+    private static func isBusy(_ session: CompanionSession) -> Bool {
+        [.working, .remoteWorking, .waiting].contains(session.activity)
+    }
+
+    private func environment(_ session: CompanionSession, _ project: CompanionProject, chat: ChatState) -> ChatEnvironment {
         ChatEnvironment(
             palette: palette,
             showPicture: { picture in withAnimation { shown = picture } },
             loadFullImage: { [mac] image in await mac.fullImage(image) },
             openStepFile: { [router, mac] path in router.open(.file(mac: mac.id, project: project.id, path: path)) },
-            agentStatuses: Dictionary((mac.session(sessionID)?.0.agents ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+            agentStatuses: Dictionary((session.agents ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
+            queueActions: queueActions(session, chat: chat),
+            turnReview: turnReview(project),
+            isBusy: Self.isBusy(session))
+    }
+
+    /// Send Now, Edit and Remove for the queued messages, while the agent
+    /// is working and the Mac can change its queue.
+    private func queueActions(_ session: CompanionSession, chat: ChatState) -> QueueActions? {
+        guard mac.features.contains(CompanionFeature.editQueue), session.agentCatalog.has(.queueEditing),
+              session.activity == .working else { return nil }
+        let queued = chat.turns.filter(\.isQueued)
+        guard !queued.isEmpty else { return nil }
+        let id = sessionID
+        let sendNow: (() -> Void)? = mac.features.contains(CompanionFeature.sendNow)
+            ? { [mac] in mac.perform(.sendQueueNow(sessionID: id)); Haptics.tap() } : nil
+        return .forQueue(queued, takeBack: { [mac] queued, keep in
+            mac.perform(.takeBackQueue(sessionID: id, queued: queued, keep: keep))
+        }, sendNow: sendNow) { [box] text in
+            box.putBack(text)
+        }
+    }
+
+    /// A finished turn lists the files it changed. Tapping one opens its
+    /// diff, and Review opens the project's changes.
+    private func turnReview(_ project: CompanionProject) -> TurnReviewActions? {
+        guard project.isGit != false else { return nil }
+        return TurnReviewActions(root: project.path) { [mac, router] _, file in
+            Self.open(file, in: project, mac: mac, router: router)
+        } reviewAll: { [mac, router] _ in
+            router.open(.changes(mac: mac.id, project: project.id))
+        }
+    }
+
+    /// Opens a changed file's diff. The diff screen needs the change as
+    /// the project's changes list it, so that list is asked for first when
+    /// the phone doesn't have it. A file with nothing left to show (it was
+    /// committed since, say) opens the project's changes instead.
+    private static func open(_ file: TurnChanges.File, in project: CompanionProject, mac: MacState, router: Router) {
+        let path = TurnChanges.shownPath(file.path, root: project.path)
+        func change() -> FileChange? {
+            guard let snapshot = mac.changes[project.id] else { return nil }
+            return (snapshot.unstaged + snapshot.staged + snapshot.againstBase).first { $0.path == path }
+        }
+        if let change = change() {
+            router.open(.diff(mac: mac.id, project: project.id, change: change))
+            return
+        }
+        guard mac.isConnected, mac.changes[project.id] == nil else {
+            router.open(.changes(mac: mac.id, project: project.id))
+            return
+        }
+        mac.ask(.watchChanges(projectID: project.id))
+        Task {
+            for _ in 0..<10 where mac.changes[project.id] == nil {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            mac.ask(.unwatchChanges(projectID: project.id))
+            if let change = change() {
+                router.open(.diff(mac: mac.id, project: project.id, change: change))
+            } else {
+                router.open(.changes(mac: mac.id, project: project.id))
+            }
+        }
     }
 
     /// The cards above the message box share its corners and a thin
