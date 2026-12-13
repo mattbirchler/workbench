@@ -569,9 +569,9 @@ private struct SidebarRowNameField: View {
 }
 
 /// A row's surface and selection border. Pinned and Active rows (`isCard`)
-/// each sit on their own soft raised card over the sidebar, with activity
-/// tints blended over the card's face so busy rows stay clean and legible;
-/// Recent and Inactive rows stay flat on the sidebar until hovered or picked.
+/// lift onto a soft card when selected or busy so active work stands out,
+/// while idle unselected rows stay quiet and borderless until hovered or
+/// picked. Recent and Inactive rows stay flat on the sidebar canvas as well.
 /// The selected row steps forward with a flush 2pt accent border and a soft
 /// lift shadow so it stands out immediately even among several colored cards.
 struct SidebarRowChrome: ViewModifier {
@@ -581,7 +581,7 @@ struct SidebarRowChrome: ViewModifier {
     /// The pointer is down on the row.
     var isPressed = false
     /// True for Pinned, Active and custom group rows; false for Recent,
-    /// Inactive and Ungrouped, which stay flat on the sidebar canvas.
+    /// Inactive and Ungrouped, which use the compact row radius.
     var isCard = true
     @Environment(\.colorScheme) private var colorScheme
 
@@ -589,15 +589,10 @@ struct SidebarRowChrome: ViewModifier {
         let radius = isCard ? Theme.Radius.card : Theme.Radius.row
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background {
-                if isCard {
-                    cardSurface(shape, radius: radius)
-                } else {
-                    flatSurface(shape, radius: radius)
-                }
-            }
+            .background { surface(shape, radius: radius) }
             .overlay { SelectionRing(isOn: isSelected, cornerRadius: radius) }
             .animation(.easeOut(duration: 0.15), value: isSelected)
+            .animation(SidebarMotion.rowChange, value: activity)
             .contentShape(shape)
             .animation(.easeOut(duration: 0.12), value: isHovering)
             .pressAnimation(isPressed)
@@ -610,41 +605,33 @@ struct SidebarRowChrome: ViewModifier {
     }
 
     @ViewBuilder
-    private func cardSurface(_ shape: RoundedRectangle, radius: CGFloat) -> some View {
+    private func surface(_ shape: RoundedRectangle, radius: CGFloat) -> some View {
         let dark = colorScheme == .dark
+        let showsCard = isCard && (isSelected || activity != .idle)
         ZStack {
-            // Solid base in the sidebar's color so the shadow falls only outside
-            // the card and tinted activity faces stay opaque and luminous.
-            shape.fill(sidebarBase)
-                .shadow(color: .black.opacity(cardShadowOpacity(dark: dark)),
-                        radius: isSelected ? 5 : 2.5,
-                        y: isSelected ? 2 : 1)
-            shape.fill(Color.white.opacity(cardFaceOpacity(dark: dark)))
-            ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
-            if !isSelected {
-                if let edge = activityEdgeColor {
-                    shape.strokeBorder(edge.opacity(dark ? 0.30 : 0.34), lineWidth: 1)
-                } else {
-                    shape.strokeBorder(Color.primary.opacity(dark ? 0.08 : 0.085), lineWidth: 1)
-                }
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(topLitOpacity(dark: dark)), .white.opacity(0)],
-                                                  startPoint: .top, endPoint: .center), lineWidth: 1)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func flatSurface(_ shape: RoundedRectangle, radius: CGFloat) -> some View {
-        let dark = colorScheme == .dark
-        ZStack {
-            if isSelected {
+            if showsCard {
+                // Solid base in the sidebar's color so the shadow falls only outside
+                // the card and tinted activity faces stay opaque and luminous.
+                shape.fill(sidebarBase)
+                    .shadow(color: .black.opacity(cardShadowOpacity(dark: dark)),
+                            radius: isSelected ? 5 : 2.5,
+                            y: isSelected ? 2 : 1)
+                shape.fill(Color.white.opacity(cardFaceOpacity(dark: dark)))
+            } else if isSelected {
                 shape.fill(sidebarBase)
                     .shadow(color: .black.opacity(dark ? 0.28 : 0.11), radius: 4, y: 1.5)
                 shape.fill(Color.white.opacity(dark ? 0.095 : 0.90))
             } else {
                 shape.fill(isPressed ? Theme.Fill.pressed : Color.primary.opacity(isHovering ? 0.05 : 0))
             }
+            // Kept in one stable slot across states so finish flashes and sweeps
+            // never lose their @State when a row transitions to or from idle.
             ActivityBackground(activity: activity, cornerRadius: radius, showsOutline: false)
+            if showsCard && !isSelected, let edge = activityEdgeColor {
+                shape.strokeBorder(edge.opacity(dark ? 0.30 : 0.34), lineWidth: 1)
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.08 : 0.55), .white.opacity(0)],
+                                                  startPoint: .top, endPoint: .center), lineWidth: 1)
+            }
         }
     }
 
@@ -665,11 +652,6 @@ struct SidebarRowChrome: ViewModifier {
     private func cardShadowOpacity(dark: Bool) -> Double {
         if isSelected { return dark ? 0.34 : 0.14 }
         return dark ? 0.14 : 0.06
-    }
-
-    private func topLitOpacity(dark: Bool) -> Double {
-        if dark { return activity == .idle ? 0.07 : 0.08 }
-        return activity == .idle ? 0.85 : 0.55
     }
 
     private var activityEdgeColor: Color? {
