@@ -40,7 +40,7 @@ final class Toasts {
 
         var defaultDuration: Duration {
             switch self {
-            case .neutral: .seconds(4.4)
+            case .neutral: .seconds(2.2)
             case .success: .seconds(6.0)
             case .merged: .seconds(6.4)
             case .warning, .error: .seconds(8.0)
