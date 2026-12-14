@@ -43,12 +43,18 @@ cap() {
     xcrun simctl io $U screenshot ${=DISPLAY_ARG} $OUT/$PREFIX-$name.png >/dev/null 2>&1
     echo $OUT/$PREFIX-$name.png
 }
-cap list $WAIT
+# Suppress session restoration. Open Overview on the Duo so the floating
+# search bar on its short outer screen doesn't obscure the approval buttons.
+if [[ $PREFIX == duo ]]; then
+    cap list $WAIT BENCH_OPEN_SCREEN=day
+else
+    cap list $((WAIT + 3)) BENCH_OPEN_SCREEN=home
+fi
 cap permission $WAIT BENCH_OPEN_PROJECT=Website
 cap working $WAIT BENCH_OPEN_PROJECT=Recipes
-cap agent $WAIT BENCH_OPEN_PROJECT=dark-mode
+if [[ $PREFIX != ipad ]]; then cap agent $WAIT BENCH_OPEN_PROJECT=dark-mode; fi
 cap changes $((WAIT + 2)) BENCH_OPEN_PROJECT=dark-mode BENCH_OPEN_SCREEN=changes
-cap widgets $WAIT BENCH_SURFACE_SAMPLE=widgets
+if [[ $PREFIX == iphone ]]; then cap widgets $WAIT BENCH_SURFACE_SAMPLE=widgets; fi
 
 xcrun simctl terminate $U me.birchtree.BenchPhone || true
 xcrun simctl ui $U appearance light
