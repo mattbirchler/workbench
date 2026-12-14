@@ -16,9 +16,15 @@ final class ChatTypography {
     /// The sizes ⌘+ and ⌘− step through.
     static let scales: [Double] = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
 
-    /// The chosen family for words, or nil for the system font.
+    /// The website's body face, bundled with the app. The chat uses it
+    /// until you pick another font, System included.
+    static let defaultTextFamily = "Instrument Sans"
+
+    /// The chosen family for words, or nil for the system font. Saved as
+    /// "" for the system font, so that choice isn't mistaken for never
+    /// having chosen, which means `defaultTextFamily`.
     var textFamily: String? {
-        didSet { UserDefaults.standard.set(textFamily, forKey: Self.textFontKey) }
+        didSet { UserDefaults.standard.set(textFamily ?? "", forKey: Self.textFontKey) }
     }
 
     /// The chosen family for code, or nil for the system's monospaced font.
@@ -32,8 +38,13 @@ final class ChatTypography {
     }
 
     private init() {
+        Self.registerBundledFonts()
         let defaults = UserDefaults.standard
-        textFamily = defaults.string(forKey: Self.textFontKey)
+        switch defaults.string(forKey: Self.textFontKey) {
+        case nil: textFamily = Self.defaultTextFamily
+        case "": textFamily = nil
+        case let family: textFamily = family
+        }
         codeFamily = defaults.string(forKey: Self.codeFontKey)
         let saved = defaults.double(forKey: Self.scaleKey)
         scale = Self.scales.contains(saved) ? saved : 1
@@ -134,6 +145,16 @@ final class ChatTypography {
     }
 
     // MARK: Families
+
+    /// Makes the fonts in the app's bundle usable by name in this process,
+    /// and listed in the font menus beside the Mac's own. Before anything
+    /// reads `availableFamilies`.
+    private static func registerBundledFonts() {
+        for name in ["InstrumentSans", "InstrumentSans-Italic"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
 
     /// The family, if it's still installed. One that's been removed falls
     /// back to the system font without forgetting the choice.
