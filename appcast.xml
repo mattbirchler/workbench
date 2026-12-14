@@ -6,6 +6,22 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.15</title>
+      <pubDate>Mon, 14 Dec 2026 19:54:17 GMT</pubDate>
+      <sparkle:version>82</sparkle:version>
+      <sparkle:shortVersionString>0.15</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p><strong>Main stuff</strong></p>
+<ul><li>Updated default fonts (change them in appearance settings)</li><li>New icons</li><li>In-chat links Codex generates will actually open in browser tabs</li></ul>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>With Workbench for iPhone 1.3, you can start Codex and Antigravity tabs from your phone, not just Claude.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Taking Claude Code&#x27;s suggestion with → or bringing back an earlier message with ↑ could leave the window stuck until you force quit it.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.15-82/Workbench-0.15-82.zip" type="application/octet-stream" sparkle:edSignature="tv+Ry8kLGLZCsjjkvSt8UokJV3nqnTdXAn+Yb1n4rd1cH8h7nkyZnIRxWxx4yRsa9Tj/AVQXtJaaCidBZ6afDQ==" length="70374232"/>
+    </item>
+    <item>
       <title>Workbench 0.14</title>
       <pubDate>Sun, 13 Dec 2026 17:08:36 GMT</pubDate>
       <sparkle:version>81</sparkle:version>
