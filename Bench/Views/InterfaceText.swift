@@ -92,7 +92,9 @@ enum BundledFonts {
     static func register() {
         guard !registered else { return }
         registered = true
-        for name in ["InstrumentSans", "InstrumentSans-Italic"] {
+        let plexMono = ["Regular", "Italic", "Medium", "MediumItalic", "SemiBold", "SemiBoldItalic", "Bold", "BoldItalic"]
+            .map { "IBMPlexMono-\($0)" }
+        for name in ["InstrumentSans", "InstrumentSans-Italic"] + plexMono {
             guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds Bench/Resources/Acknowledgements.json from the license files of
 everything Bench ships: Sparkle, PostHog, libghostty, the libraries and fonts
-compiled into libghostty, the welcome's DM Sans and the chat's Instrument Sans. Run after scripts/build-ghostty.sh or a Sparkle
+compiled into libghostty, the welcome's DM Sans and the chat's Instrument Sans and
+IBM Plex Mono. Run after scripts/build-ghostty.sh or a Sparkle
 update; the output is committed because vendor/ isn't."""
 import glob, json, os, sys
 
@@ -39,6 +40,7 @@ items = [
     ("PostHog", "MIT", "https://github.com/PostHog/posthog-ios", package("posthog-ios")),
     ("Dear ImGui", "MIT", "https://github.com/ocornut/imgui", find("N-V-__8AAEbOf*/LICENSE.txt")),
     ("DM Sans", "SIL Open Font License 1.1", "https://github.com/googlefonts/dm-fonts", os.path.join(root, "Bench", "Resources", "Fonts", "DMSans-OFL.txt")),
+    ("IBM Plex Mono", "SIL Open Font License 1.1", "https://github.com/IBM/plex", os.path.join(root, "Bench", "Resources", "Fonts", "IBMPlexMono-OFL.txt")),
     ("Instrument Sans", "SIL Open Font License 1.1", "https://github.com/Instrument/instrument-sans", os.path.join(root, "Bench", "Resources", "Fonts", "InstrumentSans-OFL.txt")),
     ("FreeType", "FreeType License", "https://freetype.org", find("N-V-__8AAKLKpwC4*/docs/FTL.TXT")),
     ("glslang", "BSD and others", "https://github.com/KhronosGroup/glslang", find("N-V-__8AABzkUgIS*/LICENSE.txt")),

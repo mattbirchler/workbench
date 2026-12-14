@@ -27,9 +27,14 @@ final class ChatTypography {
         didSet { UserDefaults.standard.set(textFamily ?? "", forKey: Self.textFontKey) }
     }
 
+    /// The website's code face, bundled with the app. Code uses it until
+    /// you pick another font, System Monospaced included.
+    static let defaultCodeFamily = "IBM Plex Mono"
+
     /// The chosen family for code, or nil for the system's monospaced font.
+    /// Saved as "" for the system font, like `textFamily`.
     var codeFamily: String? {
-        didSet { UserDefaults.standard.set(codeFamily, forKey: Self.codeFontKey) }
+        didSet { UserDefaults.standard.set(codeFamily ?? "", forKey: Self.codeFontKey) }
     }
 
     /// 1 is the usual size.
@@ -45,7 +50,11 @@ final class ChatTypography {
         case "": textFamily = nil
         case let family: textFamily = family
         }
-        codeFamily = defaults.string(forKey: Self.codeFontKey)
+        switch defaults.string(forKey: Self.codeFontKey) {
+        case nil: codeFamily = Self.defaultCodeFamily
+        case "": codeFamily = nil
+        case let family: codeFamily = family
+        }
         let saved = defaults.double(forKey: Self.scaleKey)
         scale = Self.scales.contains(saved) ? saved : 1
     }
