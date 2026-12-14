@@ -480,7 +480,12 @@ public enum TranscriptParser {
                 message.queue = .added
                 return [message]
             case "dequeue", "remove":
-                return [TranscriptMessage(id: queueID, role: .system, text: content ?? "", at: at, queue: .left)]
+                // Clean the text up the way `enqueue` did (pasted text loses
+                // its tags), or `TranscriptTurn.group` can't match the two
+                // and the message stays listed as queued. One that didn't
+                // make it into the queue keeps its raw text and matches nothing.
+                let text = content.flatMap { userMessage(id: queueID, content: $0, at: at)?.text } ?? content ?? ""
+                return [TranscriptMessage(id: queueID, role: .system, text: text, at: at, queue: .left)]
             default:
                 // Something that empties the queue, like taking it all back to edit.
                 return [TranscriptMessage(id: queueID, role: .system, text: "", at: at, queue: .cleared)]
