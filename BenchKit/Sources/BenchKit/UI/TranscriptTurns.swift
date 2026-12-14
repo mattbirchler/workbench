@@ -42,7 +42,11 @@ public struct TranscriptTurn: Identifiable, Equatable {
         var queued: [TranscriptMessage] = []
         // The slash command last run, until what it printed turns up.
         var command: TranscriptMessage?
+        // Codex notes its usage after every reply, so a warning that a
+        // limit is running low turns up again and again; show it once.
+        var alerts = Set<String>()
         for message in messages {
+            if message.alert != nil, !alerts.insert(message.id).inserted { continue }
             switch message.queue {
             case .added?:
                 queued.append(message)
@@ -202,6 +206,8 @@ public struct TranscriptTurnView: View {
         case .system(let message) where message.notice != nil:
             TaskNoticeRow(message: message)
                 .padding(.leading, style.noticeIndent)
+        case .system(let message) where message.alert != nil:
+            AlertRow(message: message)
         case .system(let message) where message.worked != nil:
             TurnTimeRow(message: message)
                 .padding(.leading, style.indent)
@@ -309,6 +315,60 @@ public struct TranscriptTurnView: View {
 extension TranscriptTurnView: Equatable {
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.isLive == rhs.isLive && lhs.turn == rhs.turn
+    }
+}
+
+/// A warning or error from the agent itself, like Codex running low on or
+/// out of its usage limit: amber for a warning, red when the work stopped,
+/// the way the terminal shows them.
+struct AlertRow: View {
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.chatTurnStyle) private var style
+    let message: TranscriptMessage
+
+    private var isError: Bool { message.alert == .error }
+    /// Red that reads on light and dark backgrounds alike.
+    static let errorInk = Color(light: Color(red: 0.75, green: 0.15, blue: 0.15), dark: Color(red: 0.98, green: 0.47, blue: 0.45))
+    private var tint: Color { isError ? Self.errorInk : palette.waitingInk }
+    private var symbol: String { isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill" }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: style.systemRow.radius, style: .continuous)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(message.text)
+                    .font(style.systemRow.titleFont)
+                    .foregroundStyle(palette.ink)
+                if let detail = message.detail {
+                    Text(Self.linked(detail))
+                        .font(style.systemRow.detailFont)
+                        .foregroundStyle(palette.inkMuted)
+                        .tint(palette.accent)
+                        .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(tint.opacity(0.1), in: shape)
+        .overlay { shape.strokeBorder(tint.opacity(0.35)) }
+        .padding(.vertical, 4)
+    }
+
+    /// The text with its web addresses made into links.
+    nonisolated static func linked(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
+        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = match.url, let range = Range(match.range, in: text),
+                  let start = AttributedString.Index(range.lowerBound, within: result),
+                  let end = AttributedString.Index(range.upperBound, within: result) else { continue }
+            result[start..<end].link = url
+        }
+        return result
     }
 }
 

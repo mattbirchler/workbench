@@ -65,6 +65,9 @@ public enum CompanionFeature {
     /// The client can reach the Mac through the Workbench relay, and wants
     /// to hear where (`ServerMessage.relay`).
     public static let relay = "relay"
+    /// Warnings and errors from the agent itself, like running out of its
+    /// usage limit, as rows in the transcript (`TranscriptMessage.alert`).
+    public static let alerts = "alerts"
     /// Everything in a project's right-click menu on the Mac, for another
     /// Mac's sidebar: renaming, icons, hidden worktrees, removing, phone
     /// notifications, and which Claude account it uses.

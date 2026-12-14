@@ -58,6 +58,18 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
     /// file, whole. Only kept by readers that ask for it
     /// (`TranscriptParser.Options.keepsPatches`), and never sent to a phone.
     public var patch: EditPatch?
+    /// For a warning or error from the agent itself rather than something
+    /// it said, like Codex running low on, or out of, its usage limit.
+    /// `text` is the headline and `detail` the rest. Only sent to clients
+    /// that ask for `CompanionFeature.alerts`.
+    public var alert: Alert?
+
+    public enum Alert: String, Codable, Sendable, Hashable {
+        /// Worth knowing, but the work goes on.
+        case warning
+        /// The work stopped.
+        case error
+    }
 
     public enum QueueEvent: String, Codable, Sendable, Hashable {
         /// You sent it while Claude was busy. Shown as queued.
@@ -74,8 +86,9 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
                 resultOf: String? = nil, isError: Bool? = nil, queue: QueueEvent? = nil,
                 agent: AgentCall? = nil, notice: TaskNotice? = nil, artifact: ArtifactLink? = nil, plan: String? = nil,
                 shell: ShellRun? = nil, worked: TimeInterval? = nil, command: CommandRun? = nil,
-                patch: EditPatch? = nil) {
+                patch: EditPatch? = nil, alert: Alert? = nil) {
         self.patch = patch
+        self.alert = alert
         self.worked = worked
         self.command = command
         self.id = id
@@ -97,7 +110,7 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
         self.shell = shell
     }
 
-    private enum CodingKeys: String, CodingKey { case id, role, text, detail, toolName, at, images, edit, toolUseID, resultOf, isError, queue, agent, notice, artifact, plan, shell, worked, command, patch }
+    private enum CodingKeys: String, CodingKey { case id, role, text, detail, toolName, at, images, edit, toolUseID, resultOf, isError, queue, agent, notice, artifact, plan, shell, worked, command, patch, alert }
 
     // Lenient, so a phone and a Mac a version apart still understand each other.
     public init(from decoder: Decoder) throws {
@@ -122,6 +135,7 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
         worked = try? c.decodeIfPresent(TimeInterval.self, forKey: .worked)
         command = try? c.decodeIfPresent(CommandRun.self, forKey: .command)
         patch = try? c.decodeIfPresent(EditPatch.self, forKey: .patch)
+        alert = try? c.decodeIfPresent(Alert.self, forKey: .alert)
     }
 }
 

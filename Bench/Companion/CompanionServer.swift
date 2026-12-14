@@ -158,9 +158,11 @@ final class CompanionServer {
         func fitted(_ messages: [TranscriptMessage]) -> [TranscriptMessage] {
             let results = features.contains(CompanionFeature.results), queue = features.contains(CompanionFeature.queue)
             let agents = features.contains(CompanionFeature.agents), turnTimes = features.contains(CompanionFeature.turnTimes)
-            if results, queue, agents, turnTimes { return messages }
+            let alerts = features.contains(CompanionFeature.alerts)
+            if results, queue, agents, turnTimes, alerts { return messages }
             return messages.filter {
                 (results || $0.resultOf == nil) && (queue || $0.queue == nil) && (agents || $0.notice == nil) && (turnTimes || $0.worked == nil)
+                    && (alerts || $0.alert == nil)
             }
         }
     }
@@ -173,7 +175,7 @@ final class CompanionServer {
     }
 
     /// What this Mac offers beyond the protocol version.
-    static let features = [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.projectMenu, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.day, CompanionFeature.slashCommands,
+    static let features = [CompanionFeature.alerts, CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.projectMenu, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.day, CompanionFeature.slashCommands,
                            CompanionFeature.notificationPrefs, CompanionFeature.usage,
                            CompanionFeature.imagePreviews, CompanionFeature.paging, CompanionFeature.sendTasks,
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,

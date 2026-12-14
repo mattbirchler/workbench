@@ -24,17 +24,86 @@ public struct CodexTranscriptFormat: TranscriptFormat {
             guard let item = payload["item"] as? [String: Any] else { return [] }
             return Self.messages(for: item, at: at, options: options)
         case "task_complete":
+            guard let id = payload["turn_id"] as? String else { return [] }
+            var rows: [TranscriptMessage] = []
             // How long the turn took, for turns long enough that you may
             // have looked away.
-            guard options.keepsTurnTimes, let id = payload["turn_id"] as? String,
-                  let milliseconds = (payload["duration_ms"] as? NSNumber)?.doubleValue,
-                  milliseconds >= TurnTime.shortest * 1000 else { return [] }
-            let seconds = milliseconds / 1000
-            let rowID = "\(id)/worked"
-            return [TranscriptMessage(id: rowID, role: .system, text: TurnTime.summary(id: rowID, worked: seconds), at: at, worked: seconds)]
+            if options.keepsTurnTimes, let milliseconds = (payload["duration_ms"] as? NSNumber)?.doubleValue,
+               milliseconds >= TurnTime.shortest * 1000 {
+                let seconds = milliseconds / 1000
+                let rowID = "\(id)/worked"
+                rows.append(TranscriptMessage(id: rowID, role: .system, text: TurnTime.summary(id: rowID, worked: seconds), at: at, worked: seconds))
+            }
+            // Why the turn stopped, when it didn't finish: otherwise the
+            // chat just goes quiet and only the terminal says why.
+            if options.keepsNotices, let error = Self.stopped(payload["error"], turn: id, at: at) {
+                rows.append(error)
+            }
+            return rows
+        case "token_count":
+            guard options.keepsNotices, let limits = payload["rate_limits"] as? [String: Any] else { return [] }
+            return Self.limitWarnings(limits, at: at)
         default:
             return []
         }
+    }
+
+    // MARK: Limits and errors
+
+    /// The row for a turn that ended in an error, like running out of the
+    /// usage limit. Nil when it ended normally.
+    static func stopped(_ error: Any?, turn: String, at: Date?) -> TranscriptMessage? {
+        guard let error = error as? [String: Any] else { return nil }
+        let message = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = switch error["codex_error_info"] as? String {
+        case "usage_limit_exceeded": "You\u{2019}ve hit your Codex usage limit"
+        default: "Codex stopped with an error"
+        }
+        return TranscriptMessage(id: "\(turn)/error", role: .system, text: title,
+                                 detail: message.isEmpty ? nil : message, at: at, alert: .error)
+    }
+
+    /// How much of a limit has to be used for a warning, the same points
+    /// Codex warns at in the terminal.
+    static let warningPoints: [Double] = [75, 90, 95]
+
+    /// Warnings for limits running low, from the usage Codex notes after
+    /// each reply. Every note past a point gives the same row (its id is
+    /// the limit, the point, and when the limit resets), so the chat shows
+    /// it once, where usage first crossed it.
+    static func limitWarnings(_ limits: [String: Any], at: Date?) -> [TranscriptMessage] {
+        let name = limits["limit_id"] as? String ?? "codex"
+        return ["primary", "secondary"].compactMap { key in
+            guard let window = limits[key] as? [String: Any],
+                  let used = (window["used_percent"] as? NSNumber)?.doubleValue, used < 100,
+                  let point = warningPoints.last(where: { used >= $0 }) else { return nil }
+            let minutes = (window["window_minutes"] as? NSNumber)?.intValue
+            let resets = (window["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            let id = "limit/\(name)/\(minutes ?? 0)/\(Int(point))/\(resets.map { Int($0.timeIntervalSince1970 / 60) } ?? 0)"
+            let left = Int(100 - point)
+            return TranscriptMessage(id: id, role: .system, text: "Less than \(left)% of your \(windowName(minutes)) left",
+                                     detail: resets.map { resetWording($0, from: at ?? Date()) }, at: at, alert: .warning)
+        }
+    }
+
+    /// "5-hour limit", "weekly limit".
+    static func windowName(_ minutes: Int?) -> String {
+        guard let minutes, minutes > 0 else { return "Codex limit" }
+        switch minutes {
+        case 10080: return "weekly limit"
+        case 1440: return "daily limit"
+        case let m where m % 1440 == 0: return "\(m / 1440)-day limit"
+        case let m where m % 60 == 0: return "\(m / 60)-hour limit"
+        default: return "\(minutes)-minute limit"
+        }
+    }
+
+    /// "Resets at 4:51 PM", or with the day when it isn't today.
+    static func resetWording(_ date: Date, from now: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDate(date, inSameDayAs: now) { return "Resets at \(time)." }
+        let day = date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        return "Resets \(day) at \(time)."
     }
 
     // MARK: Items
