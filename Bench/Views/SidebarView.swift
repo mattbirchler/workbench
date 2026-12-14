@@ -1032,10 +1032,14 @@ private struct ProjectRow: View {
     private var pill: String? { project.linear?.identifier ?? Self.issuePill(project.github) }
 
     /// The name's tooltip. A worktree's says its branch too, which the
-    /// name may leave out or cut short.
+    /// name may leave out or cut short. With more than one Claude account,
+    /// it says which one the project's Claude tabs use.
     private func nameHelp(title: String, branch: String?) -> String {
-        guard project.isWorktree, let branch = branch ?? project.branch, branch != title else { return title }
-        return "\(title)\nOn \(branch)"
+        var lines = [title]
+        if project.isWorktree, let branch = branch ?? project.branch, branch != title { lines.append("On \(branch)") }
+        let accounts = ClaudeAccounts.shared
+        if accounts.hasSeveral { lines.append("Claude account: \(accounts.profile(store.claudeAccountID(for: project.id)).name)") }
+        return lines.joined(separator: "\n")
     }
 
     /// Shown only while the iPhone companion is on, since there's no phone

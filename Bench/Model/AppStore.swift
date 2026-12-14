@@ -881,12 +881,14 @@ final class AppStore {
 
     /// Adds folders as projects and selects the last one. `opensClaude`
     /// starts each new project with a Claude tab; without it, a project
-    /// opens on its start page. Says whether any of them was a folder.
+    /// opens on its start page. `claudeAccountID` is the account the new
+    /// ones use; ones already here keep theirs. Says whether any of them
+    /// was a folder.
     @discardableResult
-    func addProjects(_ urls: [URL], opensClaude: Bool = true, source: ProjectSource) -> Bool {
+    func addProjects(_ urls: [URL], opensClaude: Bool = true, claudeAccountID: UUID? = nil, source: ProjectSource) -> Bool {
         var lastAdded: UUID?
         for url in urls {
-            switch addProject(path: url.path, opensClaude: opensClaude, source: source) {
+            switch addProject(path: url.path, opensClaude: opensClaude, claudeAccountID: claudeAccountID, source: source) {
             case .added(let project), .alreadyHere(let project): lastAdded = project.id
             case .notAFolder: break
             }
@@ -907,14 +909,18 @@ final class AppStore {
     }
 
     /// Adds one folder as a project, with a Claude tab, without changing
-    /// what's selected.
+    /// what's selected. Its Claude tabs use `claudeAccountID`, or the main
+    /// account without one.
     @discardableResult
-    func addProject(path: String, opensClaude: Bool = true, source: ProjectSource) -> AddOutcome {
+    func addProject(path: String, opensClaude: Bool = true, claudeAccountID: UUID? = nil, source: ProjectSource) -> AddOutcome {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { return .notAFolder }
         let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
         if let existing = projects.first(where: { $0.path == standardized }) { return .alreadyHere(existing) }
         var project = Project(path: standardized)
+        if let claudeAccountID, claudeAccountID != ClaudeProfile.mainID {
+            project.claudeAccountID = claudeAccountID
+        }
         if opensClaude {
             let tab = Self.claudeTab()
             project.tabs = [tab]
