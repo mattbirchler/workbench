@@ -1322,7 +1322,8 @@ private struct ProjectMenuButton: View {
             shortcuts: client.canRunShortcuts ? (project?.shortcuts ?? []) : [],
             canManageAgents: client.canManageAgents,
             isRemovableAgent: project?.isWorktree == true && project?.isExternalWorktree != true,
-            hasCleanup: project?.cleanup != nil
+            hasCleanup: project?.cleanup != nil,
+            agents: client.snapshot?.agents
         )
     }
 
@@ -1370,8 +1371,8 @@ private struct ProjectMenuButton: View {
             client.runShortcut(projectID: projectID, shortcutID: id)
         case .stopShortcut(let id):
             client.stopShortcut(projectID: projectID, shortcutID: id)
-        case .newTab:
-            client.newClaudeTab(projectID: projectID, prompt: nil)
+        case .newTab(let agent):
+            client.newClaudeTab(projectID: projectID, prompt: nil, agent: agent)
         case .closeTab:
             let current = project?.sessions.first { $0.id == session.id } ?? session
             pendingAgentAction = .closeSession(projectID: projectID, session: current)
@@ -1401,6 +1402,8 @@ private struct ProjectMenuModel: Equatable {
     var canManageAgents: Bool
     var isRemovableAgent: Bool
     var hasCleanup: Bool
+    /// The agents a new tab can run, the default first.
+    var agents: [CompanionAgentOption]?
 }
 
 private enum ProjectMenuRequest {
@@ -1409,7 +1412,7 @@ private enum ProjectMenuRequest {
     case artifacts
     case runShortcut(String)
     case stopShortcut(String)
-    case newTab
+    case newTab(AgentID?)
     case closeTab
     case cleanUp
     case discard
@@ -1484,7 +1487,7 @@ private struct ProjectMenuList: View, Equatable {
                 }
             }
             Divider()
-            Button("New Agent Tab", systemImage: "plus.square") { perform(.newTab) }
+            NewAgentTabButtons(agents: model.agents) { perform(.newTab($0)) }
             NavigationLink(value: NewAgentRoute(projectID: projectID)) {
                 Label("New Agent on a Branch…", systemImage: "arrow.triangle.branch")
             }

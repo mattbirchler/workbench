@@ -275,10 +275,19 @@ struct SessionDetailsView: View {
     private func actions(_ project: CompanionProject) -> some View {
         if !client.isShowingSaved {
             DetailCard {
-                Button { client.newClaudeTab(projectID: projectID, prompt: nil) } label: {
-                    DetailRow(symbol: "plus.square", title: "New agent tab")
+                if let agents = client.snapshot?.agents, !agents.isEmpty {
+                    ForEach(agents) { agent in
+                        Button { client.newClaudeTab(projectID: projectID, prompt: nil, agent: agent.id) } label: {
+                            DetailRow(symbol: agent.symbol, title: "New \(agent.name) tab")
+                        }
+                        DetailRule()
+                    }
+                } else {
+                    Button { client.newClaudeTab(projectID: projectID, prompt: nil) } label: {
+                        DetailRow(symbol: "plus.square", title: "New agent tab")
+                    }
+                    DetailRule()
                 }
-                DetailRule()
                 NavigationLink(value: NewAgentRoute(projectID: projectID)) {
                     DetailRow(symbol: "arrow.triangle.branch", title: "New agent on a branch", chevron: "chevron.right")
                 }

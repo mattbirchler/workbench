@@ -15,6 +15,7 @@ struct ProjectTabRow: View {
     let current: UUID?
     let select: (UUID) -> Void
     let newTab: () -> Void
+    @Environment(CompanionClient.self) private var client
     @State private var closing: AgentAction?
 
     var body: some View {
@@ -46,13 +47,20 @@ struct ProjectTabRow: View {
                 }
             }
             Rectangle().fill(PhoneTheme.hairline).frame(width: 1, height: 20)
-            Button(action: newTab) {
+            // A tap opens the New Tab page; holding it starts a tab with
+            // any agent straight away, as the Mac's + menu does.
+            Menu {
+                NewAgentTabButtons(agents: client.snapshot?.agents) { client.newClaudeTab(projectID: project.id, prompt: nil, agent: $0) }
+            } label: {
                 Image(systemName: "plus")
                     .font(.body.weight(.medium))
                     .foregroundStyle(PhoneTheme.ink.opacity(0.85))
                     .frame(width: 48, height: 40)
                     .contentShape(Rectangle())
+            } primaryAction: {
+                newTab()
             }
+            .menuIndicator(.hidden)
             .buttonStyle(.plain)
             .disabled(current == nil)
             .accessibilityLabel("New Tab")

@@ -9,6 +9,24 @@ struct NewAgentRoute: Hashable {
     var projectID: UUID
 }
 
+/// "New Claude Tab", "New Codex Tab" and so on: one for each agent the
+/// Mac can start, your default first, as the Mac's + menu lists them. A
+/// Mac that doesn't list its agents gets a single "New Agent Tab".
+struct NewAgentTabButtons: View {
+    let agents: [CompanionAgentOption]?
+    let start: (AgentID?) -> Void
+
+    var body: some View {
+        if let agents, !agents.isEmpty {
+            ForEach(agents) { agent in
+                Button("New \(agent.name) Tab", systemImage: agent.symbol) { start(agent.id) }
+            }
+        } else {
+            Button("New Agent Tab", systemImage: "plus.square") { start(nil) }
+        }
+    }
+}
+
 /// The toolbar menu on a project: open or start things on the Mac. All of
 /// it needs the Mac, so it's gone while the Mac is out of reach.
 struct ProjectMenu: ToolbarContent {
@@ -42,7 +60,7 @@ struct ProjectMenu: ToolbarContent {
                         Label("Past Sessions", systemImage: "clock.arrow.circlepath")
                     }
                     Divider()
-                    Button("New Agent Tab", systemImage: "plus.square") { client.newClaudeTab(projectID: projectID, prompt: nil) }
+                    NewAgentTabButtons(agents: client.snapshot?.agents) { client.newClaudeTab(projectID: projectID, prompt: nil, agent: $0) }
                     NavigationLink(value: NewAgentRoute(projectID: projectID)) {
                         Label("New Agent on a Branch…", systemImage: "arrow.triangle.branch")
                     }

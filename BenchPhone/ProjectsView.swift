@@ -728,7 +728,7 @@ struct BoardList: View {
             }
         }
         Divider()
-        Button("New Agent Tab", systemImage: "plus.square") { client.newClaudeTab(projectID: project.id, prompt: nil) }
+        NewAgentTabButtons(agents: client.snapshot?.agents) { client.newClaudeTab(projectID: project.id, prompt: nil, agent: $0) }
         Button("New Agent on a Branch…", systemImage: "arrow.triangle.branch") {
             navigator.push(NewAgentRoute(projectID: project.id))
         }
