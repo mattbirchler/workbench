@@ -1,4 +1,5 @@
 import AppKit
+import BenchKit
 import SwiftUI
 
 /// How big the app's own text is: the sidebar, tabs, panels, Settings and
@@ -45,6 +46,7 @@ final class InterfaceText {
         didSet {
             UserDefaults.standard.set(family ?? "", forKey: Self.fontKey)
             drawnFamily = Self.usable(family)
+            InterfaceFont.shared.family = drawnFamily
         }
     }
 
@@ -58,14 +60,19 @@ final class InterfaceText {
     private init() {
         BundledFonts.register()
         let defaults = UserDefaults.standard
-        size = Size(rawValue: defaults.double(forKey: Self.scaleKey)) ?? .standard
         let chosen: String? = switch defaults.string(forKey: Self.fontKey) {
         case nil: Self.defaultFamily
         case "": nil
         case let family: family
         }
+        // Before `size`: once every property has a value, setting one runs
+        // its didSet, which would save the default as if you'd chosen it.
         family = chosen
-        drawnFamily = Self.usable(chosen)
+        let drawn = Self.usable(chosen)
+        drawnFamily = drawn
+        // The shared views BenchKit draws for the interface use it too.
+        InterfaceFont.shared.family = drawn
+        size = Size(rawValue: defaults.double(forKey: Self.scaleKey)) ?? .standard
     }
 
     /// The family, if it's installed. One that's been removed falls back to

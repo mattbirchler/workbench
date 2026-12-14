@@ -36,7 +36,7 @@ private struct CopyOnHover: ViewModifier {
                 if hovering || copied {
                     Button(action: copy) {
                         Image(benchSymbol: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.interface(size: 11, weight: .medium))
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(copied ? palette.accent : palette.inkMuted)
                             .frame(width: 24, height: 24)

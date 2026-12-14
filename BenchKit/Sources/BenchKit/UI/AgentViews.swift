@@ -290,11 +290,11 @@ public struct AgentStatusRows: View {
                                 Text(started, style: .timer).monospacedDigit().fixedSize()
                             }
                         }
-                        .font(.system(size: textSize - 1))
+                        .font(.interface(size: textSize - 1))
                         .foregroundStyle(muted)
                     }
                 }
-                .font(.system(size: textSize))
+                .font(.interface(size: textSize))
                 .accessibilityElement(children: .combine)
             }
         }

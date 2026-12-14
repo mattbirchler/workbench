@@ -45,7 +45,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
 
     private var titleFont: Font {
         #if os(macOS)
-        .system(size: isCompact ? 14 : 17, weight: .semibold)
+        .interface(size: isCompact ? 14 : 17, weight: .semibold)
         #else
         isCompact ? .headline : .title3.weight(.semibold)
         #endif
@@ -53,7 +53,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
 
     private var messageFont: Font {
         #if os(macOS)
-        .system(size: isCompact ? 12 : 13)
+        .interface(size: isCompact ? 12 : 13)
         #else
         isCompact ? .footnote : .subheadline
         #endif
@@ -96,7 +96,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
                 // The phone's buttons have a look of their own.
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
+                        .font(.interface(size: isCompact ? 12 : 13, weight: .semibold))
                         .foregroundStyle(palette.onAccent)
                         .padding(.horizontal, isCompact ? 14 : 18)
                         .frame(height: isCompact ? 26 : 30)

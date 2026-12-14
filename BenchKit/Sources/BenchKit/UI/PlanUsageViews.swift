@@ -114,7 +114,7 @@ public struct UsageRing: View {
             }
             if showsPercent, let center {
                 Text(center)
-                    .font(.system(size: size * 0.24, weight: .semibold).monospacedDigit())
+                    .font(.interface(size: size * 0.24, weight: .semibold).monospacedDigit())
                     .foregroundStyle(palette.ink)
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
@@ -122,10 +122,10 @@ public struct UsageRing: View {
             } else if showsPercent {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text("\(Int(percent.rounded()))")
-                        .font(.system(size: size * 0.28, weight: .semibold).monospacedDigit())
+                        .font(.interface(size: size * 0.28, weight: .semibold).monospacedDigit())
                         .foregroundStyle(palette.ink)
                     Text("%")
-                        .font(.system(size: size * 0.17, weight: .semibold))
+                        .font(.interface(size: size * 0.17, weight: .semibold))
                         .foregroundStyle(palette.inkMuted)
                 }
             }
@@ -167,12 +167,12 @@ public struct UsageGauge: View {
         VStack(spacing: 3) {
             UsageRing(limit: limit, now: now, size: size, lineWidth: size * 0.1, showsPercent: true, showsPace: showsPace)
             Text(limit.isSpend ? "Month" : limit.shortName)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.interface(size: 11, weight: .semibold))
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .padding(.top, 2)
             Text(timeLeft)
-                .font(.system(size: 11).monospacedDigit())
+                .font(.interface(size: 11).monospacedDigit())
                 .foregroundStyle(palette.inkMuted)
                 .lineLimit(1)
         }

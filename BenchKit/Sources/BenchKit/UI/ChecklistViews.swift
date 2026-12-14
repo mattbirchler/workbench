@@ -36,7 +36,7 @@ public struct ChecklistRows: View {
         VStack(alignment: .leading, spacing: spacing) {
             if hidden > 0 {
                 Text(hidden == 1 ? "1 earlier step done" : "\(hidden) earlier steps done")
-                    .font(.system(size: textSize - 1))
+                    .font(.interface(size: textSize - 1))
                     .foregroundStyle(muted)
                     .padding(.leading, textSize + 6)
                     .contentTransition(.numericText())
@@ -48,7 +48,7 @@ public struct ChecklistRows: View {
                     // clock is always nearby, and a second one counting
                     // from a different moment read as a contradiction.
                     Text(item.label)
-                        .font(.system(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
+                        .font(.interface(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
                         .strikethrough(item.status == .completed, color: muted)
                         .foregroundStyle(item.status == .completed ? muted : ink)
                         .lineLimit(wraps ? nil : 1)

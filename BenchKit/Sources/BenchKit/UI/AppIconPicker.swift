@@ -45,7 +45,7 @@ private struct AppIconTile: View {
                         .strokeBorder(Color.accentColor, lineWidth: isSelected ? 2.5 : 0)
                 )
             Text(choice.name)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                .font(.interface(size: 11, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? .primary : .secondary)
                 .lineLimit(1)
                 .fixedSize()
