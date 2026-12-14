@@ -492,6 +492,7 @@ private struct LocalChatView: View {
             TerminalTheme.shared.chatPalette.canvas
             if let source {
                 ChatSessionView(source: source, conversation: conversation)
+                    .environment(\.openURL, OpenURLAction { openLink($0) })
                     .environment(\.stepFileProject, otherProject)
                     .environment(\.turnReview, turnReview)
                     // Kept aside, it takes no keys.
@@ -511,17 +512,7 @@ private struct LocalChatView: View {
             source = LocalChatSource(tab: tab, terminals: terminals, files: monitor) {
                 store.setShowsChat(false, tab: tabID, in: projectID, byUser: false)
             } openFile: { path in
-                // Files in the project open by their place in it. Others,
-                // like Claude's plans, open by their full path.
-                guard let root = store.project(projectID)?.path else { return }
-                let prefix = root.hasSuffix("/") ? root : root + "/"
-                if path.hasPrefix(prefix) {
-                    store.openFile(String(path.dropFirst(prefix.count)), in: projectID)
-                } else if FileManager.default.fileExists(atPath: path) {
-                    store.openFile(path, in: projectID)
-                } else {
-                    NSSound.beep()
-                }
+                Self.openFile(path, store: store, projectID: projectID)
             } revealFile: { text in
                 // A path in a reply, clicked: show the file in the Finder.
                 // Anything that isn't one copies, as code always has.
@@ -537,6 +528,46 @@ private struct LocalChatView: View {
                 conversation = ready
             }
         }
+    }
+
+    /// Files in the project open by their place in it. Others, like
+    /// Claude's plans, open by their full path.
+    private static func openFile(_ path: String, store: AppStore, projectID: UUID) {
+        guard let root = store.project(projectID)?.path else { return }
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        if path.hasPrefix(prefix) {
+            store.openFile(String(path.dropFirst(prefix.count)), in: projectID)
+        } else if FileManager.default.fileExists(atPath: path) {
+            store.openFile(path, in: projectID)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// A link in a reply, clicked. Agents link to files they wrote by a
+    /// path, often one inside the project like `build/compare.html`, which
+    /// isn't a URL the system can open. Those count from the project: a
+    /// web page opens where web links do, a folder in the Finder, and any
+    /// other file in a tab. Real URLs go the usual way.
+    private func openLink(_ url: URL) -> OpenURLAction.Result {
+        guard url.scheme == nil || url.isFileURL else {
+            ArtifactLinks.open(url)
+            return .handled
+        }
+        let text = url.isFileURL ? url.path : url.path(percentEncoded: false)
+        guard let path = LocalFilePath.resolve(text, root: store.project(projectID)?.path) else {
+            NSSound.beep()
+            return .handled
+        }
+        let file = URL(fileURLWithPath: path)
+        if LocalFilePath.onDisk(path) == .folder {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } else if WebLinks.isLocalPage(file) {
+            WebLinks.open(file)
+        } else {
+            Self.openFile(path, store: store, projectID: projectID)
+        }
+        return .handled
     }
 
     /// What a click on a turn's changed files does: opens that turn in a

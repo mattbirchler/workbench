@@ -58,9 +58,16 @@ enum WebLinks {
         return scheme == "http" || scheme == "https"
     }
 
+    /// An HTML file on this Mac, like a preview page an agent wrote. It's
+    /// a web page too, so it opens where web links do, not in whatever app
+    /// edits HTML.
+    static func isLocalPage(_ url: URL) -> Bool {
+        url.isFileURL && ["html", "htm", "xhtml"].contains(url.pathExtension.lowercased())
+    }
+
     /// Opens a clicked link where you chose.
     static func open(_ url: URL) {
-        guard isWebLink(url) else {
+        guard isWebLink(url) || isLocalPage(url) else {
             NSWorkspace.shared.open(url)
             return
         }
@@ -72,7 +79,10 @@ enum WebLinks {
     /// default one. For "Open in your browser" buttons, and for links when
     /// a Workbench tab isn't an option.
     static func openInBrowser(_ url: URL) {
-        guard isWebLink(url), let app = chosenBrowserURL else {
+        // The default app for an .html file can be an editor, so a local
+        // page goes to the default browser by name.
+        let fallback = isLocalPage(url) ? defaultBrowserURL : nil
+        guard isWebLink(url) || isLocalPage(url), let app = chosenBrowserURL ?? fallback else {
             NSWorkspace.shared.open(url)
             return
         }
@@ -86,6 +96,11 @@ enum WebLinks {
     private static var chosenBrowserURL: URL? {
         guard case .app(let id) = target else { return nil }
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+    }
+
+    /// The app that opens web pages.
+    private static var defaultBrowserURL: URL? {
+        URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
     }
 
     /// In a new browser tab beside the current one. False when there's no
