@@ -139,6 +139,7 @@ struct SettingsTransferTests {
             Chime.enabledKey, Chime.Kind.finished.key, Chime.Kind.needsYou.key,
             TerminalTheme.sourceKey, TerminalTheme.lightThemeKey, TerminalTheme.darkThemeKey, TerminalTheme.matchKey,
             ChatTypography.textFontKey, ChatTypography.codeFontKey, ChatTypography.scaleKey,
+            InterfaceText.scaleKey, InterfaceText.fontKey,
             AppStore.newTabsShowChatKey, Agents.claude.commandKey, Agents.codex.commandKey, Agents.antigravity.commandKey, Recaps.enabledKey, SessionKeeper.enabledKey,
             TerminalManager.resumesAtLaunchKey, WorktreeCleaner.autoCleanKey, Worktrees.chosenFolderKey, Editors.chosenKey,
             Updater.installsWhenIdleKey, PlanUsageMonitor.budgetKey, PlanUsageMonitor.shownKey, PlanUsageMonitor.paceKey,

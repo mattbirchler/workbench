@@ -240,11 +240,17 @@ private struct ThemeGalleryRow: View {
 
 // MARK: - Chat text
 
-/// The size of the app's own text, outside conversations.
+/// The font and size of the app's own text, outside conversations.
 private struct InterfaceTextSettings: View {
+    @State private var families: [String] = []
+
     var body: some View {
         @Bindable var text = InterfaceText.shared
         SettingsGroup(title: "Interface Text") {
+            SettingsRow(title: "Font",
+                        detail: "For the sidebar, tabs, Changes, Overview and Settings. Menus and standard buttons keep the system font.") {
+                FontFamilyPicker(title: "Font", selection: $text.family, systemName: "System", families: families)
+            }
             SettingsRow(title: "Text size",
                         detail: "For the sidebar, tabs, Changes, Overview and Settings. Chat text has its own size below.") {
                 Picker("Text size", selection: $text.size) {
@@ -254,6 +260,7 @@ private struct InterfaceTextSettings: View {
                 .fixedSize()
             }
         }
+        .task { families = ChatTypography.allFamilies() }
     }
 }
 

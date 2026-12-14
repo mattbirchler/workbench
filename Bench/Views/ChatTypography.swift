@@ -38,7 +38,7 @@ final class ChatTypography {
     }
 
     private init() {
-        Self.registerBundledFonts()
+        BundledFonts.register()
         let defaults = UserDefaults.standard
         switch defaults.string(forKey: Self.textFontKey) {
         case nil: textFamily = Self.defaultTextFamily
@@ -145,16 +145,6 @@ final class ChatTypography {
     }
 
     // MARK: Families
-
-    /// Makes the fonts in the app's bundle usable by name in this process,
-    /// and listed in the font menus beside the Mac's own. Before anything
-    /// reads `availableFamilies`.
-    private static func registerBundledFonts() {
-        for name in ["InstrumentSans", "InstrumentSans-Italic"] {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
-    }
 
     /// The family, if it's still installed. One that's been removed falls
     /// back to the system font without forgetting the choice.

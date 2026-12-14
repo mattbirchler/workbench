@@ -61,7 +61,7 @@ nonisolated enum SettingsTransfer {
             case .appearance: ["appearanceMode", "appIcon", "focusRingColor", "motionLevel", "playsSounds", "sound.finished",
                                "sound.needsYou", "themeSource",
                                "builtInLightTheme", "builtInDarkTheme", "matchTerminalTheme",
-                               "chatTextFont", "chatCodeFont", "chatTextScale", "interfaceTextScale"]
+                               "chatTextFont", "chatCodeFont", "chatTextScale", "interfaceTextScale", "interfaceFont"]
             case .settings: ["newClaudeTabsShowChat", "claudeCommand", "codexCommand", "antigravityCommand", "recaps.enabled", "showsLastTurnChanges", "keepsClaudeSessionsAlive",
                              "resumesClaudeTabsAtLaunch", "autoCleanMergedWorktrees", "worktreesFolder",
                              "trashRemovedWorktrees", "editorBundleID",
