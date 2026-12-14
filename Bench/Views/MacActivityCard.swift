@@ -62,14 +62,14 @@ struct MacActivityCard: View {
             if let summary = activity.summary {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(MeterColor.headline(summary))
-                        .font(.headline)
+                        .font(.ui(size: 13, weight: .bold))
                         .foregroundStyle(summary.level == .normal ? Color.primary : MeterColor.level(summary.level))
                     Text("\(summary.cpu)% of \(summary.cores) cores · \(gigabytes(summary.memoryUsed)) of \(gigabytes(summary.memoryTotal, digits: 0)) memory")
-                        .font(.caption)
+                        .font(.ui(size: 10))
                         .foregroundStyle(.secondary)
                     if let note = note(summary) {
                         Text(note)
-                            .font(.caption)
+                            .font(.ui(size: 10))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 2)
@@ -84,17 +84,17 @@ struct MacActivityCard: View {
                     ProgressView().controlSize(.small)
                     Text("Measuring…").foregroundStyle(.secondary)
                 }
-                .font(.callout)
+                .font(.ui(size: 12))
                 .frame(maxWidth: .infinity, minHeight: 60)
             }
             if activity.breakdown.map({ projectLines($0).contains { $0.id == Self.leftRunningID } }) == true {
                 Text("Left running: programs started in tabs you've since closed. They keep using memory until you quit them.")
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("Updated every 10 seconds while this is open, busiest memory first. CPU is in cores: 1.0 is one core fully busy.")
-                .font(.caption)
+                .font(.ui(size: 10))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -108,7 +108,7 @@ struct MacActivityCard: View {
                 Text("CPU").gridColumnAlignment(.trailing)
                 Text("Memory").gridColumnAlignment(.trailing)
             }
-            .font(.caption)
+            .font(.ui(size: 10))
             .foregroundStyle(.secondary)
             if lines.isEmpty {
                 GridRow {
@@ -116,7 +116,7 @@ struct MacActivityCard: View {
                         .foregroundStyle(.secondary)
                         .gridCellColumns(4)
                 }
-                .font(.callout)
+                .font(.ui(size: 12))
             }
             ForEach(lines) { line in
                 row(icon: line.project.map { AnyView(ProjectIcon(project: $0, image: icons.image(for: $0), size: 16)) }
@@ -129,7 +129,7 @@ struct MacActivityCard: View {
             row(icon: AnyView(Image(benchSymbol: "square.grid.2x2").font(.ui(size: 10)).foregroundStyle(.secondary).frame(width: 16)),
                 name: "Other apps", share: breakdown.other, hasCPU: breakdown.hasCPU, emphasized: false)
         }
-        .font(.callout)
+        .font(.ui(size: 12))
     }
 
     private func row(icon: AnyView, name: String, share: MacActivity.Share, hasCPU: Bool, emphasized: Bool) -> some View {

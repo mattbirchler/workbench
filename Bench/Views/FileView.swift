@@ -261,7 +261,7 @@ struct FileHeader<Leading: View, Actions: View>: View {
             leading()
             if case .text(let text) = content {
                 Text(Self.lineCount(text))
-                    .font(.callout.monospacedDigit())
+                    .font(.ui(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
                 if showsWrap {
                     Toggle(isOn: $wraps) {

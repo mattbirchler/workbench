@@ -29,10 +29,10 @@ struct SimulatorsCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(simulators.count == 1 ? "1 simulator running" : "\(simulators.count) simulators running")
-                            .font(.headline)
+                            .font(.ui(size: 13, weight: .bold))
                         if let summary = summary(simulators, now: now) {
                             Text(summary)
-                                .font(.caption)
+                                .font(.ui(size: 10))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -63,16 +63,16 @@ struct SimulatorsCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(simulator.name)
-                    .font(.callout)
+                    .font(.ui(size: 12))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(details(simulator, now: now))
-                    .font(.caption.monospacedDigit())
+                    .font(.ui(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let origin = simulator.origin {
                     Text(origin)
-                        .font(.caption)
+                        .font(.ui(size: 10))
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }

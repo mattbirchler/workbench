@@ -870,6 +870,9 @@ struct SharedEnvironment: ViewModifier {
             .environment(feedbackAgent)
             .environment(offlineQueue)
             .environment(\.companionPalette, .mac)
+            // Text that doesn't name a font, and the labels of SwiftUI's
+            // own controls, in the interface font rather than the system's.
+            .font(.ui(size: 13))
             // Claude's published pages and web links open the way you chose.
             .environment(\.openURL, OpenURLAction { url in
                 ArtifactLinks.open(url)

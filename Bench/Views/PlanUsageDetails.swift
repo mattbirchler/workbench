@@ -24,8 +24,8 @@ struct PlanUsageDetails: View {
     @ViewBuilder private var heading: some View {
         if let name = agent.flatMap({ Agents.provider($0)?.name }) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Plan usage").font(.headline)
-                Text(name).font(.caption).foregroundStyle(.secondary)
+                Text("Plan usage").font(.ui(size: 13, weight: .bold))
+                Text(name).font(.ui(size: 10)).foregroundStyle(.secondary)
             }
         } else {
             AccountHeading(title: "Plan usage", accountID: accountID)
@@ -42,7 +42,7 @@ struct PlanUsageDetails: View {
                 }
                 Divider()
                 Text(footer(now: now))
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Usage and Costs", action: openUsage)
@@ -65,7 +65,7 @@ struct PlanUsageDetails: View {
                     .monospacedDigit()
                     .foregroundStyle(UsageColor.color(for: limit, at: now))
             }
-            .font(.callout)
+            .font(.ui(size: 12))
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.primary.opacity(0.1))
@@ -80,7 +80,7 @@ struct PlanUsageDetails: View {
             }
             .frame(height: 7)
             Text(resetText(limit, now: now))
-                .font(.caption)
+                .font(.ui(size: 10))
                 .foregroundStyle(.secondary)
         }
     }
@@ -124,7 +124,7 @@ struct SpendDetails: View {
                     Text(percent >= 100
                          ? "You've gone past this month's \(PlanLimit.dollarText(budget)) budget."
                          : "You've used \(Int(percent.rounded()))% of this month's budget. A lighter model costs less.")
-                        .font(.callout)
+                        .font(.ui(size: 12))
                         .foregroundStyle(UsageColor.color(for: 100))
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,12 +160,12 @@ struct SpendDetails: View {
                         .frame(height: 7)
                     }
                     Text(resetText(now: now))
-                        .font(.caption)
+                        .font(.ui(size: 10))
                         .foregroundStyle(.secondary)
                 }
                 Divider()
                 Text(footer(now: now))
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(limit.budget == nil ? "Set a Budget" : "Usage and Costs", action: openUsage)
@@ -201,12 +201,12 @@ struct AccountHeading: View {
         let accounts = ClaudeAccounts.shared
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.headline)
+                .font(.ui(size: 13, weight: .bold))
             if accounts.hasSeveral {
                 let profile = accounts.profile(accountID)
                 let email = accounts.account(for: accountID).status?.email
                 Text([profile.name, email].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)

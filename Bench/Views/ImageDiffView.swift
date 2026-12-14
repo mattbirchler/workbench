@@ -68,7 +68,7 @@ private struct ImagePane: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            .font(.callout)
+            .font(.ui(size: 12))
 
             // Fit to the pane, but never scale small images past their own size.
             Image(nsImage: image.image)

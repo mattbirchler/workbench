@@ -13,7 +13,7 @@ struct QueuedPromptsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Queued Prompts That Couldn't Start")
-                .font(.headline)
+                .font(.ui(size: 13, weight: .bold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(queue.failed) { item in
@@ -65,13 +65,13 @@ private struct QueuedPromptRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if hasText {
-                Text(item.prompt.projectName).font(.subheadline.weight(.semibold))
+                Text(item.prompt.projectName).font(.ui(size: 11, weight: .semibold))
                 Text(item.prompt.prompt)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(item.reason)
-                .font(.callout)
+                .font(.ui(size: 12))
                 .foregroundStyle(.secondary)
             HStack {
                 if hasText {

@@ -46,7 +46,7 @@ struct AcknowledgementsView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(benchSymbol: "chevron.right")
-                            .font(.caption.weight(.semibold))
+                            .font(.ui(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .rotationEffect(.degrees(isOpen ? 90 : 0))
                             .frame(width: 12)
@@ -60,7 +60,7 @@ struct AcknowledgementsView: View {
                 .accessibilityLabel("\(entry.name), \(entry.license)")
                 .accessibilityHint(isOpen ? "Hides the license" : "Shows the license")
                 Link("Website", destination: entry.url)
-                    .font(.callout)
+                    .font(.ui(size: 12))
             }
             .padding(.vertical, 9)
             Fold(isOpen: isOpen) {

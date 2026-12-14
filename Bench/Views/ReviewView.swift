@@ -155,12 +155,12 @@ struct ReviewView: View {
                                deletions: diff.files.reduce(0) { $0 + $1.deletions })
                 }
             }
-            .font(.caption)
+            .font(.ui(size: 10))
             .foregroundStyle(.secondary)
             if target.turn != nil, let note = turn?.incompleteNote, diff?.files.isEmpty == false {
                 // Only Claude's own edits are in the conversation to read.
                 Text(note)
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
             }
         }

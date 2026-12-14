@@ -103,8 +103,8 @@ struct RemoteDiffView: View {
                 Text(change.directory).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 Spacer()
                 if !change.isBinary {
-                    Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.callout.monospacedDigit())
-                    Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.callout.monospacedDigit())
+                    Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.ui(size: 12).monospacedDigit())
+                    Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.ui(size: 12).monospacedDigit())
                 }
             }
             .padding(.horizontal, 12)

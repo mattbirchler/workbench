@@ -154,7 +154,7 @@ struct SidebarView: View {
                     }
                     if store.projects.isEmpty {
                         Text("Drop a project folder here")
-                            .font(.callout)
+                            .font(.ui(size: 12))
                             .foregroundStyle(.tertiary)
                             .padding(.top, 24)
                     }

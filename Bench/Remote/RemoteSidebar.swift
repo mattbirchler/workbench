@@ -451,7 +451,7 @@ struct RemoteProjectList: View {
                 Text("Connecting to \(macs.name(for: host))…")
                 if let problem {
                     Text(problem)
-                        .font(.caption)
+                        .font(.ui(size: 10))
                         .textSelection(.enabled)
                 }
             } else {
@@ -461,7 +461,7 @@ struct RemoteProjectList: View {
                     .controlSize(.small)
             }
         }
-        .font(.callout)
+        .font(.ui(size: 12))
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
         .padding(.top, 24)

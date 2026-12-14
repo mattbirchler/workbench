@@ -229,7 +229,7 @@ struct ChangesList<FileMenu: View>: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     if let error = snapshot.error {
-                        Text(error).font(.caption).foregroundStyle(Theme.Status.failed).padding(10)
+                        Text(error).font(.ui(size: 10)).foregroundStyle(Theme.Status.failed).padding(10)
                     }
                     if snapshot.staged.isEmpty && snapshot.unstaged.isEmpty && snapshot.againstBase.isEmpty {
                         EmptyStateScaffold(title: "No Changes",
@@ -741,7 +741,7 @@ struct ChangesList<FileMenu: View>: View {
                     Spacer()
                     Text("\(group.files.count)")
                 }
-                .font(.caption)
+                .font(.ui(size: 10))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
@@ -1034,7 +1034,7 @@ private struct FileRow: View {
                         }
                     }
                 } else if file.isBinary {
-                    Text("binary").font(.caption).foregroundStyle(.secondary)
+                    Text("binary").font(.ui(size: 10)).foregroundStyle(.secondary)
                 } else {
                     LineCounts(additions: file.additions, deletions: file.deletions)
                 }
@@ -1093,7 +1093,7 @@ private struct FolderRow: View {
                     LineCounts(additions: additions, deletions: deletions)
                 }
                 Text(verbatim: "\(fileCount)")
-                    .font(.caption.monospacedDigit())
+                    .font(.ui(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             .font(.ui(size: Theme.TypeScale.meta))
@@ -1250,7 +1250,7 @@ struct LineCounts: View {
             if additions > 0 { Text("+\(additions)").foregroundStyle(Theme.Status.done).rolls(with: additions) }
             if deletions > 0 { Text("−\(deletions)").foregroundStyle(Theme.Status.failed).rolls(with: deletions) }
         }
-        .font(.caption.monospacedDigit())
+        .font(.ui(size: 10).monospacedDigit())
     }
 }
 
@@ -1289,7 +1289,7 @@ private struct CommitRow: View {
             HStack(spacing: 6) {
                 Text(commit.shortHash).font(.caption.monospaced())
                 Text(Self.relative(commit.date, now: now))
-                    .font(.caption)
+                    .font(.ui(size: 10))
                 Spacer(minLength: 0)
                 LineCounts(additions: commit.additions, deletions: commit.deletions)
             }

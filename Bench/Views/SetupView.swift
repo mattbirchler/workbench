@@ -162,9 +162,9 @@ struct SetupRow: View {
                 .animation(Theme.Motion.state.delay(Double(order) * 0.06), value: item.status)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.isBeta ? "\(item.name) (Beta)" : item.name).fontWeight(.medium)
-                Text(item.purpose).font(.callout).foregroundStyle(.secondary)
+                Text(item.purpose).font(.ui(size: 12)).foregroundStyle(.secondary)
                 if let detail {
-                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                    Text(detail).font(.ui(size: 12)).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
             }
@@ -207,7 +207,7 @@ struct SetupRow: View {
         case .signInToAgent(let agent):
             AgentSetupButton(agent: agent, action: .signIn)
         case .note(let text):
-            Text(text).font(.callout).foregroundStyle(.secondary)
+            Text(text).font(.ui(size: 12)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 180, alignment: .trailing)
         case nil:
