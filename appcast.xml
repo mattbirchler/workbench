@@ -6,6 +6,22 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.16</title>
+      <pubDate>Tue, 15 Dec 2026 21:40:44 GMT</pubDate>
+      <sparkle:version>83</sparkle:version>
+      <sparkle:shortVersionString>0.16</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p><strong>Main stuff</strong></p>
+<ul><li>Linear tickets get a big upgrade. Drag tickets between status columns, or change priority, assignee, and comments without leaving Workbench (this needs a Linear key with write access).</li><li>Starting an agent on a Linear ticket moves it to In Progress.</li><li>Images in a Codex agent&#x27;s reply show up right in the chat.</li><li>With Workbench for iPhone 1.3.1 (in TestFlight soon), you can open the dev servers running on your Mac right on your phone.</li></ul>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>Codex usage limit warnings show up in the chat.</li><li>If you control other Macs from Workbench, they&#x27;re now in a single switcher row at the top of the sidebar.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Messages you pasted or sent with <code>bench send</code> no longer get stuck in the queued list after they&#x27;re delivered.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.16-83/Workbench-0.16-83.zip" type="application/octet-stream" sparkle:edSignature="T7RaSQHoyun6L3rNTkCElR7OfWnBjADhdFIWGfcLOFfgIp9261EOi3T3obNhrxQ7AA7zytzyst+Pfgw4AwNtDw==" length="71166172"/>
+    </item>
+    <item>
       <title>Workbench 0.15</title>
       <pubDate>Mon, 14 Dec 2026 19:54:17 GMT</pubDate>
       <sparkle:version>82</sparkle:version>
