@@ -188,7 +188,7 @@ struct GitHubPage: View {
     private var bar: some View {
         HStack(spacing: 10) {
             UnderlineTabs(label: "List", selection: $section, options: [
-                (title: countTitle("Issues", loaded.issues.count), value: Section.issues),
+                (title: loaded.issuesDisabled ? "Issues" : countTitle("Issues", loaded.issues.count), value: Section.issues),
                 (title: countTitle("Pull Requests", loaded.pulls.count), value: Section.pulls),
             ])
             Spacer(minLength: 8)
@@ -327,7 +327,9 @@ struct GitHubPage: View {
             }
         } else if section == .issues {
             let issues = shownIssues
-            if loaded.issues.isEmpty {
+            if loaded.issuesDisabled {
+                problemNote(.issuesDisabled)
+            } else if loaded.issues.isEmpty {
                 GitHubNote(symbol: "checkmark.circle", title: "No Open Issues", message: "Issues opened on this repo show up here, ready to hand to an agent.")
             } else if issues.isEmpty {
                 noMatches
@@ -393,6 +395,9 @@ struct GitHubPage: View {
         case .notOnGitHub:
             GitHubNote(symbol: "icloud.slash", title: "Not on GitHub",
                        message: "This project has no remote on GitHub, so there are no issues or pull requests to show.")
+        case .issuesDisabled:
+            GitHubNote(symbol: "info.circle", title: "Issues Are Turned Off",
+                       message: "This repo doesn't use GitHub issues. Its pull requests are under Pull Requests.")
         case .other(let said):
             GitHubNote(symbol: "exclamationmark.triangle", title: "Couldn't Ask GitHub", message: said,
                        actionTitle: "Try Again", action: reload)
