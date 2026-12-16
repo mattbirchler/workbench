@@ -169,14 +169,16 @@ struct CompanionSnapshots {
                                place: (info.state == .failed ? info.failing : info.environments).first, url: info.url)
     }
 
-    /// The transcript behind a Claude tab: what its hooks reported last,
-    /// or its session record before any hook has run.
+    /// The transcript behind an agent tab: what its hooks reported last,
+    /// or its session record, or before any hook has run, the past
+    /// session it was opened to resume.
     func transcriptPath(tabID: UUID) -> String? {
         Self.transcriptPath(tabID: tabID, terminals: terminals)
     }
 
     static func transcriptPath(tabID: UUID, terminals: TerminalManager) -> String? {
-        terminals.existingSession(tabID)?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID)
+        let session = terminals.existingSession(tabID)
+        return session?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID) ?? session?.resumedTranscript
     }
 
     func reply(_ text: String, tabID: UUID) -> String? {

@@ -38,6 +38,11 @@ final class TerminalSession: TerminalSurfaceDelegate {
     var terminalTitle: String?
     /// Prompt, current action, and so on from Claude's hooks, for the Overview.
     var details: AgentDetails?
+    /// The file of the past session this tab was opened to resume. Some
+    /// agents (Codex) only run their session-start hook once you send
+    /// something, so until then this is the only way to know where the
+    /// conversation is.
+    @ObservationIgnored private(set) var resumedTranscript: String?
     /// How full Claude's context is, from its transcript.
     var usage: ContextUsage?
     /// The model's name, like "Opus 5.5": from the transcript, or else
@@ -168,6 +173,9 @@ final class TerminalSession: TerminalSurfaceDelegate {
                 // never into one a relay joins again.
                 if isKept { launch.environment[SessionKeeper.inputVariable] = claude.input } else { launch.initialInput = claude.input }
                 launchedClaudeAt = Date()
+                if let resuming = tab.resumeSessionID {
+                    resumedTranscript = SessionHistory.transcript(ofSession: resuming, projectPath: project.path)
+                }
             }
         } else if tab.runsCommandOnStart, let command = tab.command {
             launch.initialInput = command + "\n"
