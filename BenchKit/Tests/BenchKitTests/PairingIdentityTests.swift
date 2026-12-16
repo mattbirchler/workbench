@@ -9,6 +9,12 @@ import Testing
                                      isTailscaleInstalled: true, mac: mac) == "new.ts.net")
     }
 
+    @Test func aCustomPortIsPartOfTheHost() {
+        #expect(PairingIdentity.host(tailnetAddress: "new.ts.net:8443", remembered: "new.ts.net:8443/bench",
+                                     isTailscaleInstalled: true, mac: mac, servePathKnown: false) == "new.ts.net:8443/bench")
+        #expect(PairingInfo(host: "new.ts.net:8443/bench", token: "t").socketURL?.absoluteString == "wss://new.ts.net:8443/bench/ws")
+    }
+
     @Test func keepsRememberedWhenTailscaleIsDown() {
         #expect(PairingIdentity.host(tailnetAddress: nil, remembered: "old.ts.net/bench",
                                      isTailscaleInstalled: true, mac: mac) == "old.ts.net/bench")

@@ -33,6 +33,8 @@ final class BenchCommandRunner {
     var discardFeedback: ((_ folder: String) -> (ok: Bool, message: String))?
     /// The paired iPhones' names, or nil when the companion is off.
     var phones: (() -> [String]?)?
+    /// `bench tailscale-port`: the port now, or nil to read; returns what to tell the user.
+    var tailscalePort: ((Int?, Bool) async -> (ok: Bool, message: String))?
 
     init(store: AppStore, terminals: TerminalManager, snapshots: CompanionSnapshots) {
         self.store = store
@@ -99,6 +101,7 @@ final class BenchCommandRunner {
         case "ports": try ports(call)
         case "show": try show(call)
         case "notify": try notify(call)
+        case "tailscale-port": try await tailscalePort(call)
         case "usage": try usage(call)
         case "pr": try pullRequest(call)
         case "projects": projects(call)
@@ -828,6 +831,22 @@ final class BenchCommandRunner {
             : call.arguments.has("phone") || call.arguments.has("iphone") ? .phone : .both
         let title = call.arguments.values["title"]?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         let result = notify(NotifyRequest(tabID: call.request.tabID, target: target, title: title, message: trimmed))
+        guard result.ok else { throw Self.fail(result.message) }
+        return result.message
+    }
+
+    private func tailscalePort(_ call: Call) async throws -> String {
+        guard let tailscalePort else { throw Self.fail("Workbench isn't ready yet.") }
+        var port: Int?
+        if let text = call.arguments.positional.first {
+            guard let value = Int(text), (1...65535).contains(value) else {
+                throw call.usage("The port has to be a number from 1 to 65535.")
+            }
+            port = value
+        } else if call.arguments.has("reset") {
+            port = 443
+        }
+        let result = await tailscalePort(port, port != nil)
         guard result.ok else { throw Self.fail(result.message) }
         return result.message
     }

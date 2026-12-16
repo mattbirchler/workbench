@@ -157,6 +157,7 @@ bench ports                           # what this project's servers are listenin
 bench show fix/login                  # bring an agent or project to the front
 bench notify "Tests pass, PR is up"   # a notification on this Mac and your iPhone
 bench notify --phone "Deploy done"    # just the phone (or --mac for just the Mac)
+bench tailscale-port 8443             # HTTPS port for Tailscale Serve (--reset for 443)
 
 # Where things stand
 bench usage                           # how much of your Claude plan is used

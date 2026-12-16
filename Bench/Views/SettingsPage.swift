@@ -1529,6 +1529,54 @@ private struct RelayAddressField: View {
     }
 }
 
+/// The HTTPS port Tailscale Serve listens on. Changing it moves Serve and
+/// changes the address in the pairing code.
+private struct TailscalePortRow: View {
+    @Environment(Companion.self) private var companion
+    @State private var text = ""
+    @State private var isInvalid = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        SettingsRow(title: "Tailscale port",
+                    detail: "The HTTPS port Tailscale Serve listens on. Change it when 443 is already in use. Devices paired over Tailscale have to pair again.") {
+            HStack(spacing: 8) {
+                TextField("443", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 80)
+                    .focused($isFocused)
+                    .onSubmit(commit)
+                    .onChange(of: isFocused) { _, focused in if !focused { commit() } }
+                if companion.servePort != TailscaleServeConfig.defaultPort {
+                    Button("Reset") { apply(TailscaleServeConfig.defaultPort) }
+                }
+            }
+            .onAppear { text = String(companion.servePort) }
+            .onChange(of: companion.servePort) { _, port in text = String(port) }
+            if isInvalid {
+                Text("Use a number from 1 to 65535.").foregroundStyle(Theme.Status.failed)
+            }
+        }
+    }
+
+    private func commit() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return apply(TailscaleServeConfig.defaultPort) }
+        guard let value = Int(trimmed), let port = Companion.validPort(value) else {
+            isInvalid = true
+            return
+        }
+        apply(port)
+    }
+
+    private func apply(_ port: UInt16) {
+        isInvalid = false
+        text = String(port)
+        Task { await companion.setServePort(port) }
+    }
+}
+
 private struct CompanionSettings: View {
     @Environment(Companion.self) private var companion
 
@@ -1574,6 +1622,9 @@ private struct CompanionSettings: View {
                         }
                     }
                     .textSelection(.enabled)
+                }
+                if Tailscale.isInstalled {
+                    TailscalePortRow()
                 }
                 SettingsRow("3. Workbench relay",
                             detail: "A fallback for when neither of those answers. Encrypted end to end, so the relay can't read it.",
