@@ -134,7 +134,7 @@ struct FileView: View {
                 MarkdownFileView(text: text, folder: url.deletingLastPathComponent(), openFile: openLinked, isFocused: isFocused)
             } else {
                 FileContentView(content: shown, path: path, marks: isEdited ? [:] : marks, jump: jump, onRunOut: runOut,
-                                editor: FileEditor(edit: edit), findRequests: findRequests)
+                                editor: FileEditor(edit: edit), findRequests: findRequests, elsewhere: elsewhere)
                     .background { findShortcut }
             }
         }
@@ -154,6 +154,19 @@ struct FileView: View {
             }
         }
         .task(id: MarksKey(change: change, content: content)) { await loadMarks() }
+    }
+
+    /// Where a file too big for the tab can still be seen: a web page in a
+    /// browser tab, which shows the page and not its source, and anything
+    /// else in the app that opens it.
+    private var elsewhere: FileElsewhere {
+        let url = url, store = store, projectID = project.id
+        if isWebPage {
+            return FileElsewhere(title: "Open in a Browser Tab", hint: "The page still opens in a browser tab.") {
+                store.openPreview(url.standardizedFileURL, in: projectID)
+            }
+        }
+        return FileElsewhere(title: "Open in Default App", hint: "") { NSWorkspace.shared.open(url) }
     }
 
     private struct MarksKey: Equatable {
@@ -379,6 +392,14 @@ struct FileConflictBanner: View {
     }
 }
 
+/// Another place to open a file the tab can't show.
+struct FileElsewhere {
+    var title: String
+    /// A sentence after the reason it isn't shown, or nothing.
+    var hint: String
+    var open: () -> Void
+}
+
 /// Text with line numbers, an image, or why neither can be shown.
 struct FileContentView: View {
     let content: FileContent?
@@ -391,6 +412,8 @@ struct FileContentView: View {
     var editor: FileEditor?
     /// Goes up by one for each request to open the find bar.
     var findRequests = 0
+    /// Set to offer a file that's too big another place to open.
+    var elsewhere: FileElsewhere?
     @AppStorage("fileViewWraps") private var wraps = false
 
     var body: some View {
@@ -406,7 +429,10 @@ struct FileContentView: View {
         case .binary(let size):
             EmptyState(title: "Binary File", message: size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file.", symbol: "doc")
         case .tooLarge(let size):
-            EmptyState(title: "File Too Large", message: "At \(FileContent.size(size)), it's too big to show here.", symbol: "doc")
+            EmptyState(title: "File Too Large",
+                       message: ["At \(FileContent.size(size)), it's too big to show here.", elsewhere?.hint ?? ""]
+                           .filter { !$0.isEmpty }.joined(separator: " "),
+                       symbol: "doc", actionTitle: elsewhere?.title, action: elsewhere?.open)
         case .missing:
             EmptyState(title: "File Not Found", message: "It may have been moved or deleted.", symbol: "questionmark.folder")
         }
