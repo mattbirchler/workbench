@@ -318,8 +318,9 @@ enum CardBand {
     /// middle lines up with the traffic lights and the side columns' bands.
     static var topInset: CGFloat { WindowChrome.rowMidY - TabChipMetrics.rowHeight / 2 }
     /// How far the traffic lights move right to sit on the card, when the
-    /// sidebar is collapsed to its icons.
-    static var trafficLightsShift: CGFloat { ProjectRail.width + TerminalCard.margin }
+    /// sidebar is collapsed to its icons: as far in from the card's left
+    /// edge as they are down from its top.
+    static var trafficLightsShift: CGFloat { ProjectRail.width + TerminalCard.margin - topInset }
 }
 
 /// The sidebar's buttons at the start of the tab row when it's collapsed
@@ -330,7 +331,7 @@ struct CardBandLeading: View {
 
     var body: some View {
         if store.sidebarVisibility == .detailOnly {
-            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4)
+            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4 - CardBand.topInset)
             SidebarBandButtons()
             Divider().frame(height: 16).padding(.horizontal, 4)
         }

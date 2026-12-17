@@ -12,7 +12,14 @@ enum WindowChrome {
     /// tab can run straight into the card below.
     static let rowHeight: CGFloat = 30
     /// Room for the close, minimize and zoom buttons at the window's left.
-    static let trafficLightsWidth: CGFloat = 78
+    /// AppKit's buttons span 9 to 69pt; they move right to `trafficLightsInset`
+    /// and keep the same gap after them.
+    static var trafficLightsWidth: CGFloat { 78 + trafficLightsInset - 9 }
+    /// The traffic lights' distance from the window's left edge, the same
+    /// as from its top, the way a Mac window with a toolbar has them.
+    /// Lowered to the band's row but left at a plain title bar's x, they
+    /// sat twice as far from the top as from the side.
+    static var trafficLightsInset: CGFloat { rowMidY - 7 }
     /// The traffic lights' middle, from the top of the window, lined up with
     /// the row's middle.
     static var rowMidY: CGFloat { bandHeight - rowHeight / 2 }
@@ -255,7 +262,11 @@ struct TrafficLightsPlacement: NSViewRepresentable {
                 // AppKit's own x is the one that isn't a shift we made.
                 let home = homeX[kind] ?? button.frame.origin.x
                 homeX[kind] = home
-                let x = home + shift
+                // As far from the left as from the top: the close button's
+                // home is AppKit's plain title bar inset, so move all three
+                // by the difference.
+                let closeHome = homeX[.closeButton] ?? home
+                let x = home + (WindowChrome.trafficLightsInset - closeHome) + shift
                 if abs(button.frame.origin.y - y) > 0.5 || abs(button.frame.origin.x - x) > 0.5 {
                     button.setFrameOrigin(NSPoint(x: x, y: y))
                 }
