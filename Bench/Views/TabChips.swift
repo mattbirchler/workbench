@@ -342,6 +342,50 @@ struct CardBandTrailing: View {
     }
 }
 
+/// The model the open tab's agent is on, at the end of the tab row while
+/// the tab shows its terminal. The chat has a pill for this beside its
+/// message box. A terminal shows the model once, as the session starts,
+/// and then it scrolls away. Fable is amber here as it is there.
+struct TerminalModelLabel: View {
+    /// The model's name, like "Opus 5.5".
+    let model: String
+    /// How hard it thinks, like "high", when that's known.
+    var effort: String?
+
+    private var costly: Bool { ModelChoice.usesLimitsFaster(model) }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if costly {
+                Image(benchSymbol: "flame.fill")
+                    .font(.ui(size: 9, weight: .semibold))
+            }
+            Text(model)
+                .font(.ui(size: Theme.TypeScale.meta, weight: .medium))
+                .lineLimit(1)
+                .contentTransition(.opacity)
+        }
+        .foregroundStyle(costly ? ModelChoice.costlyColor : Color.secondary)
+        .padding(.horizontal, costly ? 7 : 4)
+        .frame(height: 22)
+        .background { if costly { Capsule().fill(ModelChoice.costlyColor.opacity(0.14)) } }
+        .overlay { if costly { Capsule().strokeBorder(ModelChoice.costlyColor.opacity(0.35), lineWidth: 0.5) } }
+        .fixedSize()
+        .padding(.trailing, 2)
+        .animation(Theme.Motion.hover, value: model)
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Model \(model)")
+        .accessibilityValue(costly ? ModelChoice.usesLimitsFasterNote : "")
+    }
+
+    private var help: String {
+        let name = effort.map { "\(model), \($0.lowercased()) effort" } ?? model
+        let change = "\(name). Type /model in the terminal to change it."
+        return costly ? "\(change) \(ModelChoice.usesLimitsFasterHelp)" : change
+    }
+}
+
 /// Two tabs shown together in a split, as one tab: the two names side by
 /// side with one underline under both when the pair is open. The mark
 /// between them is a menu to flip the split, swap its sides, or unsplit
@@ -543,6 +587,9 @@ enum TabStripPreview {
                     chip("sparkle", .orange, "Codex", activity: .done)
                 } trailing: {
                     Image(benchSymbol: "plus").font(.ui(size: 12, weight: .medium)).frame(width: 28, height: 28)
+                    Spacer(minLength: 0)
+                    TerminalModelLabel(model: "Opus 5.5", effort: "high")
+                    TerminalModelLabel(model: "Fable 5.2")
                 }
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
