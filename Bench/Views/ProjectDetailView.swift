@@ -752,7 +752,13 @@ private struct TabBar: View {
             // The open tab as a terminal or a chat, at the end of the row
             // so it stays put as tabs come and go.
             if !starting, let tab = project.selectedTab, tab.kind == .agent,
-               terminals.existingSession(tab.id)?.remoteHost == nil {
+               let session = terminals.existingSession(tab.id), session.remoteHost == nil {
+                // The chat names its model beside the message box. The
+                // terminal has nowhere of its own, so it goes here.
+                if tab.showsChat != true, let model = session.model {
+                    TerminalModelLabel(model: model, effort: session.effort)
+                        .transition(.opacity)
+                }
                 ChatToggle(showsChat: tab.showsChat == true) { showsChat in
                     withAnimation(Theme.Motion.layout) { store.setShowsChat(showsChat, tab: tab.id, in: project.id) }
                 }
@@ -959,6 +965,14 @@ private struct TabButton: View {
         return mine.id == store.claudeAccountID(for: projectID) ? nil : mine
     }
 
+    /// What an agent's tab says under the pointer: what it's working on,
+    /// and its model, so a tab you aren't in says which one it's on.
+    private var agentHelp: String? {
+        let model = tab.kind == .agent ? session?.model : nil
+        let lines = [session?.terminalTitle ?? (model == nil ? nil : tab.displayTitle), model].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     var body: some View {
         TabChip(
             symbol: session?.remoteHost != nil ? "network" : tab.diff?.isImage == true ? "photo" : tab.symbol,
@@ -969,7 +983,7 @@ private struct TabButton: View {
             isSelected: isSelected,
             showsClose: showsClose,
             help: tab.isPreview ? "Preview: the next file you click replaces it. Right-click to keep it open."
-                : session?.remoteHost.map { "Logged in to \($0)" } ?? session?.terminalTitle ?? tab.diff?.path ?? tab.filePath ?? tab.displayTitle,
+                : session?.remoteHost.map { "Logged in to \($0)" } ?? agentHelp ?? tab.diff?.path ?? tab.filePath ?? tab.displayTitle,
             activity: session?.activity ?? .idle,
             isPreview: tab.isPreview,
             embedded: embedded,
