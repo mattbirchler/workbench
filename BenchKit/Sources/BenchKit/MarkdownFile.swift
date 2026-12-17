@@ -45,12 +45,26 @@ public enum MarkdownFile {
                     flush()
                     continue
                 }
-                if line.hasPrefix("#"), !current.isEmpty { flush() }
+                if line.markdownHeadingHashes != nil, !current.isEmpty { flush() }
             }
             current.append(line)
             length += line.utf8.count + 1
         }
         flush()
         return sections
+    }
+}
+
+extension StringProtocol {
+    /// How many "#" open this line when it is a heading, and nil when it
+    /// isn't one. A heading needs a space after its "#"s (or nothing at
+    /// all), so a line that opens with "#95 is merged" or "#hashtag" stays
+    /// a sentence.
+    var markdownHeadingHashes: Int? {
+        let hashes = prefix(while: { $0 == "#" }).count
+        guard hashes > 0 else { return nil }
+        let rest = dropFirst(hashes)
+        guard rest.first.map({ $0 == " " || $0 == "\t" }) ?? true else { return nil }
+        return hashes
     }
 }

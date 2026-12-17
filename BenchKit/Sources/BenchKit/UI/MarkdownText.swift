@@ -365,9 +365,8 @@ public struct MarkdownText: View {
             } else if isRule(trimmed) {
                 flushParagraph(); flushTable()
                 blocks.append(.rule)
-            } else if trimmed.hasPrefix("#") {
+            } else if let hashes = trimmed.markdownHeadingHashes {
                 flushParagraph(); flushTable()
-                let hashes = trimmed.prefix(while: { $0 == "#" }).count
                 blocks.append(.heading(level: min(hashes, 3), trimmed.dropFirst(hashes).trimmingCharacters(in: .whitespaces)))
             } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") || trimmed.hasPrefix("• ") {
                 flushParagraph(); flushTable()
