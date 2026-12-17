@@ -3,6 +3,15 @@ import Testing
 @testable import BenchKit
 
 @Suite struct PairingInfoTests {
+    /// ssh and the like want the Mac's name without the path Workbench is
+    /// served under.
+    @Test func machineNameDropsThePath() {
+        #expect(PairingInfo.machineName(in: "mini.tail1234.ts.net") == "mini.tail1234.ts.net")
+        #expect(PairingInfo.machineName(in: "mini.tail1234.ts.net/bench") == "mini.tail1234.ts.net")
+        #expect(PairingInfo.machineName(in: "mini.tail1234.ts.net./bench/") == "mini.tail1234.ts.net")
+        #expect(PairingInfo.machineName(in: "ws://127.0.0.1:48803") == "127.0.0.1")
+    }
+
     @Test func roundTripsWithLocalPart() throws {
         let info = PairingInfo(host: "a.ts.net", token: "t", local: .init(mac: "m1", fingerprint: "ab"))
         #expect(PairingInfo(url: try #require(info.url)) == info)

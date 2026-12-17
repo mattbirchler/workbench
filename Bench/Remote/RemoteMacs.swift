@@ -268,14 +268,20 @@ final class RemoteMacs {
     func shell(host: String, project: CompanionProject) -> TerminalSession {
         let key = Self.key(host: host, projectID: project.id)
         if let existing = shells[key] { return existing }
-        let quotedPath = project.path.replacingOccurrences(of: "\"", with: "\\\"")
-        let command = "ssh -t \(host) 'cd \"\(quotedPath)\" && exec \"$SHELL\" -l'"
-        let tab = TabRecord(kind: .shell, command: command)
+        let tab = TabRecord(kind: .shell, command: Self.shellCommand(host: host, path: project.path))
         let session = TerminalSession(tab: tab, project: Project(path: NSHomeDirectory()))
         session.onClose = { [weak self] in self?.closeShell(key: key) }
         shells[key] = session
         openTabs[key] = .shell
         return session
+    }
+
+    /// The ssh login for a project's folder. ssh gets only the Mac's name:
+    /// the pairing host has a path after it when that Mac serves Workbench
+    /// under one, like "mini.tail1234.ts.net/bench".
+    nonisolated static func shellCommand(host: String, path: String) -> String {
+        let quotedPath = path.replacingOccurrences(of: "\"", with: "\\\"")
+        return "ssh -t \(shellQuote(PairingInfo.machineName(in: host))) 'cd \"\(quotedPath)\" && exec \"$SHELL\" -l'"
     }
 
     func closeShell(host: String, projectID: UUID) {

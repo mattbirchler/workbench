@@ -43,6 +43,19 @@ public struct PairingInfo: Codable, Sendable, Hashable {
     /// True when this pairing has no tailnet name and works only at home.
     public var isLocalOnly: Bool { host.hasSuffix(Self.localOnlySuffix) }
 
+    /// The Mac's name on the network, for tools like ssh that want a bare
+    /// name. The pairing host can carry more: a path when Workbench is
+    /// served under one ("mini.tail1234.ts.net/bench"), or a scheme and
+    /// port in a test address ("ws://127.0.0.1:48803").
+    public static func machineName(in host: String) -> String {
+        var name = Substring(host)
+        if let scheme = name.range(of: "://") { name = name[scheme.upperBound...] }
+        name = name.prefix { $0 != "/" }
+        name = name.prefix { $0 != ":" }
+        if name.hasSuffix(".") { name = name.dropLast() }
+        return String(name)
+    }
+
     /// What the Mac answers when the phone's pairing code is old or wrong.
     /// The phone looks for this exact text to ask for a new pairing.
     public static let rejectedMessage = "That pairing code isn't valid. Scan the code in Workbench's settings again."
