@@ -107,6 +107,7 @@ enum SettingsIndex {
         .init(page: .iphone, title: "Pair Your iPhone or Another Mac", keywords: "qr code pairing link scan"),
         .init(page: .iphone, title: "1. Home network", keywords: "wifi local lan"),
         .init(page: .iphone, title: "2. Tailscale", keywords: "vpn anywhere https"),
+        .init(page: .iphone, title: "Tailscale port", keywords: "serve https 443 8443 listen custom", isAdvanced: true),
         .init(page: .iphone, title: "3. Workbench relay", keywords: "server fallback encrypted"),
         .init(page: .iphone, title: "Let paired devices open dev servers", keywords: "preview localhost browser port website"),
         .init(page: .iphone, title: "Connected devices", keywords: "status server running", anchor: "Status"),

@@ -23,7 +23,26 @@ struct TailscaleServeConfigTests {
         }
         """
         let config = TailscaleServeConfig(statusJSON: Data(json.utf8))
-        #expect(config.entries == [entry(host, "/", mine)])
+        #expect(config.entries.contains(entry(host, "/", mine)))
+        #expect(config.entries.contains(.init(host: host, path: "/", proxy: "http://localhost:9000", port: 8443)))
+        #expect(config.entries.count == 2)
+    }
+
+    @Test func eachPortIsSeparate() {
+        let config = TailscaleServeConfig(entries: [.init(host: host, path: "/", proxy: "http://localhost:3000", port: 443)])
+        #expect(config.publication(host: host, proxy: mine, port: 443).path == "/bench")
+        #expect(config.publication(host: host, proxy: mine, port: 8443) == .init(path: "", isAlreadyPublished: false))
+
+        let mineOn8443 = TailscaleServeConfig(entries: [.init(host: host, path: "/", proxy: mine, port: 8443)])
+        #expect(mineOn8443.publication(host: host, proxy: mine, port: 8443).isAlreadyPublished)
+        #expect(!mineOn8443.publication(host: host, proxy: mine).isAlreadyPublished)
+        #expect(mineOn8443.paths(host: host, proxy: mine, port: 8443) == ["/"])
+        #expect(mineOn8443.paths(host: host, proxy: mine).isEmpty)
+    }
+
+    @Test func addressLeavesOutThePortOnly443() {
+        #expect(TailscaleServeConfig.address(host: host, port: 443) == host)
+        #expect(TailscaleServeConfig.address(host: host, port: 8443) == host + ":8443")
     }
 
     @Test func emptyOrBadStatusMeansNoEntries() {

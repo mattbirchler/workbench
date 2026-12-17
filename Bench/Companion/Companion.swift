@@ -53,6 +53,10 @@ final class Companion {
     private(set) var needsHTTPS = false
     /// "" when Bench owns the tailnet root, "/bench" when something else does.
     private(set) var servePath = ""
+    /// The HTTPS port Tailscale Serve listens on. 443 unless changed; it
+    /// goes into the address phones pair with, so changing it means pairing
+    /// again.
+    private(set) var servePort: UInt16 = TailscaleServeConfig.defaultPort
     /// Serve has said which path Bench is on, this run. Until then
     /// `servePath` is a guess, and a remembered identity keeps its path.
     @ObservationIgnored private var servePathKnown = false
@@ -69,6 +73,7 @@ final class Companion {
 
     private static let enabledKey = "companion.enabled"
     private static let previewsKey = "companion.previews"
+    private static let servePortKey = "companion.servePort"
     /// Debug builds share the release app's defaults, so they keep theirs
     /// apart, as they do their identity (see `identityPlace`).
     #if DEBUG
@@ -84,6 +89,9 @@ final class Companion {
         self.snapshots = snapshots
         let token = Self.loadOrMakeToken()
         self.token = token
+        if let saved = UserDefaults.standard.object(forKey: Self.servePortKey) as? Int, let port = Self.validPort(saved) {
+            servePort = port
+        }
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
         let allowsPreviews = UserDefaults.standard.object(forKey: Self.previewsKey) as? Bool ?? true
         self.allowsPreviews = allowsPreviews
@@ -236,7 +244,26 @@ final class Companion {
     @ObservationIgnored var onPhoneConnected: (() -> Void)?
 
     /// The host plus any path, as the phone connects to it.
-    var address: String? { hostName.map { $0 + servePath } }
+    var address: String? { hostName.map { TailscaleServeConfig.address(host: $0, port: servePort) + servePath } }
+
+    /// A port Serve can listen on, or nil.
+    static func validPort(_ value: Int) -> UInt16? {
+        (1...65535).contains(value) ? UInt16(value) : nil
+    }
+
+    /// Moves Serve to another HTTPS port: takes Bench off the old one, then
+    /// publishes on the new one. 443 is the default.
+    func setServePort(_ port: UInt16) async {
+        guard port != servePort else { return }
+        let old = servePort
+        servePort = port
+        UserDefaults.standard.set(Int(port), forKey: Self.servePortKey)
+        servePath = ""
+        servePathKnown = false
+        guard isEnabled else { return }
+        if CompanionServer.testPort == nil { try? await Tailscale.stopServing(port: CompanionServer.port, httpsPort: old) }
+        await publish()
+    }
 
     /// What the QR code holds. With the local identity, always there, with
     /// the home network part. Without it (it failed to load), only when
@@ -290,7 +317,7 @@ final class Companion {
         activityTimer?.invalidate()
         activityTimer = nil
         sleepGuard.set(false)
-        if CompanionServer.testPort == nil { Task { try? await Tailscale.stopServing(port: CompanionServer.port) } }
+        if CompanionServer.testPort == nil { Task { try? await Tailscale.stopServing(port: CompanionServer.port, httpsPort: servePort) } }
     }
 
     /// Reads the tailnet name and points Serve at the server. Without
@@ -328,7 +355,7 @@ final class Companion {
             return
         }
         do {
-            servePath = try await Tailscale.serve(host: hostName, port: CompanionServer.port)
+            servePath = try await Tailscale.serve(host: hostName, port: CompanionServer.port, httpsPort: servePort)
             servePathKnown = true
             updateIdentityHost()
             guard let address else { return }

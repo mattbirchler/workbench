@@ -166,6 +166,13 @@ public struct BenchCommand: Equatable, Sendable {
                              "With no message argument the message is read from standard input."],
                      examples: ["bench notify \"Tests pass, PR is up\"", "bench notify --phone \"Deploy done\""],
                      valueOptions: ["title"], flags: ["mac", "phone", "iphone"], isHeadline: true),
+        BenchCommand("tailscale-port", "[<port> | --reset]",
+                     summary: "Show or set the HTTPS port Tailscale Serve listens on for the iPhone companion. 443 is the default.",
+                     when: "the user asks to use another port for Tailscale, or says 443 is already taken",
+                     notes: ["Devices paired through Tailscale have to pair again after the port changes.",
+                             "With no argument it prints the current port. The companion has to be on to change it."],
+                     examples: ["bench tailscale-port 8443", "bench tailscale-port --reset"],
+                     flags: ["reset"]),
 
         // Where things stand
         BenchCommand("usage", "[--json]",

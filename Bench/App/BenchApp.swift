@@ -301,6 +301,17 @@ struct BenchApp: App {
             guard let store, let terminals, let companion else { return (false, "Workbench isn't ready.") }
             return Self.notify(request, store: store, terminals: terminals, companion: companion)
         }
+        runner.tailscalePort = { [weak companion] port, change in
+            guard let companion else { return (false, "Workbench isn't ready.") }
+            guard change, let port else { return (true, "Tailscale Serve listens on port \(companion.servePort).") }
+            guard companion.isEnabled else {
+                return (false, "Turn on \"Let my iPhone and other Macs connect\" in Workbench's settings first.")
+            }
+            guard let valid = Companion.validPort(port) else { return (false, "That isn't a valid port.") }
+            await companion.setServePort(valid)
+            if let error = companion.tailscaleError { return (false, "Port \(valid) was saved, but Tailscale said: \(error)") }
+            return (true, "Tailscale Serve now listens on port \(valid). Devices paired through Tailscale have to pair again.")
+        }
         runner.phones = { [weak companion] in
             guard let companion, companion.isEnabled else { return nil }
             return companion.push.devices.map(\.name)
