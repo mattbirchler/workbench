@@ -287,17 +287,27 @@ public struct MarkdownText: View {
     /// The language on an opening fence: the first word after the backticks
     /// ("swift" from "```swift title=x"), or nil when there isn't one.
     static func fenceLanguage(_ fence: String) -> String? {
-        let info = fence.drop(while: { $0 == "`" }).trimmingCharacters(in: .whitespaces)
+        let info = fence.drop(while: { $0 == "`" || $0 == "~" }).trimmingCharacters(in: .whitespaces)
         guard let word = info.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }).first else { return nil }
         // Pandoc writes it as "{.ts}".
         let language = word.trimmingCharacters(in: CharacterSet(charactersIn: "{}."))
         return language.isEmpty ? nil : language
     }
 
+    /// A line that opens or closes a code fence: three or more backticks or
+    /// tildes. Returns the character and how many there are.
+    static func fenceMarker(_ line: some StringProtocol) -> (char: Character, count: Int)? {
+        let trimmed = line.drop { $0 == " " || $0 == "\t" }
+        guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
+        let count = trimmed.prefix(while: { $0 == first }).count
+        return count >= 3 ? (first, count) : nil
+    }
+
     public static func blocks(in text: String) -> [Block] {
         var blocks: [Block] = []
         var paragraph: [String] = []
         var code: [String]?
+        var openFence: (char: Character, count: Int) = ("`", 3)
         var language: String?
         var table: [[String]] = []
         var quote: [String]?
@@ -327,7 +337,10 @@ public struct MarkdownText: View {
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
             if var open = code {
-                if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                // Only a fence of the same kind, at least as long, closes it, so
+                // a ``` inside a ~~~~ block is content.
+                if let marker = fenceMarker(line), marker.char == openFence.char, marker.count >= openFence.count,
+                   line.trimmingCharacters(in: .whitespaces).allSatisfy({ $0 == marker.char }) {
                     blocks.append(.code(open.joined(separator: "\n"), language: language))
                     code = nil
                 } else {
@@ -349,9 +362,10 @@ public struct MarkdownText: View {
             let indent = line.prefix(while: { $0 == " " || $0 == "\t" }).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
             let level = min(indent / 2, 3)
 
-            if trimmed.hasPrefix("```") {
+            if let marker = fenceMarker(trimmed) {
                 flushParagraph(); flushTable()
                 code = []
+                openFence = marker
                 language = fenceLanguage(trimmed)
             } else if trimmed.hasPrefix("|"), trimmed.count > 1 {
                 flushParagraph()

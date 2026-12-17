@@ -29,7 +29,7 @@ public enum MarkdownFile {
         var sections: [String] = []
         var current: [Substring] = []
         var length = 0
-        var inFence = false
+        var openFence: (char: Character, count: Int)?
         func flush() {
             let section = current.joined(separator: "\n").trimmingCharacters(in: .newlines)
             if !section.isEmpty { sections.append(section) }
@@ -38,9 +38,14 @@ public enum MarkdownFile {
         }
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.drop { $0 == " " || $0 == "\t" }
-            if trimmed.hasPrefix("```") {
-                inFence.toggle()
-            } else if !inFence {
+            if let open = openFence {
+                if let marker = MarkdownText.fenceMarker(line), marker.char == open.char, marker.count >= open.count,
+                   trimmed.allSatisfy({ $0 == marker.char }) {
+                    openFence = nil
+                }
+            } else if let marker = MarkdownText.fenceMarker(line) {
+                openFence = marker
+            } else {
                 if trimmed.isEmpty, length >= sectionLength {
                     flush()
                     continue
