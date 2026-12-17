@@ -80,11 +80,18 @@ struct ClaudeProvider: AgentProvider {
     }
 
     /// Claude Code hands its status line command the plan's 5-hour and
-    /// weekly usage. This one saves that for `PlanUsageMonitor` (only when
-    /// it has the numbers), then runs your own status line, if you have
+    /// weekly usage, as of that session's last reply. This one saves that
+    /// for `PlanUsageMonitor`, then runs your own status line, if you have
     /// one, so the terminal looks the same as it does without Bench.
-    private static let statusLineCommand =
-        #"input=$(cat); case "$input" in *'"rate_limits"'*) if [ -n "$BENCH_STATUS_FILE" ]; then printf '%s' "$input" > "$BENCH_STATUS_FILE.$$" && mv -f "$BENCH_STATUS_FILE.$$" "$BENCH_STATUS_FILE"; fi ;; esac; if [ -n "$BENCH_USER_STATUS_LINE" ]; then printf '%s' "$input" | /bin/bash -c "$BENCH_USER_STATUS_LINE"; fi"#
+    ///
+    /// Each session has its own file (named for its `claude` process), and
+    /// writes it only when its numbers change. An idle session redraws its
+    /// status line with numbers that may be hours old, so the file's date
+    /// has to say when they were new, not when they were last repeated.
+    /// Sharing one file had idle sessions writing over the newest numbers
+    /// (BIR-719).
+    static let statusLineCommand =
+        #"input=$(cat); case "$input" in *'"rate_limits"'*) if [ -n "$BENCH_STATUS_FILE" ]; then f="$BENCH_STATUS_FILE.d/$PPID"; new="{\"rate_limits\"${input##*\"rate_limits\"}"; old=; [ -f "$f" ] && read -r old < "$f"; if [ "$new" != "$old" ]; then mkdir -p "$BENCH_STATUS_FILE.d" && printf '%s' "$new" > "$f.tmp" && mv -f "$f.tmp" "$f"; fi; fi ;; esac; if [ -n "$BENCH_USER_STATUS_LINE" ]; then printf '%s' "$input" | /bin/bash -c "$BENCH_USER_STATUS_LINE"; fi"#
 
     /// Bench's settings for a Claude tab: its hooks, plus a status line
     /// that keeps the user's own padding.

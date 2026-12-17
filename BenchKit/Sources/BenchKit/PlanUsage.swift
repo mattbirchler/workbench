@@ -158,6 +158,36 @@ public struct PlanLimit: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+extension PlanLimit {
+    /// Whether this reading, of unknown age, is worth more than `other`:
+    /// it's from a later window, or from the same one with more used.
+    /// What's used only goes up inside a window, so the higher number is
+    /// the newer one. Reset times a few minutes apart are one window.
+    public func supersedes(_ other: PlanLimit) -> Bool {
+        guard id == other.id else { return false }
+        if let mine = resetsAt, let theirs = other.resetsAt, abs(mine.timeIntervalSince(theirs)) > 600 {
+            return mine > theirs
+        }
+        return percent > other.percent
+    }
+
+    /// One limit's number, from everything that has reported it.
+    ///
+    /// Each Claude session only knows what its own last reply said, so an
+    /// idle one keeps repeating an old number. `sessions` pairs what each
+    /// said with when that last changed, and the most recent change is
+    /// the freshest word there is. `others` are readings with no such
+    /// date, like the account's usage page: they only win by `supersedes`.
+    public static func settled(sessions: [(limit: PlanLimit, changed: Date)], others: [PlanLimit]) -> PlanLimit? {
+        var best = sessions.max { $0.changed < $1.changed }?.limit
+        for other in others {
+            guard let current = best else { best = other; continue }
+            if other.supersedes(current) { best = other }
+        }
+        return best
+    }
+}
+
 extension PlanUsage {
     /// The one limit to show when there's room for only one: the most at
     /// risk of running out. Worst color first, then one that's already

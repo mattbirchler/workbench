@@ -5,8 +5,9 @@ import Foundation
 /// and the phone.
 ///
 /// The 5-hour and weekly numbers come from Claude Code itself: Bench's
-/// status line step saves what Claude hands it after each reply
-/// (`ClaudeProfile.statusFile`). Per-model limits, like Fable's weekly
+/// status line step saves what Claude hands each session after a reply
+/// (`ClaudeProfile.statusFolder`), and the session whose numbers changed
+/// last has the newest ones. Per-model limits, like Fable's weekly
 /// one, aren't in there, so those come from your Claude account's usage
 /// endpoint, using Claude Code's sign-in. That endpoint rate-limits
 /// readily, so Bench asks every 10 minutes and backs off when told to.
@@ -29,9 +30,15 @@ final class PlanUsageMonitor {
     /// plan limits.
     private(set) var usage: PlanUsage?
 
-    @ObservationIgnored private var fromStatus: PlanUsage?
+    /// What each session's status line last said, by its file's name, as
+    /// of when its numbers last changed.
+    @ObservationIgnored private var fromSessions: [String: PlanUsage] = [:]
+    /// What the one file every session shared up to 0.16 says. Sessions
+    /// from back then still write it, each over the last, so its date
+    /// says nothing about how old its numbers are.
+    @ObservationIgnored private var fromSharedStatus: PlanUsage?
     @ObservationIgnored private var fromAccount: PlanUsage?
-    @ObservationIgnored private var statusModified: Date?
+    @ObservationIgnored private var sharedStatusModified: Date?
     @ObservationIgnored private var timer: PacedTimer?
     @ObservationIgnored private var nextAccountCheck = Date.distantPast
     @ObservationIgnored private var lastAccountCheck = Date.distantPast
@@ -119,7 +126,7 @@ final class PlanUsageMonitor {
     private var fallsBackToSpend: Bool {
         guard let status = account.status else { return false }
         let now = Date()
-        let hasRecentLimits = [fromStatus, fromAccount].contains { usage in
+        let hasRecentLimits = (fromSessions.values.map(Optional.some) + [fromSharedStatus, fromAccount]).contains { usage in
             guard let usage, !usage.limits.isEmpty else { return false }
             return now.timeIntervalSince(usage.updated) < PlanLimit.week
         }
@@ -160,17 +167,60 @@ final class PlanUsageMonitor {
     // MARK: Claude Code's status line
 
     private func readStatus() {
+        let sessionsChanged = readSessions()
+        let sharedChanged = readSharedStatus()
+        if sessionsChanged || sharedChanged { combine() }
+    }
+
+    /// A session that has ended leaves its file behind. Past a week no
+    /// window it could describe is still open.
+    private static let sessionFileLife = PlanLimit.week + 86400
+
+    private func readSessions() -> Bool {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: profile.statusFolder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        var changed = false
+        var seen: Set<String> = []
+        let now = Date()
+        for file in files {
+            // Named for the session's process. Anything else is a write in progress.
+            let name = file.lastPathComponent
+            guard name.allSatisfy(\.isNumber),
+                  let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            else { continue }
+            if now.timeIntervalSince(modified) > Self.sessionFileLife {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            seen.insert(name)
+            guard fromSessions[name]?.updated != modified else { continue }
+            // Kept even when it can't be read, so it isn't read again every tick.
+            fromSessions[name] = PlanUsage(limits: statusLimits(in: file), updated: modified)
+            changed = true
+        }
+        for name in fromSessions.keys where !seen.contains(name) {
+            fromSessions[name] = nil
+            changed = true
+        }
+        return changed
+    }
+
+    private func readSharedStatus() -> Bool {
         let file = profile.statusFile
         guard let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-              modified != statusModified else { return }
-        statusModified = modified
+              modified != sharedStatusModified else { return false }
+        sharedStatusModified = modified
+        let parsed = statusLimits(in: file)
+        guard !parsed.isEmpty, parsed != fromSharedStatus?.limits else { return false }
+        fromSharedStatus = PlanUsage(limits: parsed, updated: modified)
+        return true
+    }
+
+    private func statusLimits(in file: URL) -> [PlanLimit] {
         guard let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let limits = json["rate_limits"] as? [String: Any] else { return }
-        let parsed = source?.limits(fromStatusLine: limits) ?? []
-        guard !parsed.isEmpty else { return }
-        fromStatus = PlanUsage(limits: parsed, updated: modified)
-        combine()
+              let limits = json["rate_limits"] as? [String: Any] else { return [] }
+        return source?.limits(fromStatusLine: limits) ?? []
     }
 
     // MARK: The account's usage endpoint
@@ -206,20 +256,30 @@ final class PlanUsageMonitor {
     // MARK: Putting them together
 
     /// 5 hours, then the week, then per-model limits. For the first two,
-    /// whichever source is newer wins.
+    /// the session whose numbers changed last has the say, unless the
+    /// account or the old shared file knows of a later window or more used
+    /// (`PlanLimit.settled`).
     private func combine() {
         guard !account.paysPerToken else { return }
         var limits: [PlanLimit] = []
+        var updated = fromAccount?.updated
         for id in ["five_hour", "seven_day"] {
-            let candidates = [fromStatus, fromAccount].compactMap { usage in
-                usage.flatMap { u in u.limits.first { $0.id == id }.map { ($0, u.updated) } }
+            let sessions = fromSessions.values.compactMap { usage in
+                usage.limits.first { $0.id == id }.map { (limit: $0, changed: usage.updated) }
             }
-            if let newest = candidates.max(by: { $0.1 < $1.1 }) { limits.append(newest.0) }
+            let others = [fromAccount, fromSharedStatus].compactMap { $0?.limits.first { $0.id == id } }
+            guard let limit = PlanLimit.settled(sessions: sessions, others: others) else { continue }
+            limits.append(limit)
+            // The numbers are as new as the session that gave them. The
+            // shared file is rewritten every second or so, so its date
+            // isn't one.
+            if let changed = sessions.filter({ $0.limit == limit }).map(\.changed).max() {
+                updated = max(updated ?? changed, changed)
+            }
         }
         limits += fromAccount?.limits.filter(\.isPerModel) ?? []
         guard !limits.isEmpty else { return }
-        let updated = [fromStatus?.updated, fromAccount?.updated].compactMap { $0 }.max() ?? Date()
-        let next = PlanUsage(limits: limits, updated: updated)
+        let next = PlanUsage(limits: limits, updated: updated ?? fromSharedStatus?.updated ?? Date())
         if next != usage { usage = next }
     }
 }
