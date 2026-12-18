@@ -757,6 +757,14 @@ struct BenchCommands: Commands {
             Button("Past Sessions") { actions.showPastSessions() }
                 .keyboardShortcut("y")
                 .disabled(store.selectedProject == nil)
+            Divider()
+            // The main window catches these keys itself (ControlTabCycler),
+            // before the terminal or message box can take them as typing.
+            // The items show them and work from other windows.
+            Button("Next Project") { SidebarShortcuts.step(by: 1, store: store, macs: macs) }
+                .keyboardShortcut(.tab, modifiers: .option)
+            Button("Previous Project") { SidebarShortcuts.step(by: -1, store: store, macs: macs) }
+                .keyboardShortcut(.tab, modifiers: [.option, .shift])
             // Always nine items: SwiftUI doesn't add menu items to Commands
             // when the list grows later, so ones built from the sidebar's
             // rows went missing if it was empty at launch.
