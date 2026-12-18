@@ -6,6 +6,22 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.17</title>
+      <pubDate>Fri, 18 Dec 2026 13:14:48 GMT</pubDate>
+      <sparkle:version>84</sparkle:version>
+      <sparkle:shortVersionString>0.17</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p><strong>Main stuff</strong></p>
+<ul><li>Automations! Have Workbench send a prompt to a new agent on a schedule, like every morning or every Monday. They get their own page under the Overview where you can pause, edit, or run one now, and you can give one a last day so it switches itself off. <code>bench schedule</code> does the same from the command line.</li><li>Pull requests get a Deep Review option next to the Basic one. Pick the agent and model for each, then pick which findings you want fixed.</li><li>Agents can look at and use the pages in your browser tabs with <code>bench page</code>: take a screenshot, read the page, check its console, and click or type on local pages. Workbench asks before an agent uses a tab, and you can take over or stop it at any time.</li><li>Codex and Antigravity can now make artifacts like Claude does. Ask for a mockup, explainer, or report and they build a page that opens in a tab and updates as they work on it. These show up in the Artifacts tab alongside Claude&#x27;s.</li></ul>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>New agents get a branch name based on what the prompt is actually about.</li><li>Local HTML files open in a browser tab reload on their own when the file changes.</li><li>You can hide the Overview and Automations rows in the sidebar (Settings &gt; Sidebar Items).</li><li>The window buttons line up like they do in other Mac apps.</li><li>When Claude asks you to approve a plan, there&#x27;s a text box to tell it what to change.</li><li>Codex restarts by itself after it updates, and a resumed Codex session shows its history right away.</li><li>With Workbench for iPhone 1.4 (in TestFlight), you can see your Mac&#x27;s automations and what agents are doing in browser tabs.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Usage numbers from different sessions no longer step on each other.</li><li>A line in the chat that starts with a pull request number no longer shows up as a heading.</li><li>Tools running in tabs now get the macOS prompt when they ask for calendar access.</li><li>An HTML file too big to show in a file tab offers to open in a browser tab instead.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.17-84/Workbench-0.17-84.zip" type="application/octet-stream" sparkle:edSignature="jTkFmqzQhuf0WTG7nlzlE5hbYsCVPtGM9CNYi99ymrg9kM+Mw8TZ4DWp9P6HTqn6SJOcdHwt50GSuHNs2ENaAQ==" length="72559795"/>
+    </item>
+    <item>
       <title>Workbench 0.16</title>
       <pubDate>Tue, 15 Dec 2026 21:40:44 GMT</pubDate>
       <sparkle:version>83</sparkle:version>
