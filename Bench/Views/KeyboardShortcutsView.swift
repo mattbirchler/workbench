@@ -21,6 +21,7 @@ struct KeyboardShortcutsView: View {
             Group(title: "Projects and tabs", keys: [
                 Key(action: "Go to a project or action", keys: "⌘K"),
                 Key(action: "Projects in the sidebar", keys: "⌘1 to ⌘9"),
+                Key(action: "Next and previous project", keys: "⌥⇥ and ⌥⇧⇥"),
                 Key(action: "Next session needing you", keys: "⌘J"),
                 Key(action: "Overview", keys: "⇧⌘O"),
                 Key(action: "Add a project", keys: "⌘O"),

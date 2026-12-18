@@ -53,6 +53,11 @@ struct ContentView: View {
                 guard !store.showsPage, store.selectedRemote == nil, store.selectedProject != nil else { return false }
                 store.cycleTab(by: offset)
                 return true
+            } cycleProjects: { offset in
+                // Anywhere in the window, Overview and Settings included,
+                // like ⌘1 to ⌘9.
+                SidebarShortcuts.step(by: offset, store: store, macs: macs)
+                return true
             })
             .task {
                 // The project list couldn't be read at launch. Say so once
