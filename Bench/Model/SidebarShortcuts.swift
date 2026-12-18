@@ -100,7 +100,32 @@ enum SidebarShortcuts {
     static func select(at index: Int, store: AppStore, macs: RemoteMacs) {
         let all = targets(store: store, macs: macs)
         guard all.indices.contains(index) else { return }
-        switch all[index] {
+        select(all[index], store: store)
+    }
+
+    /// Opens the next row (`offset` 1) or the one before (-1), past the
+    /// ninth too, wrapping at the ends. ⌥⇥ and ⌥⇧⇥.
+    static func step(by offset: Int, store: AppStore, macs: RemoteMacs) {
+        let current: Target? = store.selectedRemote.map { .remote(host: $0.host, projectID: $0.projectID) }
+            ?? store.selectedProjectID.map { .local($0) }
+        guard let next = stepped(from: current, in: targets(store: store, macs: macs), by: offset) else { return }
+        select(next, store: store)
+    }
+
+    /// The row `offset` away from `current`. From a project that has no row
+    /// (one in Inactive, a folded group, or none at all), forward goes to
+    /// the top and back to the bottom.
+    static func stepped(from current: Target?, in all: [Target], by offset: Int) -> Target? {
+        guard !all.isEmpty else { return nil }
+        guard let index = current.flatMap({ all.firstIndex(of: $0) }) else {
+            return offset > 0 ? all.first : all.last
+        }
+        let count = all.count
+        return all[((index + offset) % count + count) % count]
+    }
+
+    private static func select(_ target: Target, store: AppStore) {
+        switch target {
         case .local(let id):
             store.selectedProjectID = id
         case .remote(let host, let id):
