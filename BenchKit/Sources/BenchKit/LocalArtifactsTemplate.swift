@@ -96,8 +96,26 @@ extension LocalArtifacts {
         @media (max-width: 600px) { main { padding-top: 32px; } }
         /* The placeholder shown until the page is written. */
         .artifact-loading {
+          position: relative; isolation: isolate;
           min-height: 100vh; display: grid; place-content: center; justify-items: center;
           padding: 24px 16px; gap: 5px; text-align: center;
+        }
+        /* Keep the grid still and let the light pass through its lines. */
+        .artifact-blueprint {
+          position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none;
+          background: color-mix(in srgb, var(--accent) 40%, var(--bg));
+          --line: rgb(0 0 0 / 0.1) 1px, transparent 1px;
+          mask:
+            radial-gradient(circle, rgb(0 0 0 / 0.6) 1px, transparent 1.5px)
+              calc(50% + 60.5px) calc(50% + 60.5px) / 120px 120px,
+            linear-gradient(to right, var(--line)) center / 120px 120px,
+            linear-gradient(to bottom, var(--line)) center / 120px 120px,
+            linear-gradient(to right, var(--line)) center / 24px 24px,
+            linear-gradient(to bottom, var(--line)) center / 24px 24px;
+        }
+        .artifact-blueprint::after {
+          content: ""; position: absolute; inset: 0;
+          background: radial-gradient(ellipse 260px 140px, var(--bg) 30%, transparent);
         }
         .artifact-loading h1 { margin: 0; max-width: 32ch; font-size: 18px; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
         .artifact-loading p { margin: 0; font-size: 13px; color: var(--muted); }
@@ -115,9 +133,18 @@ extension LocalArtifacts {
         .artifact-paper span { height: 3px; border-radius: 2px; background: var(--accent); transform-origin: left; }
         .artifact-paper span:last-child { width: 65%; }
         @media (prefers-reduced-motion: no-preference) {
+          .artifact-blueprint::before {
+            content: ""; position: absolute; inset: 0; opacity: 0.8;
+            background: linear-gradient(110deg, transparent 25%, var(--accent), transparent 75%);
+            animation: artifact-sweep 10s ease-in-out infinite alternate;
+          }
           .artifact-paper span { animation: artifact-write 2.4s ease-in-out infinite both; }
           .artifact-paper span:nth-child(2) { animation-delay: 0.3s; }
           .artifact-paper span:last-child { animation-delay: 0.6s; }
+        }
+        @keyframes artifact-sweep {
+          from { transform: translateX(-60%); }
+          to { transform: translateX(60%); }
         }
         @keyframes artifact-write {
           0%, 100% { transform: scaleX(0.4); opacity: 0.3; }
@@ -128,6 +155,7 @@ extension LocalArtifacts {
         </head>
         <body>
         <div class="artifact-loading" role="status">
+          <div class="artifact-blueprint" aria-hidden="true"></div>
           <div class="artifact-paper" aria-hidden="true"><span></span><span></span><span></span></div>
           <h1>\(title)</h1>
           <p>Creating artifact…</p>
