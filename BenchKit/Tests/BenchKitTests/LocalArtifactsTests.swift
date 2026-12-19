@@ -47,8 +47,10 @@ struct LocalArtifactsTests {
     @Test func aNewPageIsAPlaceholderWithTheBuildingBlocksReady() {
         let page = LocalArtifacts.template(LocalArtifacts.Info(title: "Settings mockup"))
         let body = page.components(separatedBy: "<body>").last ?? ""
-        #expect(body.contains("Your artifact will show up here once it's ready."))
-        #expect(body.contains("Settings mockup"))
+        #expect(body.contains(#"role="status""#))
+        #expect(body.contains("<h1>Settings mockup</h1>"))
+        #expect(body.contains("Creating artifact…"))
+        #expect(page.contains("prefers-reduced-motion: no-preference"))
         #expect(!body.contains("Sample"))
         #expect(!body.contains("42"))
         // What the agent builds with is still in the head.

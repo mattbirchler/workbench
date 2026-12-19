@@ -95,19 +95,42 @@ extension LocalArtifacts {
         .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
         @media (max-width: 600px) { main { padding-top: 32px; } }
         /* The placeholder shown until the page is written. */
-        .placeholder { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 24px 16px; gap: 6px; }
-        .placeholder h1 { font-size: 20px; margin: 0; }
-        .placeholder p { color: var(--muted); margin: 0; }
-        .placeholder .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin: 0 auto 10px; animation: pulse 1.4s ease-in-out infinite; }
-        @keyframes pulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
-        @media (prefers-reduced-motion: reduce) { .placeholder .dot { animation: none; opacity: 0.6; } }
+        .artifact-loading {
+          min-height: 100vh; display: grid; place-content: center; justify-items: center;
+          padding: 24px 16px; gap: 5px; text-align: center;
+        }
+        .artifact-loading h1 { margin: 0; max-width: 32ch; font-size: 18px; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+        .artifact-loading p { margin: 0; font-size: 13px; color: var(--muted); }
+        .artifact-paper {
+          position: relative; width: 40px; height: 48px; margin-bottom: 15px;
+          display: grid; align-content: center; gap: 5px; padding: 0 9px;
+          background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+        }
+        .artifact-paper::before, .artifact-paper::after {
+          content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+          background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--accent-soft));
+          transform: translate(-10px, -5px) rotate(-14deg);
+        }
+        .artifact-paper::after { transform: translate(10px, -5px) rotate(14deg); }
+        .artifact-paper span { height: 3px; border-radius: 2px; background: var(--accent); transform-origin: left; }
+        .artifact-paper span:last-child { width: 65%; }
+        @media (prefers-reduced-motion: no-preference) {
+          .artifact-paper span { animation: artifact-write 2.4s ease-in-out infinite both; }
+          .artifact-paper span:nth-child(2) { animation-delay: 0.3s; }
+          .artifact-paper span:last-child { animation-delay: 0.6s; }
+        }
+        @keyframes artifact-write {
+          0%, 100% { transform: scaleX(0.4); opacity: 0.3; }
+          20%, 60% { transform: scaleX(1); opacity: 1; }
+          80% { transform: scaleX(1); opacity: 0.3; }
+        }
         </style>
         </head>
         <body>
-        <div class="placeholder">
-          <div class="dot"></div>
+        <div class="artifact-loading" role="status">
+          <div class="artifact-paper" aria-hidden="true"><span></span><span></span><span></span></div>
           <h1>\(title)</h1>
-          <p>Your artifact will show up here once it's ready.</p>
+          <p>Creating artifact…</p>
         </div>
         </body>
         </html>
