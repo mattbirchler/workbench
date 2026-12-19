@@ -120,17 +120,17 @@ extension LocalArtifacts {
         .artifact-loading h1 { margin: 0; max-width: 32ch; font-size: 18px; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
         .artifact-loading p { margin: 0; font-size: 13px; color: var(--muted); }
         .artifact-paper {
-          position: relative; width: 40px; height: 48px; margin-bottom: 15px;
-          display: grid; align-content: center; gap: 5px; padding: 0 9px;
-          background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+          position: relative; width: 50px; height: 60px; margin-bottom: 15px;
+          display: grid; align-content: center; gap: 6px; padding: 0 11px;
+          background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
         }
         .artifact-paper::before, .artifact-paper::after {
           content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
           background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--accent-soft));
-          transform: translate(-10px, -5px) rotate(-14deg);
+          transform: translate(-12px, -6px) rotate(-14deg);
         }
-        .artifact-paper::after { transform: translate(10px, -5px) rotate(14deg); }
-        .artifact-paper span { height: 3px; border-radius: 2px; background: var(--accent); transform-origin: left; }
+        .artifact-paper::after { transform: translate(12px, -6px) rotate(14deg); }
+        .artifact-paper span { height: 4px; border-radius: 2px; background: var(--accent); transform-origin: left; }
         .artifact-paper span:last-child { width: 65%; }
         @media (prefers-reduced-motion: no-preference) {
           .artifact-blueprint::before {
