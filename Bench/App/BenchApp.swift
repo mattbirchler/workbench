@@ -417,6 +417,12 @@ struct BenchApp: App {
         return (true, message)
     }
 
+    /// Lets go of what closed tabs and removed projects had, from
+    /// whichever window is open.
+    private var tidying: Tidying {
+        Tidying(store: store, terminals: terminals, monitors: monitors, files: files, previews: previews, pullRequests: pullRequests)
+    }
+
     /// Everything the window's views read from the environment.
     private var shared: SharedEnvironment {
         SharedEnvironment(store: store, terminals: terminals, monitors: monitors, files: files, icons: icons, ports: ports,
@@ -444,16 +450,8 @@ struct BenchApp: App {
                 }
                 // A merged PR is the cue to clean up its agent's worktree.
                 .onChange(of: pullRequests.info) { cleaner.sweep() }
-                .onChange(of: store.projects.map(\.id)) { _, ids in
-                    monitors.prune(keeping: Set(ids))
-                    files.prune(keeping: Set(ids))
-                    pullRequests.forget(keeping: Set(ids))
-                }
+                .modifier(tidying)
                 .windowMinimumSize(fitting: store)
-                .onChange(of: store.allTabIDs) { _, ids in
-                    terminals.prune(keeping: ids)
-                    previews.prune(keeping: ids)
-                }
         }
         .defaultSize(width: 1440, height: 900)
         // No toolbar: the columns draw the top band themselves (WindowChrome).
@@ -471,6 +469,8 @@ struct BenchApp: App {
                 ProjectWindowView(projectID: projectID)
                     .showsPicturesOverWindow()
                     .showsToasts(inWindow: projectID)
+                    // Here too: the main window can be closed while these stay.
+                    .modifier(tidying)
                     .modifier(shared)
             }
         }
@@ -967,5 +967,31 @@ struct SharedEnvironment: ViewModifier {
                 return .handled
             })
             .followsMotionSetting()
+    }
+}
+
+/// Ends the shells and agents of closed tabs, and stops watching removed
+/// projects. On the main window and each project's own, since either
+/// kind can be the only one open. Doing it twice costs nothing: the
+/// second finds nothing left.
+private struct Tidying: ViewModifier {
+    let store: AppStore
+    let terminals: TerminalManager
+    let monitors: RepoMonitors
+    let files: FileListMonitors
+    let previews: PreviewPages
+    let pullRequests: PullRequests
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.projects.map(\.id)) { _, ids in
+                monitors.prune(keeping: Set(ids))
+                files.prune(keeping: Set(ids))
+                pullRequests.forget(keeping: Set(ids))
+            }
+            .onChange(of: store.allTabIDs) { _, ids in
+                terminals.prune(keeping: ids)
+                previews.prune(keeping: ids)
+            }
     }
 }

@@ -198,4 +198,36 @@ struct ProjectWindowTests {
         #expect(store.project(ids[1])?.tabs.isEmpty == false)
         #expect(store.project(ids[2])?.tabs.isEmpty == true)
     }
+
+    @Test func movingBackKeepsTheTabsOfAProjectThatWentInactive() throws {
+        let (store, ids) = try store()
+        let wasClosing = store.closesInactiveTabs
+        let key = AppStore.closesInactiveTabsKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer {
+            store.closesInactiveTabs = wasClosing
+            if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        store.closesInactiveTabs = true
+        store.addTab(.shell, to: ids[1])
+        store.openInWindow(ids[1])
+        store.setActive(ids[1], false)
+        store.moveToMainWindow(ids[1])
+        #expect(!store.isWindowed(ids[1]))
+        #expect(store.project(ids[1])?.tabs.isEmpty == false)
+    }
+
+    @Test func removingTheMainWindowsWorktreeDoesntLandOnItsWindowedParent() throws {
+        let (store, ids) = try store()
+        let parent = try #require(store.project(ids[2]))
+        let worktreeID = store.addWorktree(parent: parent, path: try folder().path, branch: "feature", base: nil,
+                                         prompt: nil, setupCommand: nil)
+        store.selectedProjectID = worktreeID
+        store.openInWindow(ids[2])
+        #expect(store.selectedProjectID == worktreeID)
+        store.removeProject(worktreeID)
+        let now = try #require(store.selectedProjectID)
+        #expect(store.project(now) != nil)
+        #expect(!store.isWindowed(now))
+    }
 }

@@ -156,6 +156,43 @@ final class LoadTestHooks: NSObject {
             case "select": if let project { store.selectedProjectID = project.id }
             case "front": target?.makeKeyAndOrderFront(nil)
             case "activate": NSApp.activate(ignoringOtherApps: true)
+            case "glide":
+                let numbers = words.dropFirst(2).compactMap(Double.init)
+                if numbers.count == 4 {
+                    target?.setFrame(NSRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]), display: true, animate: true)
+                }
+            case "type":
+                // type <project> <text>: into its current tab's terminal, a key at a time. \n is Return.
+                guard let project, let tab = project.selectedTab, let view = terminals.existingSession(tab.id)?.view else { break }
+                let typed = words.dropFirst(2).joined(separator: " ").replacingOccurrences(of: "\\n", with: "\r")
+                for (index, character) in typed.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.045 * Double(index)) { view.sendText(String(character)) }
+                }
+            case "rightclick", "click":
+                // rightclick <x> <y> [seconds]: in the main window, from its top left. Closes the menu after.
+                let numbers = words.dropFirst().compactMap(Double.init)
+                guard numbers.count >= 2, let window = NSApp.windows.first(where: { $0.identifier?.rawValue == MainWindow.id }),
+                      let content = window.contentView else { break }
+                let point = NSPoint(x: numbers[0], y: content.bounds.height - numbers[1])
+                func event(_ type: NSEvent.EventType) -> NSEvent? {
+                    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                }
+                if verb == "click" {
+                    if let down = event(.leftMouseDown) { NSApp.postEvent(down, atStart: false) }
+                    if let up = event(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+                    break
+                }
+                let stay = numbers.count > 2 ? numbers[2] : 2
+                // The menu's own loop runs until it closes; the main queue still turns.
+                DispatchQueue.main.asyncAfter(deadline: .now() + stay) {
+                    if let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil, characters: "\u{1B}",
+                                                     charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) {
+                        NSApp.postEvent(escape, atStart: false)
+                    }
+                }
+                if let down = event(.rightMouseDown) { NSApp.postEvent(down, atStart: false) }
             case "frame":
                 let numbers = words.dropFirst(2).compactMap(Double.init)
                 if numbers.count == 4 {

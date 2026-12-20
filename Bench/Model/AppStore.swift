@@ -153,7 +153,7 @@ final class AppStore {
 
     /// A project's window has closed. The project is back in the sidebar
     /// like any other; its terminals belong to no window and run on.
-    func windowClosed(_ projectID: UUID) {
+    func windowClosed(_ projectID: UUID, movingToMain: Bool = false) {
         guard windowed.removeValue(forKey: projectID) != nil else { return }
         if frontWindowID == projectID { frontWindowID = nil }
         if commandBarWindowID == projectID { commandBarWindowID = nil; showsCommandBar = false }
@@ -162,7 +162,7 @@ final class AppStore {
         seenAt[projectID] = .now
         if mainProjectID == nil, selectedRemote == nil, !showsPage {
             mainProjectID = projectID
-        } else {
+        } else if !movingToMain {
             closeInactiveTabs()
         }
     }
@@ -170,7 +170,10 @@ final class AppStore {
     /// Puts a project back in the main window and shows it there.
     func moveToMainWindow(_ projectID: UUID) {
         guard windowed[projectID] != nil else { return }
-        windowClosed(projectID)
+        // It's being used, so it isn't tidied as an Inactive project left
+        // behind in the moment it's in neither window.
+        noteUse(projectID)
+        windowClosed(projectID, movingToMain: true)
         ProjectWindows.close(projectID)
         // Once its window has let go of its terminals and pages.
         DispatchQueue.main.async { [weak self] in
@@ -1129,8 +1132,13 @@ final class AppStore {
         lastUsed[id] = nil
         dismissed[id] = nil
         activeSince[id] = nil
-        if let selectedProjectID, project(selectedProjectID) == nil {
-            self.selectedProjectID = parentID ?? listedEntries.first { $0.host == nil }?.projectID ?? topLevelProjects.first?.id
+        if let mainProjectID, project(mainProjectID) == nil {
+            // Never one with a window of its own: that would leave the main
+            // window on the project that's gone.
+            let parent = parentID.flatMap { windowed[$0] == nil ? $0 : nil }
+            self.mainProjectID = parent
+                ?? listedEntries.first { $0.host == nil && windowed[$0.projectID] == nil }?.projectID
+                ?? topLevelProjects.first { windowed[$0.id] == nil }?.id
         }
         save()
     }
@@ -1197,7 +1205,7 @@ final class AppStore {
         }
         worktree.selectedTabID = claude.id
         insert(worktree, under: parent.id)
-        if select { selectedProjectID = worktree.id }
+        if select { go(to: worktree.id) }
         save()
         noteUse(parent.id)
         return worktree.id

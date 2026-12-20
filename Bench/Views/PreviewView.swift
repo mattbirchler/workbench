@@ -704,12 +704,12 @@ private struct HeldWebView<Content: View>: View {
     var body: some View {
         let holder = previews.holder(of: tabID)
         ZStack {
-            if holder == id {
-                modified(WebView(page))
-                    .background(GoneMarker { [previews, tabID, id] in previews.letGo(tabID, from: id) })
-            }
+            if holder == id { modified(WebView(page)) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // There from the start, so a view taken down between asking for
+        // the page and showing it still lets the page go.
+        .background(GoneMarker { [previews, tabID, id] in previews.letGo(tabID, from: id) })
         .onAppear { previews.hold(tabID, for: id) }
         .onChange(of: holder) { _, holder in
             if holder == nil { previews.hold(tabID, for: id) }

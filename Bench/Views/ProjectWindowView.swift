@@ -114,6 +114,7 @@ struct WindowTracker: NSViewRepresentable {
         private let projectID: UUID?
         private weak var store: AppStore?
         private var observers: [NSObjectProtocol] = []
+        private var wasInWindow = false
 
         init(projectID: UUID?, store: AppStore) {
             self.projectID = projectID
@@ -130,8 +131,21 @@ struct WindowTracker: NSViewRepresentable {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
-            guard let window else { return }
             let projectID = projectID
+            guard let window else {
+                // Taken out of its window. If the window went without
+                // saying so, the project mustn't be left belonging to it.
+                if let projectID, wasInWindow {
+                    DispatchQueue.main.async { [weak store] in
+                        if let window = ProjectWindows.window(for: projectID), window.isVisible || window.isMiniaturized { return }
+                        ProjectWindows.note(nil, for: projectID)
+                        store?.windowClosed(projectID)
+                    }
+                }
+                wasInWindow = false
+                return
+            }
+            wasInWindow = true
             if let projectID {
                 // No window was asked for (say, one the system brought
                 // back by itself): there's nothing for it to show.
