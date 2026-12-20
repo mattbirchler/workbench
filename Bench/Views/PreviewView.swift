@@ -50,6 +50,21 @@ final class PreviewPages {
         return page
     }
 
+    /// Which view has each tab's page in it now (see `HeldWebView`).
+    private var holders: [UUID: UUID] = [:]
+
+    func holder(of tabID: UUID) -> UUID? { holders[tabID] }
+
+    /// Takes a tab's page for a view, if no other view has it.
+    func hold(_ tabID: UUID, for view: UUID) {
+        if holders[tabID] == nil { holders[tabID] = view }
+    }
+
+    /// Lets a tab's page go, once the view that had it is gone.
+    func letGo(_ tabID: UUID, from view: UUID) {
+        if holders[tabID] == view { holders[tabID] = nil }
+    }
+
     /// A tab's page, if the tab has been on screen to make one.
     func existing(_ tabID: UUID) -> WebPage? { pages[tabID] }
 
@@ -71,6 +86,7 @@ final class PreviewPages {
             driving.forget(id)
             permissions.forget(id)
             zooms[id] = nil
+            holders[id] = nil
             edits[id] = nil
         }
     }
@@ -293,10 +309,11 @@ struct PreviewView: View {
             message(symbol: "globe", title: "Search or enter an address",
                     detail: "Type a site, a search, or just a port number for a server on this Mac.") { EmptyView() }
         } else {
-            WebView(page)
-                .webViewBackForwardNavigationGestures(.enabled)
-                .findNavigator(isPresented: $finding)
-                .replaceDisabled()
+            HeldWebView(page: page, tabID: tabID) {
+                $0.webViewBackForwardNavigationGestures(.enabled)
+                    .findNavigator(isPresented: $finding)
+                    .replaceDisabled()
+            }
         }
     }
 
@@ -665,5 +682,57 @@ extension PreviewPages {
     func answer(_ tab: UUID, _ answer: PageAnswer) {
         guard let request = permissions.asking[tab] else { return }
         permissions.answer(tab, answer == .always ? .always : answer == .once ? .once : .deny, project: request.projectID)
+    }
+}
+
+/// A tab's page in a web view, one view at a time.
+///
+/// A page can be in only one web view, and WebKit stops the app when a
+/// second is made for it while the first still stands. That can happen
+/// whenever the tab's place in the window changes: split or unsplit, or
+/// its project moved to another window, where the new window's views are
+/// made before the old one's are taken down. So each view asks for the
+/// page, and waits its turn: the web view is made only once the view
+/// that had the page has really gone, which the marker beside it reports.
+private struct HeldWebView<Content: View>: View {
+    @Environment(PreviewPages.self) private var previews
+    let page: WebPage
+    let tabID: UUID
+    @ViewBuilder let modified: (WebView) -> Content
+    @State private var id = UUID()
+
+    var body: some View {
+        let holder = previews.holder(of: tabID)
+        ZStack {
+            if holder == id {
+                modified(WebView(page))
+                    .background(GoneMarker { [previews, tabID, id] in previews.letGo(tabID, from: id) })
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { previews.hold(tabID, for: id) }
+        .onChange(of: holder) { _, holder in
+            if holder == nil { previews.hold(tabID, for: id) }
+        }
+    }
+}
+
+/// Says when the views it sits among have been taken down. They go
+/// together, in one pass, so the word is sent after that pass is over.
+private struct GoneMarker: NSViewRepresentable {
+    let gone: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(gone: gone) }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        let gone = coordinator.gone
+        DispatchQueue.main.async { gone() }
+    }
+
+    final class Coordinator {
+        let gone: () -> Void
+        init(gone: @escaping () -> Void) { self.gone = gone }
     }
 }

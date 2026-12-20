@@ -132,6 +132,7 @@ final class LoadTestHooks: NSObject {
     ///   the main window, or the window's close button.
     /// - `select 2`: as a click on its sidebar row.
     /// - `front 2` or `front main`: brings that window to the front.
+    /// - `activate`: brings the app to the front, so a window can be main.
     /// - `frame 2 x y w h` or `frame main x y w h`: places a window.
     /// - `do new-shell`, `do close-tab`, `do next-tab`, `do changes`,
     ///   `do command-bar`, `do new-agent`, `do toggle`: the menu's item,
@@ -154,6 +155,7 @@ final class LoadTestHooks: NSObject {
             case "close": target?.performClose(nil)
             case "select": if let project { store.selectedProjectID = project.id }
             case "front": target?.makeKeyAndOrderFront(nil)
+            case "activate": NSApp.activate(ignoringOtherApps: true)
             case "frame":
                 let numbers = words.dropFirst(2).compactMap(Double.init)
                 if numbers.count == 4 {

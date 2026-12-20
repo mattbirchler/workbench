@@ -152,6 +152,14 @@ struct WindowTracker: NSViewRepresentable {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.store?.windowCameForward(projectID) }
             })
+            // Coming back to Workbench doesn't always say which window is
+            // main again, so ask.
+            observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.window?.isMainWindow == true else { return }
+                    self.store?.windowCameForward(projectID)
+                }
+            })
             if window.isMainWindow { store?.windowCameForward(projectID) }
         }
     }
