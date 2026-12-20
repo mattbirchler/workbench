@@ -161,9 +161,11 @@ nonisolated enum AntigravityModelList {
     static var current: Listed {
         lock.lock()
         defer { lock.unlock() }
-        if loaded == nil { loaded = parse(UserDefaults.standard.string(forKey: key) ?? "") }
-        // Not from a test run, which shouldn't start agy.
-        if !asked, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        // Not from a test run, which shouldn't start agy, or depend on what
+        // it calls its models on this Mac today.
+        let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if loaded == nil { loaded = isTesting ? Listed() : parse(UserDefaults.standard.string(forKey: key) ?? "") }
+        if !asked, !isTesting {
             asked = true
             Task.detached(priority: .utility) { refresh() }
         }
