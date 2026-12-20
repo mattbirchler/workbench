@@ -179,7 +179,7 @@ struct MenuBarPanel: View {
 
     private func show(_ item: OverviewItem) {
         bringForward()
-        store.selectedProjectID = item.project.id
+        store.go(to: item.project.id)
         store.selectTab(item.tab.id, in: item.project.id)
     }
 

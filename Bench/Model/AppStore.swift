@@ -7,20 +7,39 @@ import Observation
 @Observable
 final class AppStore {
     private(set) var projects: [Project] = [] {
-        didSet { indexByID = Dictionary(projects.indices.map { (projects[$0].id, $0) }, uniquingKeysWith: { first, _ in first }) }
+        didSet {
+            indexByID = Dictionary(projects.indices.map { (projects[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+            // A project that's gone takes its window with it.
+            if !windowed.isEmpty { closeWindowsOfMissingProjects() }
+        }
     }
     /// Where each project is in `projects`. The sidebar looks projects up by
     /// id thousands of times a draw (sections, pins, worktrees), and going
     /// through the list each time made one agent's state change cost a
     /// long frame.
     @ObservationIgnored private var indexByID: [UUID: Int] = [:]
+    /// The project the main window shows. A project in a window of its
+    /// own (see `windowed`) can't be picked here: picking it brings its
+    /// window forward and leaves the main window where it is. Everything
+    /// that goes to a project sets this, so they all get that for free,
+    /// and a terminal or page is never asked to be in two windows.
     var selectedProjectID: UUID? {
+        get { mainProjectID }
+        set {
+            if let newValue, windowed[newValue] != nil {
+                ProjectWindows.show(newValue)
+                return
+            }
+            mainProjectID = newValue
+        }
+    }
+    private var mainProjectID: UUID? {
         didSet {
             // Both the project you left and the one you opened are seen as of now.
-            for id in [oldValue, selectedProjectID].compactMap({ $0 }) { seenAt[id] = .now }
+            for id in [oldValue, mainProjectID].compactMap({ $0 }) { seenAt[id] = .now }
             save()
             // A project left sitting in Inactive closes its tabs once you leave it.
-            if let oldValue, oldValue != selectedProjectID { closeInactiveTabs() }
+            if let oldValue, oldValue != mainProjectID { closeInactiveTabs() }
             // Picking a project (click, ⌘1–9, a notification) leaves the Overview.
             showsOverview = false
             showsUsage = false
@@ -62,7 +81,7 @@ final class AppStore {
 
     /// True when the main area shows a project, here or on another Mac, so
     /// New Claude Tab and friends have somewhere to go.
-    var hasProjectOnScreen: Bool { selectedRemote != nil || selectedProjectID != nil }
+    var hasProjectOnScreen: Bool { frontWindowID != nil || selectedRemote != nil || selectedProjectID != nil }
 
     var showsChanges = true {
         // The split view writes the same value back now and then; only a
@@ -70,8 +89,11 @@ final class AppStore {
         didSet { if !isFittingWindow, showsChanges != oldValue { fitHidChanges = false } }
     }
     /// Shows or hides the right panel, sliding it like the sidebar.
-    func toggleChanges() {
-        withAnimation(Theme.Motion.layout) { showsChanges.toggle() }
+    /// In the window in front, or the one given.
+    func toggleChanges() { toggleChanges(in: frontWindowID) }
+
+    func toggleChanges(in window: UUID?) {
+        withAnimation(Theme.Motion.layout) { setShowsChanges(!showsChanges(in: window), in: window) }
     }
 
     /// Whether the sidebar is showing. The window draws its own sidebar
@@ -79,6 +101,138 @@ final class AppStore {
     /// it's hidden, a rail of project icons stands in for it.
     var sidebarVisibility: NavigationSplitViewVisibility = .all {
         didSet { if !isFittingWindow, sidebarVisibility != oldValue { fitCollapsedSidebar = false } }
+    }
+
+    // MARK: Projects in windows of their own
+
+    /// The projects in a window of their own, and how each window is set
+    /// up. Not saved: after a relaunch every project is back in the main
+    /// window.
+    private(set) var windowed: [UUID: ProjectWindowState] = [:] {
+        didSet { if Set(windowed.keys) != Set(oldValue.keys) { onWindowedChanged?(Set(windowed.keys)) } }
+    }
+    /// Told which projects have a window, so their repos stay watched.
+    @ObservationIgnored var onWindowedChanged: ((Set<UUID>) -> Void)?
+
+    /// The project whose own window is in front, or nil while it's the
+    /// main window. Menu commands and shortcuts go to the window in front.
+    private(set) var frontWindowID: UUID?
+
+    func isWindowed(_ projectID: UUID) -> Bool { windowed[projectID] != nil }
+
+    /// In the main window or a window of its own.
+    func isOnScreen(_ projectID: UUID) -> Bool { mainProjectID == projectID || windowed[projectID] != nil }
+
+    /// The project in the window in front.
+    var frontProject: Project? { frontWindowID.flatMap(project) ?? selectedProject }
+    var frontProjectID: UUID? { frontProject?.id }
+    /// A page (the Overview, Settings) is in front. They're the main window's.
+    var frontShowsPage: Bool { frontWindowID == nil && showsPage }
+    /// A project on another Mac is in front. They're the main window's too.
+    var frontRemote: RemoteSelection? { frontWindowID == nil ? selectedRemote : nil }
+
+    /// Moves a project out of the main window into one of its own. The
+    /// main window goes to another project, so the two sit side by side.
+    func openInWindow(_ projectID: UUID) {
+        guard project(projectID) != nil else { return }
+        if windowed[projectID] == nil {
+            windowed[projectID] = ProjectWindowState(showsChanges: showsChanges)
+            if mainProjectID == projectID { mainProjectID = mainProject(insteadOf: projectID) }
+            noteUse(projectID)
+            Analytics.capture(.projectWindowOpened)
+        }
+        ProjectWindows.show(projectID)
+    }
+
+    /// What the main window shows once a project has left it: the project
+    /// a worktree came from, or else the first one in the sidebar.
+    private func mainProject(insteadOf projectID: UUID) -> UUID? {
+        if let parent = project(projectID)?.parentID, windowed[parent] == nil { return parent }
+        return listedEntries.first { $0.host == nil && $0.projectID != projectID && windowed[$0.projectID] == nil }?.projectID
+    }
+
+    /// A project's window has closed. The project is back in the sidebar
+    /// like any other; its terminals belong to no window and run on.
+    func windowClosed(_ projectID: UUID) {
+        guard windowed.removeValue(forKey: projectID) != nil else { return }
+        if frontWindowID == projectID { frontWindowID = nil }
+        if commandBarWindowID == projectID { commandBarWindowID = nil; showsCommandBar = false }
+        if newAgentWindowID == projectID { newAgentParentID = nil; newAgentWindowID = nil; newAgentIssue = nil }
+        guard project(projectID) != nil else { return }
+        seenAt[projectID] = .now
+        if mainProjectID == nil, selectedRemote == nil, !showsPage {
+            mainProjectID = projectID
+        } else {
+            closeInactiveTabs()
+        }
+    }
+
+    /// Puts a project back in the main window and shows it there.
+    func moveToMainWindow(_ projectID: UUID) {
+        guard windowed[projectID] != nil else { return }
+        windowClosed(projectID)
+        ProjectWindows.close(projectID)
+        // Once its window has let go of its terminals and pages.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, project(projectID) != nil, windowed[projectID] == nil else { return }
+            selectedProjectID = projectID
+            MainWindow.bringForward()
+        }
+    }
+
+    /// A window came to the front: a project's own, or nil for the main one.
+    func windowCameForward(_ projectID: UUID?) {
+        let id = projectID.flatMap { windowed[$0] != nil ? $0 : nil }
+        if frontWindowID != id { frontWindowID = id }
+    }
+
+    /// Goes to a project because you asked to (a notification, ⌘1 to ⌘9,
+    /// the command bar), and brings the window it's in to the front. A
+    /// project with its own window comes forward by being selected; one
+    /// in the main window needs that window raised over a project's.
+    func go(to projectID: UUID) {
+        selectedProjectID = projectID
+        if windowed[projectID] == nil, frontWindowID != nil { MainWindow.bringForward() }
+    }
+
+    /// Settings, the Overview and the other pages are the main window's,
+    /// so asking for one from a project's window brings the main one up.
+    private func showMainWindowForPage() {
+        if frontWindowID != nil { MainWindow.bringForward() }
+    }
+
+    private func closeWindowsOfMissingProjects() {
+        for id in windowed.keys where indexByID[id] == nil {
+            windowClosed(id)
+            ProjectWindows.close(id)
+        }
+    }
+
+    /// Whether the right panel shows in a project's window, or with nil
+    /// the main one.
+    func showsChanges(in window: UUID?) -> Bool {
+        window.flatMap { windowed[$0]?.showsChanges } ?? showsChanges
+    }
+
+    func setShowsChanges(_ shows: Bool, in window: UUID?) {
+        if let window, windowed[window] != nil {
+            if windowed[window]?.showsChanges != shows { windowed[window]?.showsChanges = shows }
+        } else if showsChanges != shows {
+            showsChanges = shows
+        }
+    }
+
+    /// Whether Past Sessions is open over a window's tab bar.
+    func showsHistory(in window: UUID?) -> Bool {
+        window.flatMap { windowed[$0]?.showsHistory } ?? showsHistory
+    }
+
+    func setShowsHistory(_ shows: Bool, in window: UUID?) {
+        if let window, windowed[window] != nil {
+            if windowed[window]?.showsHistory != shows { windowed[window]?.showsHistory = shows }
+        } else if showsHistory != shows {
+            showsHistory = shows
+        }
     }
 
     // MARK: Fitting a narrow window
@@ -126,6 +280,7 @@ final class AppStore {
     var showsOverview = false {
         didSet {
             if showsOverview {
+                showMainWindowForPage()
                 settingsSection = nil
                 showsUsage = false
                 showsAutomations = false
@@ -155,6 +310,7 @@ final class AppStore {
     var settingsSection: SettingsSection? = AppStore.openingSection {
         didSet {
             if settingsSection != nil {
+                showMainWindowForPage()
                 showsOverview = false
                 showsUsage = false
                 showsAutomations = false
@@ -184,6 +340,7 @@ final class AppStore {
     var showsUsage = false {
         didSet {
             if showsUsage {
+                showMainWindowForPage()
                 showsOverview = false
                 settingsSection = nil
                 showsAutomations = false
@@ -196,6 +353,7 @@ final class AppStore {
     var showsAutomations = false {
         didSet {
             if showsAutomations {
+                showMainWindowForPage()
                 showsOverview = false
                 showsUsage = false
                 settingsSection = nil
@@ -211,12 +369,26 @@ final class AppStore {
     var reviewReveal: ReviewReveal?
     /// True while the ⌘K command bar floats over the window.
     var showsCommandBar = false
+    /// The project window the command bar is open over, or nil for the
+    /// main window.
+    private(set) var commandBarWindowID: UUID?
+
+    /// ⌘K: opens the command bar over the window in front, or closes it.
+    func toggleCommandBar() {
+        if !showsCommandBar { commandBarWindowID = frontWindowID }
+        showsCommandBar.toggle()
+    }
+
+    func showsCommandBar(in window: UUID?) -> Bool { showsCommandBar && commandBarWindowID == window }
     /// True while the welcome fills the window: on first launch, or from
     /// Help > Welcome to Bench.
     var showsWelcome = !UserDefaults.standard.bool(forKey: SetupCheck.seenKey)
         || ProcessInfo.processInfo.environment["BENCH_WELCOME_STEP"] != nil
     /// The project whose New Agent sheet is open.
     var newAgentParentID: UUID?
+    /// The project window the New Agent sheet opens over, or nil for the
+    /// main window.
+    private(set) var newAgentWindowID: UUID?
     /// The GitHub issue the New Agent sheet opens already started from,
     /// when it was opened from the repo's GitHub page.
     var newAgentIssue: GitHubIssue?
@@ -240,13 +412,17 @@ final class AppStore {
 
     /// Opens the New Agent sheet for a project, or for the project a
     /// worktree came from.
-    func startNewAgent(from projectID: UUID? = nil, issue: GitHubIssue? = nil) {
-        if projectID == nil, selectedRemote != nil {
+    /// With no project named, it's for the one in front. The sheet opens
+    /// over the window in front, where the click or shortcut was, unless
+    /// it's said to be the main window's (the sidebar's menus).
+    func startNewAgent(from projectID: UUID? = nil, issue: GitHubIssue? = nil, inMainWindow: Bool = false) {
+        if projectID == nil, frontRemote != nil {
             pendingRemoteAction = .newAgent
             return
         }
-        guard let id = projectID ?? selectedProjectID else { return }
+        guard let id = projectID ?? frontProjectID else { return }
         newAgentIssue = issue
+        newAgentWindowID = inMainWindow ? nil : frontWindowID
         newAgentParentID = rootID(of: id)
     }
 
@@ -255,6 +431,8 @@ final class AppStore {
     /// With another Mac's project on screen, the tasks go to that Mac.
     func startSendTasks(remoteHost: String? = nil) {
         sendTasksHost = remoteHost
+        // The sheet is the main window's.
+        showMainWindowForPage()
         showsSendTasks = true
     }
 
@@ -507,12 +685,13 @@ final class AppStore {
     /// Nothing closes when that's turned off in Settings.
     func closeInactiveTabs(includingSelected: Bool = false) {
         guard closesInactiveTabs else { return }
-        let onScreen = includingSelected ? nil : selectedProjectID.map(rootID(of:))
+        // In the main window or one of its own.
+        let onScreen = Set(([includingSelected ? nil : mainProjectID] + windowed.keys.map { $0 }).compactMap { $0 }.map(rootID(of:)))
         var changed = false
         for index in projects.indices where !projects[index].tabs.isEmpty {
             let project = projects[index]
             let root = rootID(of: project.id)
-            guard root != onScreen, section(of: root) == .inactive else { continue }
+            guard !onScreen.contains(root), section(of: root) == .inactive else { continue }
             // A project you've put in a group stays as you left it.
             if grouping == .custom, groupID(of: ActiveEntry(projectID: root).id) != nil { continue }
             let kept = project.tabs.filter { tabIsWorking($0.id) }
@@ -798,7 +977,7 @@ final class AppStore {
     func openFromCommandBar(_ projectID: UUID) {
         guard let project = project(projectID) else { return }
         showsHistory = false
-        selectedProjectID = projectID
+        go(to: projectID)
         if let tab = project.selectedTab {
             selectTab(tab.id, in: projectID)
             noteUse(projectID)
@@ -833,7 +1012,7 @@ final class AppStore {
 
     func sidebarWorktrees(of projectID: UUID) -> SidebarWorktrees {
         let all = worktrees(of: projectID)
-        let merged = all.filter { isMergedAndIdle($0.id) && $0.id != selectedProjectID }
+        let merged = all.filter { isMergedAndIdle($0.id) && !isOnScreen($0.id) }
         guard merged.count >= 2 else { return SidebarWorktrees(listed: all, merged: [], isFolded: false) }
         let others = all.filter { worktree in !merged.contains { $0.id == worktree.id } }
         let folded = !expandedMerged.contains(projectID)
@@ -1307,7 +1486,7 @@ final class AppStore {
     /// The project Linear's tab opens in from the band or a menu: the one
     /// on screen, or else the first in the sidebar. Nil with no projects.
     var linearHomeID: UUID? {
-        selectedProjectID ?? projects.first(where: { $0.parentID == nil })?.id ?? projects.first?.id
+        frontProjectID ?? projects.first(where: { $0.parentID == nil })?.id ?? projects.first?.id
     }
 
     /// True while the project on screen shows its Linear tab.
@@ -1325,10 +1504,7 @@ final class AppStore {
     /// A tab that shows a page of its own, one to a project: selects the
     /// one there, or adds it after the current tab.
     private func openPageTab(_ kind: TabKind, in projectID: UUID) {
-        showsOverview = false
-        showsUsage = false
-        showsAutomations = false
-        settingsSection = nil
+        // Which also leaves any page (the Overview, Settings) that's over it.
         selectedProjectID = projectID
         update(projectID) { project in
             if let existing = project.tabs.first(where: { $0.kind == kind }) {
@@ -1490,6 +1666,9 @@ final class AppStore {
     /// The file shown by the selected project's current tab, if it's a diff.
     var selectedDiff: FileChange? { selectedProject?.selectedTab?.diff }
 
+    /// The same for any project, for the panel beside it.
+    func openDiff(in projectID: UUID) -> FileChange? { project(projectID)?.selectedTab?.diff }
+
     func closeTab(_ tabID: UUID, in projectID: UUID) {
         update(projectID) { project in
             guard let index = project.tabs.firstIndex(where: { $0.id == tabID }) else { return }
@@ -1524,7 +1703,7 @@ final class AppStore {
     /// Whether the selected project's current tab can get a new shell
     /// beside it: a terminal tab that isn't split already.
     var canSplitSelectedTab: Bool {
-        guard let project = selectedProject, !showsStartPage(project), let tab = project.selectedTab else { return false }
+        guard let project = frontProject, !showsStartPage(project), let tab = project.selectedTab else { return false }
         return tab.isTerminal && project.split(of: tab.id) == nil
     }
 
@@ -1603,7 +1782,7 @@ final class AppStore {
 
     /// Moves typing to the other side of the current tab's pair.
     func switchPane() {
-        guard let project = selectedProject, let tab = project.selectedTab,
+        guard let project = frontProject, let tab = project.selectedTab,
               let partner = project.partner(of: tab.id) else { return }
         selectTab(partner, in: project.id)
     }
@@ -1691,8 +1870,9 @@ final class AppStore {
 
     /// Moves the tab selection by `offset`, wrapping around.
     /// A split counts as one stop.
-    func cycleTab(by offset: Int) {
-        guard let project = selectedProject else { return }
+    /// In the project given, or the one in the window in front.
+    func cycleTab(by offset: Int, in projectID: UUID? = nil) {
+        guard let project = projectID.map(project) ?? frontProject else { return }
         let stops = project.tabStops
         guard !stops.isEmpty else { return }
         let current = project.selectedTab.map { project.split(of: $0.id)?.first ?? $0.id }

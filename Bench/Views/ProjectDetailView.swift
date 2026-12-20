@@ -81,6 +81,7 @@ private struct TabContent: View {
     @Environment(RepoMonitors.self) private var monitors
     @Environment(PreviewPages.self) private var previews
     @Environment(FileListMonitors.self) private var files
+    @Environment(\.projectWindowID) private var windowID
     let project: Project
     let tab: TabRecord
     var isFocused = true
@@ -144,6 +145,9 @@ private struct TabContent: View {
                     LocalChatView(tab: tab, projectID: project.id)
                         .id(tab.id)
                         .environment(\.tabHasKeys, isFocused)
+                        // The kept view is outside this window's views,
+                        // so it's told which window it's in by hand.
+                        .environment(\.projectWindowID, windowID)
                         .overlay(alignment: .top) {
                             StoppedByRestartBanner(tabID: tab.id, session: session)
                                 .padding(.top, 12)
@@ -599,7 +603,7 @@ private struct LocalChatView: View {
         let store = store
         return StepFileProject(name: project.name,
                                icon: AnyView(ProjectIcon(project: project, image: icons.image(for: project), size: 13)),
-                               open: { store.selectedProjectID = id })
+                               open: { store.go(to: id) })
     }
 }
 
@@ -819,6 +823,7 @@ private struct TabReorderDelegate: DropDelegate {
 /// (`remoteMenu` in RemoteProjectView), so keep the two in step.
 private struct NewTabMenu: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
     @Environment(TabShortcuts.self) private var shortcuts
     @Environment(TerminalManager.self) private var terminals
     let project: Project
@@ -885,7 +890,7 @@ private struct NewTabMenu: View {
                     ProjectAccountMenuItems(projectID: project.id)
                 }
             }
-            Button("Past Sessions…") { store.showsHistory = true }
+            Button("Past Sessions…") { store.setShowsHistory(true, in: windowID) }
             Button("Edit Shortcuts…") { store.settingsSection = .shortcuts }
         } label: {
             Image(benchSymbol: "plus")
@@ -918,8 +923,9 @@ private struct NewTabMenu: View {
         .accessibilityLabel("New Tab")
         .accessibilityValue(accounts.hasSeveral ? newTabAccount.name : "")
         .help(help)
-        .popover(isPresented: $store.showsHistory, arrowEdge: .bottom) {
-            HistoryPopover(project: project) { store.showsHistory = false }
+        .popover(isPresented: Binding(get: { store.showsHistory(in: windowID) },
+                                      set: { store.setShowsHistory($0, in: windowID) }), arrowEdge: .bottom) {
+            HistoryPopover(project: project) { store.setShowsHistory(false, in: windowID) }
         }
     }
 }

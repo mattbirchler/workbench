@@ -23,7 +23,7 @@ struct ChangesPanel: View {
                 if snapshot.isRepository {
                     ChangesList(
                         snapshot: snapshot.changesSnapshot(branches: monitor.branches, chosenBase: project.baseRef),
-                        selectedDiffID: store.selectedDiff?.id,
+                        selectedDiffID: store.openDiff(in: project.id)?.id,
                         openDiff: { store.openDiff($0, in: project.id) },
                         refresh: {
                             monitor.refresh()
@@ -121,7 +121,7 @@ struct ChangesPanel: View {
             guard count > 0 else { return nil }
             return OtherProjectChanges(id: id, name: other.name, icon: AnyView(ProjectIcon(project: other, image: icons.image(for: other), size: 14)),
                                        files: count, lastEdit: files.values.max() ?? .distantPast) {
-                store.selectedProjectID = id
+                store.go(to: id)
             }
         }
         .sorted { $0.lastEdit > $1.lastEdit }

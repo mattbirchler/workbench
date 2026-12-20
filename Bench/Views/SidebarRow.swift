@@ -47,6 +47,8 @@ struct SidebarRowModel {
     /// Where the ticket lives, "Linear" or "GitHub", for its tooltip.
     var ticketService = "Linear"
     var notifiesPhone = false
+    /// The project is in a window of its own, and a click goes to it.
+    var isWindowed = false
     /// The number shown while Command is held, in place of the activity mark.
     var shortcut: Int?
     /// Set while the name is being edited in place.
@@ -385,6 +387,13 @@ struct SidebarRowBody: View {
                 // The name keeps its room next to the pill, which truncates instead.
                 .layoutPriority(model.macName == nil && ticket == nil ? 0 : 1)
                 .help(model.nameHelp ?? model.name)
+            if model.isWindowed {
+                Image(benchSymbol: "macwindow.on.rectangle")
+                    .font(.ui(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .help("In a window of its own. Click to go to it")
+                    .accessibilityLabel("In a window of its own")
+            }
             if model.notifiesPhone {
                 Image(benchSymbol: "bell.fill")
                     .font(.ui(size: 9, weight: .semibold))

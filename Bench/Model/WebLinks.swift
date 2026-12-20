@@ -106,7 +106,7 @@ enum WebLinks {
     /// In a new browser tab beside the current one. False when there's no
     /// project on this Mac on screen to open it in.
     private static func openInWorkbench(_ url: URL) -> Bool {
-        guard let store, let project = store.selectedProject, store.selectedRemote == nil else { return false }
+        guard let store, let project = store.frontProject, store.frontRemote == nil else { return false }
         store.openBrowserTab(url, in: project.id)
         return true
     }
@@ -182,7 +182,7 @@ extension WebLinks {
     }
 
     private static var canOpenInWorkbench: Bool {
-        store?.selectedProject != nil && store?.selectedRemote == nil
+        store?.frontProject != nil && store?.frontRemote == nil
     }
 
     private static var defaultBrowserID: String? {

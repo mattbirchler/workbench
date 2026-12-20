@@ -826,7 +826,7 @@ final class BenchCommandRunner {
         let home = try? home(call)
         let target = try call.arguments.positional.first.map { try find($0, home: home) } ?? self.home(call)
         let project = try project(target)
-        store.selectedProjectID = project.id
+        store.go(to: project.id)
         NSApp.activate()
         return "\(label(project)) is in front in Workbench."
     }

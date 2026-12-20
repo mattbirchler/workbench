@@ -11,16 +11,16 @@ struct AppActions {
 
     func newTab(_ kind: TabKind) {
         // A project on another Mac: its view starts the tab there.
-        if store.selectedRemote != nil {
+        if store.frontRemote != nil {
             store.pendingRemoteAction = kind == .shell ? .shell : .claudeTab
             return
         }
-        guard let id = store.selectedProjectID else { return }
+        guard let id = store.frontProjectID else { return }
         store.addTab(kind, to: id)
     }
 
     /// A project on this Mac is on screen, to show the GitHub page of.
-    var canOpenGitHub: Bool { store.selectedRemote == nil && store.selectedProjectID != nil }
+    var canOpenGitHub: Bool { store.frontRemote == nil && store.frontProjectID != nil }
 
     /// Linear is connected, and there's a project here to hold its tab.
     var canOpenLinear: Bool { LinearAccount.shared.isConnected && store.linearHomeID != nil }
@@ -34,7 +34,7 @@ struct AppActions {
 
     /// Shows the open issues and pull requests of the project on screen.
     func openGitHub() {
-        guard store.selectedRemote == nil, let id = store.selectedProjectID else { return }
+        guard store.frontRemote == nil, let id = store.frontProjectID else { return }
         store.openGitHub(in: id)
     }
 
@@ -43,7 +43,7 @@ struct AppActions {
     /// still a new Claude tab. Another Mac's project has no such page,
     /// and starts Claude there as before.
     func newTab() {
-        guard store.selectedRemote == nil, let project = store.selectedProject else {
+        guard store.frontRemote == nil, let project = store.frontProject else {
             newTab(.agent)
             return
         }
@@ -61,28 +61,36 @@ struct AppActions {
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
         // What's in front closes first: Settings, the Overview or Usage, then the
         // New Tab page. The tab underneath isn't the one you're looking at.
-        if store.settingsSection != nil {
-            store.settingsSection = nil
-            return
+        // In a project's own window there are no pages, only its tabs.
+        if store.frontWindowID == nil {
+            if store.settingsSection != nil {
+                store.settingsSection = nil
+                return
+            }
+            if store.showsOverview {
+                store.showsOverview = false
+                return
+            }
+            if store.showsAutomations {
+                store.showsAutomations = false
+                return
+            }
+            if store.showsUsage {
+                store.showsUsage = false
+                return
+            }
         }
-        if store.showsOverview {
-            store.showsOverview = false
-            return
-        }
-        if store.showsAutomations {
-            store.showsAutomations = false
-            return
-        }
-        if store.showsUsage {
-            store.showsUsage = false
-            return
-        }
-        guard store.selectedRemote == nil, let project = store.selectedProject else { return }
-        if store.showsStartPage(project) {
+        guard store.frontRemote == nil, let project = store.frontProject else { return }
+        if store.showsStartPage(project), !project.tabs.isEmpty {
             store.closeStartPage(project.id)
             return
         }
-        guard let tab = project.selectedTab else { return }
+        guard let tab = project.selectedTab, !store.showsStartPage(project) else {
+            // With no tab left to close, ⌘W closes a project's own window,
+            // as it would any window. The project goes back to the sidebar.
+            if let window = store.frontWindowID { ProjectWindows.close(window) }
+            return
+        }
         guard FileDrafts.shared.confirmLosing([project.fileURL(of: tab)].compactMap { $0 }) else { return }
         guard terminals.confirmClose(tab) else { return }
         store.closeTab(tab.id, in: project.id)
@@ -90,8 +98,8 @@ struct AppActions {
 
     /// The file in the current tab, if it's a file tab in front.
     private var currentFile: URL? {
-        guard !store.showsPage, store.selectedRemote == nil,
-              let project = store.selectedProject, !store.showsStartPage(project),
+        guard !store.frontShowsPage, store.frontRemote == nil,
+              let project = store.frontProject, !store.showsStartPage(project),
               let tab = project.selectedTab else { return nil }
         return project.fileURL(of: tab)
     }
@@ -99,7 +107,7 @@ struct AppActions {
     /// The file tab in front in a project on another Mac, if that's
     /// what's showing.
     private var currentRemoteFile: RemoteFileDrafts.File? {
-        guard !store.showsPage, let remote = store.selectedRemote, let macs = RemoteFileDrafts.shared.macs,
+        guard !store.frontShowsPage, let remote = store.frontRemote, let macs = RemoteFileDrafts.shared.macs,
               case .file(let path) = macs.openTabs[RemoteMacs.key(host: remote.host, projectID: remote.projectID)]
         else { return nil }
         return .init(host: remote.host, projectID: remote.projectID, path: path)
@@ -125,7 +133,7 @@ struct AppActions {
     /// can show a chat. Nil behind a page (Overview, Settings), the start
     /// page, or a project on another Mac, so a tab never changes out of sight.
     private var chatToggleTab: (project: Project, tab: TabRecord)? {
-        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+        guard store.frontRemote == nil, !store.frontShowsPage, let project = store.frontProject,
               !store.showsStartPage(project), let tab = project.selectedTab, canShowChat(tab) else { return nil }
         return (project, tab)
     }
@@ -153,8 +161,8 @@ struct AppActions {
     /// The chat ⌘I goes to. Nil when none is on screen: a page (Overview,
     /// Settings), the start page, or a tab that isn't Claude's.
     private func composerTarget(macs: RemoteMacs) -> ComposerTarget? {
-        guard !store.showsPage else { return nil }
-        if let remote = store.selectedRemote {
+        guard !store.frontShowsPage else { return nil }
+        if let remote = store.frontRemote {
             // The tab the remote project shows: the one last opened, or
             // its first session when none has been picked yet.
             let sessions = macs.client(for: remote.host)?.snapshot?.projects.first { $0.id == remote.projectID }?.sessions ?? []
@@ -164,7 +172,7 @@ struct AppActions {
             default: return nil
             }
         }
-        guard let project = store.selectedProject, !store.showsStartPage(project),
+        guard let project = store.frontProject, !store.showsStartPage(project),
               let tab = project.selectedTab else { return nil }
         if canShowChat(tab) { return .local(project: project, tab: tab) }
         // From the other pane of a split (a shell, a browser page), it
@@ -209,7 +217,7 @@ struct AppActions {
     /// The Claude tab on screen that's working: the current tab, or the
     /// other half of its split.
     private var workingClaudeTab: UUID? {
-        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+        guard store.frontRemote == nil, !store.frontShowsPage, let project = store.frontProject,
               let tab = project.selectedTab else { return nil }
         return [tab.id, project.partner(of: tab.id)].compactMap { $0 }.first { id in
             terminals.existingSession(id).map { $0.isAgent && $0.claudeState == .working } ?? false
@@ -227,7 +235,7 @@ struct AppActions {
     /// The browser tab you're looking at: the current tab, which is the
     /// focused side when it's split.
     var browserTab: TabRecord? {
-        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+        guard store.frontRemote == nil, !store.frontShowsPage, let project = store.frontProject,
               !store.showsStartPage(project), let tab = project.selectedTab, tab.kind == .preview else { return nil }
         return tab
     }
@@ -236,25 +244,25 @@ struct AppActions {
     /// its split.
     private var browserTabOnScreen: TabRecord? {
         if let tab = browserTab { return tab }
-        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+        guard store.frontRemote == nil, !store.frontShowsPage, let project = store.frontProject,
               !store.showsStartPage(project), let tab = project.selectedTab,
               let partner = project.partner(of: tab.id) else { return nil }
         return project.tabs.first { $0.id == partner && $0.kind == .preview }
     }
 
     /// Browser tabs are for projects on this Mac.
-    var canOpenBrowserTab: Bool { store.selectedRemote == nil && store.selectedProjectID != nil }
+    var canOpenBrowserTab: Bool { store.frontRemote == nil && store.frontProjectID != nil }
 
     /// An empty browser tab, with the cursor in its address field.
     func newBrowserTab() {
-        guard canOpenBrowserTab, let id = store.selectedProjectID else { return }
+        guard canOpenBrowserTab, let id = store.frontProjectID else { return }
         store.openBrowserTab(in: id)
     }
 
     /// Puts the cursor in the address field of the browser tab on screen.
     /// With none on screen, opens a new one.
     func openLocation(in previews: PreviewPages) {
-        guard let tab = browserTabOnScreen, let project = store.selectedProject else {
+        guard let tab = browserTabOnScreen, let project = store.frontProject else {
             newBrowserTab()
             return
         }
@@ -273,19 +281,19 @@ struct AppActions {
 
     /// The pull request for the project on screen, here or on another Mac.
     func pullRequestURL(in pullRequests: PullRequests, macs: RemoteMacs) -> URL? {
-        if let remote = store.selectedRemote {
+        if let remote = store.frontRemote {
             return macs.client(for: remote.host)?.snapshot?.projects.first { $0.id == remote.projectID }?.pullRequest?.url
         }
-        return store.selectedProjectID.flatMap { pullRequests.info[$0]?.url }
+        return store.frontProjectID.flatMap { pullRequests.info[$0]?.url }
     }
 
     /// The menu and ⌘K title, with the number like the right-click menu's.
     func pullRequestTitle(in pullRequests: PullRequests, macs: RemoteMacs) -> String {
         let number: Int?
-        if let remote = store.selectedRemote {
+        if let remote = store.frontRemote {
             number = macs.client(for: remote.host)?.snapshot?.projects.first { $0.id == remote.projectID }?.pullRequest?.number
         } else {
-            number = store.selectedProjectID.flatMap { pullRequests.info[$0]?.number }
+            number = store.frontProjectID.flatMap { pullRequests.info[$0]?.number }
         }
         return number.map { "Open Pull Request #\($0)" } ?? "Open Pull Request"
     }
@@ -299,15 +307,15 @@ struct AppActions {
 
     /// Opens a new shell beside the current tab.
     func split(_ axis: TabSplit.Axis) {
-        guard canSplit, let project = store.selectedProject, let tab = project.selectedTab else { return }
+        guard canSplit, let project = store.frontProject, let tab = project.selectedTab else { return }
         store.splitTab(tab.id, in: project.id, axis: axis)
     }
 
-    var canSplit: Bool { store.selectedRemote == nil && !store.showsPage && store.canSplitSelectedTab }
+    var canSplit: Bool { store.frontRemote == nil && !store.frontShowsPage && store.canSplitSelectedTab }
 
     /// The current tab's split, if it has one and it's on screen.
     private var currentSplit: (project: Project, tab: TabRecord)? {
-        guard store.selectedRemote == nil, !store.showsPage, let project = store.selectedProject,
+        guard store.frontRemote == nil, !store.frontShowsPage, let project = store.frontProject,
               !store.showsStartPage(project), let tab = project.selectedTab, project.split(of: tab.id) != nil else { return nil }
         return (project, tab)
     }
@@ -327,8 +335,8 @@ struct AppActions {
     /// The folder of the project or worktree on screen, for opening it in
     /// your editor. Projects on another Mac have none here.
     private var folderOnScreen: URL? {
-        guard store.selectedRemote == nil, !store.showsPage else { return nil }
-        return store.selectedProject?.url
+        guard store.frontRemote == nil, !store.frontShowsPage else { return nil }
+        return store.frontProject?.url
     }
 
     var canOpenInEditor: Bool { folderOnScreen != nil }
@@ -340,12 +348,35 @@ struct AppActions {
         Editors.open(folderOnScreen)
     }
 
+    /// The project File > Open in New Window moves: the one in front, when
+    /// it's a project on this Mac showing in the main window.
+    private var projectForNewWindow: Project? {
+        guard store.frontWindowID == nil, !store.showsPage, store.selectedRemote == nil else { return nil }
+        return store.selectedProject
+    }
+
+    var canToggleProjectWindow: Bool { store.frontWindowID != nil || projectForNewWindow != nil }
+
+    var projectWindowTitle: String {
+        store.frontWindowID != nil ? "Move Project Back to Main Window" : "Open Project in New Window"
+    }
+
+    /// Moves the project in front into a window of its own, or from its
+    /// own window back into the main one.
+    func toggleProjectWindow() {
+        if let window = store.frontWindowID {
+            store.moveToMainWindow(window)
+        } else if let project = projectForNewWindow {
+            store.openInWindow(project.id)
+        }
+    }
+
     func openSettings() {
         store.settingsSection = store.settingsSection ?? .general
     }
 
     /// With another Mac's project on screen, the tasks go to that Mac.
-    func startSendTasks() { store.startSendTasks(remoteHost: store.selectedRemote?.host) }
+    func startSendTasks() { store.startSendTasks(remoteHost: store.frontRemote?.host) }
 
     func showOverview(from source: AppStore.OverviewSource) { store.showOverview(from: source) }
 
@@ -354,6 +385,10 @@ struct AppActions {
     func showAutomations() { store.showsAutomations = true }
 
     func showPastSessions() {
+        if let window = store.frontWindowID {
+            store.setShowsHistory(true, in: window)
+            return
+        }
         store.showsOverview = false
         store.showsUsage = false
         store.showsAutomations = false
@@ -369,9 +404,9 @@ struct AppActions {
             NSSound.beep()
             return
         }
-        let current = store.showsPage ? nil : store.selectedProject?.selectedTab?.id
+        let current = store.frontShowsPage ? nil : store.frontProject?.selectedTab?.id
         let next = queue.firstIndex { $0.tab.id == current }.map { queue[($0 + 1) % queue.count] } ?? queue[0]
-        store.selectedProjectID = next.project.id
+        store.go(to: next.project.id)
         store.selectTab(next.tab.id, in: next.project.id)
     }
 
@@ -416,6 +451,10 @@ struct AppActions {
                                                 shortcut: "⇧⌘E", keywords: ["editor", "code", "ide", "worktree", "folder"]) { openInEditor() })
             }
         }
+        if canToggleProjectWindow {
+            actions.append(CommandBarAction(id: "project-window", title: projectWindowTitle, symbol: "macwindow.on.rectangle",
+                                            shortcut: "⌃⌘N", keywords: ["window", "pop out", "detach", "separate", "side by side"]) { toggleProjectWindow() })
+        }
         actions.append(CommandBarAction(id: "send-tasks", title: "Brain Dump…",
                                         symbol: "brain", shortcut: "⌥⌘N",
                                         keywords: ["send tasks", "agents", "worktree", "split", "several projects"]) { startSendTasks() })
@@ -440,11 +479,11 @@ struct AppActions {
         }
         actions.append(CommandBarAction(id: "next-needing-you", title: "Next Session Needing You", symbol: "bell",
                                         shortcut: "⌘J", keywords: ["waiting", "attention"]) { jumpToNextNeedingYou() })
-        if store.selectedProjectID != nil {
+        if store.frontProjectID != nil {
             actions.append(CommandBarAction(id: "past-sessions", title: "Past Sessions", symbol: "clock.arrow.circlepath",
                                             shortcut: "⌘Y", keywords: ["history", "resume"]) { showPastSessions() })
         }
-        actions.append(CommandBarAction(id: "changes", title: store.showsChanges ? "Hide Changes" : "Show Changes",
+        actions.append(CommandBarAction(id: "changes", title: store.showsChanges(in: store.frontWindowID) ? "Hide Changes" : "Show Changes",
                                         symbol: "sidebar.right", shortcut: "⌥⌘0", keywords: ["diff", "panel"]) { store.toggleChanges() })
         actions.append(CommandBarAction(id: "usage", title: "Usage and Costs", symbol: "chart.bar",
                                         shortcut: "⇧⌘U", keywords: ["tokens", "spend"]) { showUsage() })

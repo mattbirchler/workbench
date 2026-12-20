@@ -217,7 +217,7 @@ private struct ServerRow: View {
 
     /// The preview tab already showing this server, in the project on screen.
     private var openTab: TabRecord? {
-        store.selectedProject?.tabs.first { tab in
+        store.project(projectID)?.tabs.first { tab in
             guard tab.kind == .preview, let open = tab.pageURL ?? tab.previewURL else { return false }
             return open.port == server.port.port && (open.host().map(BrowserAddress.isLocal) ?? false)
         }
@@ -303,6 +303,7 @@ private struct ArtifactRow: View {
     @Environment(\.companionPalette) private var palette
     @Environment(AppStore.self) private var store
     @AppStorage(ArtifactLinks.targetKey) private var target = ""
+    @Environment(\.projectWindowID) private var windowID
     let link: ArtifactLink
     let opensInTabs: Bool
     @State private var isHovering = false
@@ -310,7 +311,7 @@ private struct ArtifactRow: View {
     /// The tab this page is open in, in the project on screen.
     private var openTab: TabRecord? {
         guard opensInTabs, let url = URL(string: link.url) else { return nil }
-        return store.selectedProject?.tabs.first { $0.kind == .preview && ($0.pageURL ?? $0.previewURL) == url }
+        return (windowID.flatMap(store.project) ?? store.selectedProject)?.tabs.first { $0.kind == .preview && ($0.pageURL ?? $0.previewURL) == url }
     }
 
     /// A file on another Mac can't open from here.

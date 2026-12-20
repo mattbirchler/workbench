@@ -102,9 +102,10 @@ enum SidebarShortcuts {
         guard all.indices.contains(index) else { return }
         switch all[index] {
         case .local(let id):
-            store.selectedProjectID = id
+            store.go(to: id)
         case .remote(let host, let id):
             store.selectedRemote = RemoteSelection(host: host, projectID: id)
+            if store.frontWindowID != nil { MainWindow.bringForward() }
         }
     }
 

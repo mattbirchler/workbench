@@ -260,9 +260,10 @@ extension View {
     /// Draws the toast stack centered at the top of the window, cleanly below
     /// the 40pt top band. Put it once on the window's root (after overlays like
     /// the picture viewer so toasts float above them too).
-    func showsToasts(in toasts: Toasts = .shared) -> some View {
+    /// With more than one window, `isFront` keeps them to the one in front.
+    func showsToasts(in toasts: Toasts = .shared, isFront: Bool = true) -> some View {
         overlay(alignment: .top) {
-            ToastHost(toasts: toasts, isSheet: false, topInset: WindowChrome.bandHeight + 8)
+            ToastHost(toasts: toasts, isSheet: false, topInset: WindowChrome.bandHeight + 8, isFront: isFront)
                 .ignoresSafeArea(.container, edges: .top)
         }
     }
@@ -281,10 +282,11 @@ private struct ToastHost: View {
     let toasts: Toasts
     let isSheet: Bool
     let topInset: CGFloat
+    var isFront = true
     @State private var hostID = UUID()
 
     private var visible: [Toasts.Toast] {
-        toasts.shouldRender(hostID: hostID, isSheet: isSheet) ? toasts.items : []
+        isFront && toasts.shouldRender(hostID: hostID, isSheet: isSheet) ? toasts.items : []
     }
 
     var body: some View {

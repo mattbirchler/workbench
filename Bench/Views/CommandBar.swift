@@ -235,8 +235,8 @@ private struct CommandBarView: View {
             projects.append(contentsOf: store.worktrees(of: project.id))
         }
         // The project you're already in goes last while the field is empty.
-        if query.isEmpty, !store.showsPage, store.selectedRemote == nil,
-           let current = store.selectedProjectID, let index = projects.firstIndex(where: { $0.id == current }) {
+        if query.isEmpty, !store.frontShowsPage, store.frontRemote == nil,
+           let current = store.frontProjectID, let index = projects.firstIndex(where: { $0.id == current }) {
             projects.append(projects.remove(at: index))
         }
         items.append(contentsOf: projects.map(CommandBarItem.project))
@@ -281,6 +281,8 @@ private struct CommandBarView: View {
         case .remote(let entry):
             if let host = entry.host {
                 store.selectedRemote = RemoteSelection(host: host, projectID: entry.projectID)
+                // Another Mac's projects show in the main window.
+                if store.frontWindowID != nil { MainWindow.bringForward() }
             }
         case .action(let action):
             action.run()

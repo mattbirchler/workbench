@@ -368,7 +368,7 @@ enum AutomationRunner {
     /// may have a pull request open.
     static func tidy(_ run: AutomationRun, store: AppStore, terminals: TerminalManager, snapshots: CompanionSnapshots) async -> Bool {
         guard let projectID = run.projectID, let project = store.project(projectID), project.isWorktree,
-              let branch = project.branch, store.selectedProjectID != projectID else { return false }
+              let branch = project.branch, !store.isOnScreen(projectID) else { return false }
         let busy = project.tabs.contains { tab in
             guard tab.kind == .agent, let live = CompanionSnapshots.session(for: tab, terminals: terminals) else { return false }
             return [.working, .remoteWorking, .waiting].contains(live.activity)

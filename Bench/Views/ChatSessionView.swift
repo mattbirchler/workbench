@@ -336,6 +336,7 @@ private struct ChatBody: View {
 
     @Environment(\.companionPalette) private var palette
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
     /// Set where a turn's changes can be shown, as for this Mac's own tabs.
     @Environment(\.turnReview) private var turnReview
     @AppStorage(LastTurn.shownKey) private var showsLastTurn = true
@@ -574,9 +575,13 @@ private struct ChatBody: View {
         case .prints:
             break  // Sent like any message.
         case .resume:
-            store.showsOverview = false
-            store.showsUsage = false
-            store.showsHistory = true
+            if windowID != nil {
+                store.setShowsHistory(true, in: windowID)
+            } else {
+                store.showsOverview = false
+                store.showsUsage = false
+                store.showsHistory = true
+            }
         case .usage:
             store.showsUsage = true
         case .status:
@@ -656,7 +661,7 @@ private struct ChatBody: View {
                     .transition(ChatMotion.card)
                 }
                 // The right panel shows these too, so only while it's hidden.
-                if !store.showsChanges {
+                if !store.showsChanges(in: windowID) {
                     if let items = session.checklist, !items.isEmpty {
                         ChatChecklistBar(items: items, session: session, agents: session.pinnedAgents)
                         .transition(ChatMotion.card)

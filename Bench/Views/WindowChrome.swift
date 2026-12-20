@@ -138,6 +138,7 @@ struct WindowTrailingButtons: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(\.isNarrowWindow) private var isNarrow
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
         // Feedback is also in the Help menu, so it gives way in a narrow window.
@@ -149,10 +150,10 @@ struct WindowTrailingButtons: View {
             .accessibilityLabel("Send Feedback")
         }
         BarButton(symbol: "sidebar.right") {
-            store.toggleChanges()
+            store.toggleChanges(in: windowID)
         }
-        .help(store.showsChanges ? "Hide the right panel (⌥⌘0)" : "Show the right panel (⌥⌘0)")
-        .accessibilityLabel(store.showsChanges ? "Hide Right Panel" : "Show Right Panel")
+        .help(store.showsChanges(in: windowID) ? "Hide the right panel (⌥⌘0)" : "Show the right panel (⌥⌘0)")
+        .accessibilityLabel(store.showsChanges(in: windowID) ? "Hide Right Panel" : "Show Right Panel")
     }
 }
 

@@ -328,9 +328,14 @@ enum CardBand {
 /// then (the icons' column is too thin for them).
 struct CardBandLeading: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
-        if store.sidebarVisibility == .detailOnly {
+        if windowID != nil {
+            // A project's own window has no sidebar, so only the traffic
+            // lights sit here, at the window's edge and not past a rail.
+            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4 - TerminalCard.margin)
+        } else if store.sidebarVisibility == .detailOnly {
             Spacer().frame(width: WindowChrome.trafficLightsWidth - 4 - CardBand.topInset)
             SidebarBandButtons()
             Divider().frame(height: 16).padding(.horizontal, 4)
@@ -342,9 +347,10 @@ struct CardBandLeading: View {
 /// the right panel is hidden (when it's open they sit over it).
 struct CardBandTrailing: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
-        if !store.showsChanges {
+        if !store.showsChanges(in: windowID) {
             Divider().frame(height: 16).padding(.horizontal, 4)
             WindowTrailingButtons()
         }

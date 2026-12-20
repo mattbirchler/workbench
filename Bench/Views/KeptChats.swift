@@ -29,8 +29,16 @@ final class KeptChats {
     /// between, not every chat that's been open today.
     static let limit = 6
 
-    /// Where the chats live (see `ChatDeck`).
-    weak var deck: NSView?
+    /// Where the chats live (see `ChatDeck`): one deck to a window, the
+    /// main one and each project's own.
+    private let decks = NSHashTable<NSView>.weakObjects()
+
+    func add(deck: NSView) { decks.add(deck) }
+
+    private func deck(in window: NSWindow?) -> NSView? {
+        guard let window else { return nil }
+        return decks.allObjects.first { $0.window === window }
+    }
     /// What the window gives its views, for the chats to be given too.
     /// Set after the first panes are made, at launch.
     var environment: SharedEnvironment? {
@@ -90,7 +98,9 @@ final class KeptChats {
     /// `fading` is for a chat turned on over its terminal, which fades
     /// in; one you come back to by its project or tab is simply there.
     func place(_ view: NSView, over pane: NSView, fading: Bool = false) {
-        guard let deck, deck.window != nil, deck.window === pane.window else { return }
+        // The deck of the pane's window. A chat whose project moves to
+        // another window moves to that window's deck, still whole.
+        guard let deck = deck(in: pane.window) else { return }
         let arriving = view.superview !== deck || view.isHidden
         if view.superview !== deck { deck.addSubview(view) }
         // Inside the card's border, which this would cover otherwise:
@@ -113,7 +123,10 @@ final class KeptChats {
 
     /// Sets a chat aside when its pane lets go of it: hidden, at the size
     /// it had, so its text isn't laid out again for nothing.
-    func setAside(_ view: NSView) {
+    /// `window` is the one the pane is leaving. A chat that has already
+    /// gone to another window's pane is that pane's now, and stays shown.
+    func setAside(_ view: NSView, leaving window: NSWindow? = nil) {
+        if let window, let now = view.window, now !== window { return }
         guard let tabID = views.first(where: { $0.value === view })?.key else { return }
         states[tabID]?.isShown = false
         if let responder = view.window?.firstResponder as? NSView, responder.isDescendant(of: view) {
@@ -232,7 +245,7 @@ struct KeptChatHost<Chat: View>: NSViewRepresentable {
             guard window != nil, !isLeaving else { return }
             if wanted == nil { wanted = make() }
             if wanted !== current {
-                if let current { KeptChats.shared.setAside(current) }
+                if let current { KeptChats.shared.setAside(current, leaving: window) }
                 current = wanted
             }
             if let current { KeptChats.shared.place(current, over: self, fading: fades) }
@@ -262,7 +275,7 @@ struct KeptChatHost<Chat: View>: NSViewRepresentable {
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow == nil {
                 isLeaving = true
-                if let current { KeptChats.shared.setAside(current) }
+                if let current { KeptChats.shared.setAside(current, leaving: window) }
                 current = nil
             }
             super.viewWillMove(toWindow: newWindow)
@@ -277,7 +290,7 @@ struct KeptChatHost<Chat: View>: NSViewRepresentable {
 struct ChatDeck: NSViewRepresentable {
     func makeNSView(context: Context) -> Deck {
         let deck = Deck()
-        KeptChats.shared.deck = deck
+        KeptChats.shared.add(deck: deck)
         return deck
     }
 

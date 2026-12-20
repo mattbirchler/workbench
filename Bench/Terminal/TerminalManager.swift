@@ -561,7 +561,7 @@ final class TerminalManager {
     init(store: AppStore) {
         self.store = store
         notifier.openTab = { [weak self] tabID, projectID in
-            self?.store?.selectedProjectID = projectID
+            self?.store?.go(to: projectID)
             self?.store?.selectTab(tabID, in: projectID)
             NSApp.activate()
         }

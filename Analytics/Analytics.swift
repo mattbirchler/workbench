@@ -72,6 +72,8 @@ enum Analytics {
         /// menu, command_bar, menu_bar or notification).
         case overviewOpened = "overview_opened"
         case artifactOpened = "artifact_opened"
+        /// A project was moved into a window of its own.
+        case projectWindowOpened = "project_window_opened"
         case artifactTargetChosen = "artifact_target_chosen"
         case agentStarted = "agent_started"
         case agentRemoved = "agent_removed"

@@ -209,10 +209,29 @@ final class RepoMonitors {
         return monitor
     }
 
-    /// Only the selected project's repo is watched; others refresh when selected.
+    /// The project the main window watches.
+    @ObservationIgnored private var focused: UUID?
+    /// Projects in windows of their own, watched for as long as they are.
+    @ObservationIgnored var windowed: Set<UUID> = [] {
+        didSet { if windowed != oldValue { watch() } }
+    }
+
+    /// Only the repos on screen are watched: the main window's project and
+    /// any in windows of their own. Others refresh when selected.
     func focus(on projectID: UUID?) {
-        for (id, monitor) in monitors where id != projectID { monitor.stopWatching() }
-        if let projectID, let monitor = monitors[projectID] { monitor.startWatching() }
+        // A project's own window asking doesn't take the main window's turn.
+        if let projectID, windowed.contains(projectID) {
+            monitors[projectID]?.startWatching()
+            return
+        }
+        focused = projectID
+        watch()
+    }
+
+    private func watch() {
+        for (id, monitor) in monitors {
+            if id == focused || windowed.contains(id) { monitor.startWatching() } else { monitor.stopWatching() }
+        }
     }
 
     func prune(keeping ids: Set<UUID>) {

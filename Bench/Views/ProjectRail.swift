@@ -90,6 +90,24 @@ private struct RailProjectButton: View {
                         .strokeBorder(Theme.accent, lineWidth: 2)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if store.isWindowed(project.id) {
+                    Image(benchSymbol: "macwindow.on.rectangle")
+                        .font(.ui(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(2)
+                        .background(Circle().fill(.background))
+                        .offset(x: 3, y: 3)
+                        .accessibilityLabel("In a window of its own")
+                }
+            }
+            .contextMenu {
+                if store.isWindowed(project.id) {
+                    Button("Move Back to Main Window") { store.moveToMainWindow(project.id) }
+                } else {
+                    Button("Open in New Window") { store.openInWindow(project.id) }
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if activity != .idle {
                     ActivityIndicator(activity: activity, size: 10)

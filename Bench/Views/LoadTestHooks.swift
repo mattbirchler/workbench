@@ -37,6 +37,9 @@ import QuartzCore
 /// - `tabs-request`: a number of steps. Each one selects the next tab in
 ///   the open project, as a click on it does. Frame times go to
 ///   `scroll-results.txt` under the label `tabs`.
+/// - `window-request`: moves projects into windows of their own and
+///   back, and runs menu items against the window in front (see
+///   `windowRequest`).
 /// - `activity-request`: a number of steps. Each one flips an agent tab in
 ///   a project that isn't selected between working and done, the way a
 ///   background agent's hooks do. Frame times go to `scroll-results.txt`
@@ -114,9 +117,86 @@ final class LoadTestHooks: NSObject {
         if link == nil, let steps = take("switch-request").flatMap(Int.init) { startSwitch(steps: steps) }
         if link == nil, let steps = take("activity-request").flatMap(Int.init) { startActivity(steps: steps) }
         if link == nil, let steps = take("tabs-request").flatMap(Int.init) { startTabs(steps: steps) }
+        if let text = take("window-request") { windowRequest(text) }
         if let text = take("tab-request"), let index = Int(text), let store, let project = store.selectedProject,
            project.tabs.indices.contains(index) {
             store.selectTab(project.tabs[index].id, in: project.id)
+        }
+    }
+
+    // MARK: Project windows
+
+    /// `window-request`, one command a line, each naming a project by its
+    /// index in the list where it needs one:
+    /// - `open 2`, `back 2`, `close 2`: into a window of its own, back to
+    ///   the main window, or the window's close button.
+    /// - `select 2`: as a click on its sidebar row.
+    /// - `front 2` or `front main`: brings that window to the front.
+    /// - `frame 2 x y w h` or `frame main x y w h`: places a window.
+    /// - `do new-shell`, `do close-tab`, `do next-tab`, `do changes`,
+    ///   `do command-bar`, `do new-agent`, `do toggle`: the menu's item,
+    ///   which goes to the window in front.
+    /// - `state`: writes `windows-state.txt`: the windowed projects, the
+    ///   one in front, and which window each open terminal is in.
+    private func windowRequest(_ text: String) {
+        guard let store, let terminals = AppDelegate.terminals else { return }
+        for line in text.split(separator: "\n") {
+            let words = line.split(separator: " ").map(String.init)
+            guard let verb = words.first else { continue }
+            let project = words.dropFirst().first.flatMap(Int.init).flatMap { store.projects.indices.contains($0) ? store.projects[$0] : nil }
+            let target: NSWindow? = words.dropFirst().first == "main"
+                ? NSApp.windows.first { $0.identifier?.rawValue == MainWindow.id }
+                : project.flatMap { ProjectWindows.window(for: $0.id) }
+            let actions = AppActions(store: store, terminals: terminals)
+            switch verb {
+            case "open": if let project { store.openInWindow(project.id) }
+            case "back": if let project { store.moveToMainWindow(project.id) }
+            case "close": target?.performClose(nil)
+            case "select": if let project { store.selectedProjectID = project.id }
+            case "front": target?.makeKeyAndOrderFront(nil)
+            case "frame":
+                let numbers = words.dropFirst(2).compactMap(Double.init)
+                if numbers.count == 4 {
+                    target?.setFrame(NSRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]), display: true)
+                }
+            case "do":
+                switch words.dropFirst().first {
+                case "new-shell": actions.newTab(.shell)
+                case "close-tab": actions.closeTab()
+                case "next-tab": store.cycleTab(by: 1)
+                case "changes": store.toggleChanges()
+                case "command-bar": store.toggleCommandBar()
+                case "new-agent": store.startNewAgent()
+                case "toggle": actions.toggleProjectWindow()
+                default: break
+                }
+            case "state":
+                func index(of id: UUID?) -> String? {
+                    guard let id, let at = store.projects.firstIndex(where: { $0.id == id }) else { return nil }
+                    return String(at)
+                }
+                let windowedList: [String] = store.projects.indices.filter { store.isWindowed(store.projects[$0].id) }.map { String($0) }
+                let shown: Int = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }.count
+                var lines: [String] = []
+                lines.append("windowed: " + windowedList.joined(separator: ","))
+                lines.append("front: " + (index(of: store.frontWindowID) ?? "main"))
+                lines.append("selected: " + (index(of: store.selectedProjectID) ?? "none"))
+                lines.append("windows: \(shown)")
+                for (index, project) in store.projects.enumerated() {
+                    let tabs = project.tabs.map { tab -> String in
+                        guard let view = terminals.existingSession(tab.id)?.view else { return "\(tab.kind.rawValue):none" }
+                        let place = view.window.map { window in
+                            window.identifier?.rawValue == MainWindow.id ? "main" : window === ProjectWindows.window(for: project.id) ? "own" : "other"
+                        } ?? "off"
+                        return "\(tab.kind.rawValue):\(place)"
+                    }
+                    let selectedTab: Int = project.tabs.firstIndex { $0.id == project.selectedTabID } ?? -1
+                    let changes: Bool = store.showsChanges(in: store.isWindowed(project.id) ? project.id : nil)
+                    lines.append("project \(index) \(project.name) selected-tab \(selectedTab) changes \(changes) tabs " + tabs.joined(separator: " "))
+                }
+                try? lines.joined(separator: "\n").write(to: BenchPaths.support.appendingPathComponent("windows-state.txt"), atomically: true, encoding: .utf8)
+            default: break
+            }
         }
     }
 

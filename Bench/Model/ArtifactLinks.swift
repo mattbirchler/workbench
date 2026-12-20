@@ -50,7 +50,7 @@ enum ArtifactLinks {
     /// In a tab of the current project, with the page's name when it's
     /// known. Without a project on screen it goes to the browser instead.
     static func openInWorkbench(_ url: URL) {
-        guard let store, let project = store.selectedProject, store.selectedRemote == nil else {
+        guard let store, let project = store.frontProject, store.frontRemote == nil else {
             WebLinks.openInBrowser(url)
             return
         }

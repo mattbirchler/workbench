@@ -354,7 +354,7 @@ struct SidebarView: View {
     private func projectBlock(_ project: Project, shortcuts: [SidebarShortcuts.Target: Int], dragID: String?,
                               compact: Bool = false) -> some View {
         let shortcut = shortcuts[.local(project.id)]
-        let newAgent: (() -> Void)? = showsNewAgentRow(for: project) ? { store.startNewAgent(from: project.id) } : nil
+        let newAgent: (() -> Void)? = showsNewAgentRow(for: project) ? { store.startNewAgent(from: project.id, inMainWindow: true) } : nil
         Group {
             if let dragID {
                 ProjectRow(project: project, isSelected: isSelected(project), shortcut: shortcut, compact: compact,
@@ -906,6 +906,7 @@ private struct ProjectRow: View {
         model.nameHelp = nameHelp(title: name, branch: monitor.snapshot?.branch)
         model.shortcut = shortcut
         model.notifiesPhone = notifiesPhone
+        model.isWindowed = store.isWindowed(project.id)
         model.ticket = pill
         model.ticketService = project.linear == nil ? "GitHub" : "Linear"
         if store.renamingProjectID == project.id {
@@ -957,7 +958,7 @@ private struct ProjectRow: View {
         if [.working, .waiting].contains(session.activity), edit.lastEdit >= (session.details?.promptAt ?? .distantPast) {
             return .init(name: source.name, isLive: true)
         }
-        guard !isSelected, edit.lastEdit > store.lastSeen(project.id) else { return nil }
+        guard !isSelected, !store.isWindowed(project.id), edit.lastEdit > store.lastSeen(project.id) else { return nil }
         return .init(name: source.name, isLive: false)
     }
 
@@ -1082,9 +1083,21 @@ private struct ProjectRowMenu: View {
         }
     }
 
+    /// Moves the project into a window of its own, or back out of it.
+    @ViewBuilder
+    private var windowItem: some View {
+        if store.isWindowed(project.id) {
+            Button("Move Back to Main Window") { store.moveToMainWindow(project.id) }
+        } else {
+            Button("Open in New Window") { store.openInWindow(project.id) }
+        }
+        Divider()
+    }
+
     @ViewBuilder
     private var menu: some View {
         markUnreadItem
+        windowItem
         if project.isWorktree {
             worktreeMenu
         } else {
@@ -1121,7 +1134,7 @@ private struct ProjectRowMenu: View {
         }
         // The same groups, in the same order, as a project's menu: new
         // work, Show in Finder, then what removes things last.
-        Button("New Agent on a Branch…") { store.startNewAgent(from: project.id) }
+        Button("New Agent on a Branch…") { store.startNewAgent(from: project.id, inMainWindow: true) }
         if ProjectAccountMenuItems.hasChoice {
             Menu(ProjectAccountMenuItems.title) { ProjectAccountMenuItems(projectID: project.id) }
         }
@@ -1165,7 +1178,7 @@ private struct ProjectRowMenu: View {
         }
         phoneToggle
         Divider()
-        Button("New Agent on a Branch…") { store.startNewAgent(from: project.id) }
+        Button("New Agent on a Branch…") { store.startNewAgent(from: project.id, inMainWindow: true) }
         Button("GitHub Issues and Pull Requests") { store.openGitHub(in: project.id) }
         Menu(ProjectAccountMenuItems.title) { ProjectAccountMenuItems(projectID: project.id) }
         Divider()

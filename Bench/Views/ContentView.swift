@@ -50,8 +50,8 @@ struct ContentView: View {
             .background(ControlTabCycler { offset in
                 // A project on this Mac, with its tabs on screen. The
                 // Overview, Settings and other Macs' projects keep the keys.
-                guard !store.showsPage, store.selectedRemote == nil, store.selectedProject != nil else { return false }
-                store.cycleTab(by: offset)
+                guard !store.showsPage, store.selectedRemote == nil, let id = store.selectedProjectID else { return false }
+                store.cycleTab(by: offset, in: id)
                 return true
             })
             .task {
@@ -252,11 +252,11 @@ struct ContentView: View {
                 // changes the selection in one go) animated the sidebar
                 // and the project too.
                 ZStack {
-                    if store.showsCommandBar {
+                    if store.showsCommandBar(in: nil) {
                         CommandBarOverlay()
                     }
                 }
-                .animation(.easeOut(duration: 0.12), value: store.showsCommandBar)
+                .animation(.easeOut(duration: 0.12), value: store.showsCommandBar(in: nil))
             }
             // The welcome covers the whole window, title bar included.
             .overlay {
@@ -267,6 +267,7 @@ struct ContentView: View {
                 }
             }
             .background(TrafficLightsPlacement(shift: trafficLightsOnCard ? CardBand.trafficLightsShift : 0))
+            .background(WindowTracker(projectID: nil, store: store))
             .onAppear {
                 #if DEBUG
                 // BENCH_STAY_BACK=1 hands focus straight back to whatever app
@@ -347,7 +348,7 @@ struct ContentView: View {
             .animation(nil, value: store.sidebarVisibility)
         }
         .sheet(isPresented: Binding(
-            get: { store.newAgentParentID != nil },
+            get: { store.newAgentParentID != nil && store.newAgentWindowID == nil },
             set: { if !$0 { store.newAgentParentID = nil; store.newAgentIssue = nil } }
         )) {
             if let id = store.newAgentParentID, let parent = store.project(id) {
