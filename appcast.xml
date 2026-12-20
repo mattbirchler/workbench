@@ -7,6 +7,23 @@
     <language>en</language>
     <item>
       <title>Workbench 0.18</title>
+      <pubDate>Sun, 20 Dec 2026 19:43:41 GMT</pubDate>
+      <sparkle:version>86</sparkle:version>
+      <sparkle:shortVersionString>0.18</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p><strong>Main stuff</strong></p>
+<ul><li>Projects can have their own window! Right-click one in the sidebar and pick Open in New Window, or press ⌃⌘N. Close it and the project goes back to the main window with everything still running.</li><li>File tabs play video and audio, and show PDFs and SVGs. Images scale to fit, too.</li></ul>
+<p><img src="https://workbenchapp.dev/images/0.18/project-windows.png" alt="Two Workbench windows. The main one shows the Recipes project with the sidebar, and the Website project sits in front in its own window." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>Chat replies animate more smoothly, and finished file lookups fold into one line.</li><li>Settings got a visual cleanup.</li><li>With Workbench for iPhone 1.4 (in TestFlight), you can open artifacts in tabs on your phone.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>⌘W closes the current tab again, not the whole window, and ⌘S saves files again. Sorry about that one, the first 0.18 build broke both.</li><li>Fixed a crash that could happen while connected to the relay.</li><li>The context meter updates right after you compact.</li><li>Clicking the Dock icon brings back the main window, even if a smaller one like What&#x27;s New is open.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.18-86/Workbench-0.18-86.zip" type="application/octet-stream" sparkle:edSignature="TM2rtqPXYzNCZYKw4c3rSDUQrLOZD2flMX5ESPMSE/R5Zd8wcf6L2q9Mb2hu1mdAeE+L86nMVY+uTYfM37bDDg==" length="73139056"/>
+    </item>
+    <item>
+      <title>Workbench 0.18</title>
       <pubDate>Sun, 20 Dec 2026 18:14:42 GMT</pubDate>
       <sparkle:version>85</sparkle:version>
       <sparkle:shortVersionString>0.18</sparkle:shortVersionString>
