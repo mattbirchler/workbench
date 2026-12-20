@@ -137,6 +137,11 @@ final class LoadTestHooks: NSObject {
     /// - `do new-shell`, `do close-tab`, `do next-tab`, `do changes`,
     ///   `do command-bar`, `do new-agent`, `do toggle`: the menu's item,
     ///   which goes to the window in front.
+    /// - `press w` or `press s`: a real ⌘W or ⌘S, through the menu bar as
+    ///   typed.
+    /// - `item Keyboard Shortcuts`: picks the menu bar's item of that name.
+    /// - `menu`: writes `menu-state.txt`: the File menu's items, with
+    ///   their shortcuts.
     /// - `state`: writes `windows-state.txt`: the windowed projects, the
     ///   one in front, and which window each open terminal is in.
     private func windowRequest(_ text: String) {
@@ -193,6 +198,27 @@ final class LoadTestHooks: NSObject {
                     }
                 }
                 if let down = event(.rightMouseDown) { NSApp.postEvent(down, atStart: false) }
+            case "press":
+                let codes: [String: UInt16] = ["w": 13, "s": 1]
+                guard let key = words.dropFirst().first, let code = codes[key] else { break }
+                if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: key,
+                                                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) {
+                    NSApp.postEvent(press, atStart: false)
+                }
+            case "item":
+                let title = words.dropFirst().joined(separator: " ")
+                for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                    let index = menu.indexOfItem(withTitle: title)
+                    if index >= 0 { menu.performActionForItem(at: index); break }
+                }
+            case "menu":
+                let items = NSApp.mainMenu?.items.flatMap { menu in
+                    (menu.submenu?.items ?? []).filter { menu.title == "File" || $0.keyEquivalent.lowercased() == "w" }.map { item in
+                        "\(menu.title) > \(item.title) key=\(item.keyEquivalent) modifiers=\(item.keyEquivalentModifierMask.rawValue) hidden=\(item.isHidden) alternate=\(item.isAlternate) enabled=\(item.isEnabled) action=\(item.action.map(NSStringFromSelector) ?? "none")"
+                    }
+                } ?? []
+                try? items.joined(separator: "\n").write(to: BenchPaths.support.appendingPathComponent("menu-state.txt"), atomically: true, encoding: .utf8)
             case "frame":
                 let numbers = words.dropFirst(2).compactMap(Double.init)
                 if numbers.count == 4 {

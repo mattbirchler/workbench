@@ -54,11 +54,19 @@ struct AppActions {
         }
     }
 
-    /// Closes the current tab. Asks first if something (like Claude) is
-    /// still running in it.
+    /// Closes the current tab, or the window when it has no tab to close.
+    /// Asks first if something (like Claude) is still running in the tab.
     func closeTab() {
         // Holding ⌘W a moment too long closes one tab, not a row of them.
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+        guard let window = NSApp.mainWindow else { return }
+        // What's New, Send Feedback and the like have no tabs. The ones in
+        // the window behind aren't what you're looking at.
+        let isMain = window.identifier?.rawValue == MainWindow.id
+        guard isMain || store.frontWindowID.map({ ProjectWindows.window(for: $0) === window }) == true else {
+            window.performClose(nil)
+            return
+        }
         // What's in front closes first: Settings, the Overview or Usage, then the
         // New Tab page. The tab underneath isn't the one you're looking at.
         // In a project's own window there are no pages, only its tabs.
@@ -80,15 +88,19 @@ struct AppActions {
                 return
             }
         }
-        guard store.frontRemote == nil, let project = store.frontProject else { return }
+        guard store.frontRemote == nil else { return }
+        guard let project = store.frontProject else {
+            window.performClose(nil)
+            return
+        }
         if store.showsStartPage(project), !project.tabs.isEmpty {
             store.closeStartPage(project.id)
             return
         }
         guard let tab = project.selectedTab, !store.showsStartPage(project) else {
-            // With no tab left to close, ⌘W closes a project's own window,
-            // as it would any window. The project goes back to the sidebar.
-            if let window = store.frontWindowID { ProjectWindows.close(window) }
+            // With no tab left to close, ⌘W closes the window, as it would
+            // any window. A project's own goes back to the sidebar.
+            window.performClose(nil)
             return
         }
         guard FileDrafts.shared.confirmLosing([project.fileURL(of: tab)].compactMap { $0 }) else { return }
@@ -113,13 +125,7 @@ struct AppActions {
         return .init(host: remote.host, projectID: remote.projectID, path: path)
     }
 
-    /// Whether ⌘S has anything to write.
-    var canSaveFile: Bool {
-        if let currentRemoteFile { return RemoteFileDrafts.shared.isEdited(currentRemoteFile) }
-        return currentFile.map(FileDrafts.shared.isEdited) ?? false
-    }
-
-    /// Saves the edits in the current file tab.
+    /// Saves the edits in the current file tab, if there are any.
     func saveFile() {
         if let currentRemoteFile {
             RemoteFileDrafts.shared.save(currentRemoteFile)

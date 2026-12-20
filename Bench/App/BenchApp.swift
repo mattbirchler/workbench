@@ -477,6 +477,7 @@ struct BenchApp: App {
         .defaultSize(width: 1100, height: 800)
         .windowStyle(.hiddenTitleBar)
         .restorationBehavior(.disabled)
+        .commands { SaveAndCloseCommands(store: store, terminals: terminals) }
 
         Window("What's New", id: "whats-new") {
             WhatsNewView()
@@ -632,6 +633,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Save and Close Tab. On the project windows' scene and not with the rest
+/// of the menus: a `WindowGroup` brings its own Close (⌘W) and Close All
+/// for this part of the File menu, and they win over a replacement made on
+/// any other scene, taking ⌘S and Close Tab away.
+private struct SaveAndCloseCommands: Commands {
+    let store: AppStore
+    let terminals: TerminalManager
+
+    private var actions: AppActions { AppActions(store: store, terminals: terminals) }
+
+    var body: some Commands {
+        CommandGroup(replacing: .saveItem) {
+            // Never turned off: the menu bar only looks again when it's
+            // opened, so ⌘S after typing would find Save still off and do
+            // nothing. With nothing to save, it does nothing.
+            Button("Save") { actions.saveFile() }
+                .keyboardShortcut("s")
+            Button("Close Tab") { actions.closeTab() }
+                .keyboardShortcut("w")
+        }
+    }
+}
+
 struct BenchCommands: Commands {
     let store: AppStore
     let terminals: TerminalManager
@@ -718,13 +742,6 @@ struct BenchCommands: Commands {
                 .keyboardShortcut("/")
             Button("Send Feedback…") { openWindow(id: "feedback") }
             Button("Welcome to Workbench") { store.showsWelcome = true }
-        }
-        CommandGroup(replacing: .saveItem) {
-            Button("Save") { actions.saveFile() }
-                .keyboardShortcut("s")
-                .disabled(!actions.canSaveFile)
-            Button("Close Tab") { actions.closeTab() }
-                .keyboardShortcut("w")
         }
         CommandGroup(after: .sidebar) {
             Button("Go to Project or Action…") {
