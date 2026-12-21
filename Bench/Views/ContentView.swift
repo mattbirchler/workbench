@@ -476,6 +476,9 @@ private struct EmptyStateView: View {
 }
 
 enum ProjectPicker {
+    /// The Claude account last picked here, which the next pick starts on.
+    static let accountKey = "addProjectClaudeAccount"
+
     static func present(store: AppStore) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -483,9 +486,45 @@ enum ProjectPicker {
         panel.allowsMultipleSelection = true
         panel.prompt = "Add"
         panel.message = "Choose one or more project folders"
-        if panel.runModal() == .OK {
-            store.addProjects(panel.urls, source: .folderPicker)
+        // With more than one Claude account, which one the new projects use
+        // is asked here, where it's hard to miss.
+        let accountPicker = ClaudeAccounts.shared.hasSeveral ? AccountPicker() : nil
+        if let accountPicker {
+            panel.accessoryView = accountPicker.view
+            panel.isAccessoryViewDisclosed = true
         }
+        if panel.runModal() == .OK {
+            let account = accountPicker?.chosen
+            if let account { UserDefaults.standard.set(account.uuidString, forKey: accountKey) }
+            store.addProjects(panel.urls, claudeAccountID: account, source: .folderPicker)
+        }
+    }
+
+    /// "Claude account:" and a menu of them, under the folder list.
+    private final class AccountPicker {
+        let view: NSView
+        private let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
+        private let profiles: [ClaudeProfile]
+
+        init() {
+            let accounts = ClaudeAccounts.shared
+            profiles = accounts.profiles
+            for profile in profiles {
+                let email = accounts.account(for: profile.id).status?.email
+                popUp.addItem(withTitle: email.map { "\(profile.name) (\($0))" } ?? profile.name)
+            }
+            let last = UserDefaults.standard.string(forKey: ProjectPicker.accountKey).flatMap(UUID.init(uuidString:))
+            popUp.selectItem(at: profiles.firstIndex { $0.id == last } ?? 0)
+            let label = NSTextField(labelWithString: "Claude account:")
+            let row = NSStackView(views: [label, popUp])
+            row.orientation = .horizontal
+            row.spacing = 8
+            row.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
+            row.frame = NSRect(origin: .zero, size: row.fittingSize)
+            view = row
+        }
+
+        var chosen: UUID { profiles[max(popUp.indexOfSelectedItem, 0)].id }
     }
 }
 
