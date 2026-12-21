@@ -6,6 +6,23 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.18.1</title>
+      <pubDate>Mon, 21 Dec 2026 22:41:58 GMT</pubDate>
+      <sparkle:version>87</sparkle:version>
+      <sparkle:shortVersionString>0.18.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p><strong>Main stuff</strong></p>
+<ul><li>Full support for Claude Opus 5.6 and Sonnet 5.6, which came out today. The chat shows the effort level they&#x27;re really running at, and the Usage page has the right prices for both.</li><li>You can hand a conversation off to another agent. Click the model name under the message box and pick one next to Continue in. It opens a new tab that picks up where you left off, and it works even if you&#x27;ve hit your usage limit with the first agent. You can also type <code>/handoff codex</code>.</li><li>Each automation can have its own model and effort level, so your quick daily summary doesn&#x27;t need to run on the expensive stuff.</li></ul>
+<p><img src="https://workbenchapp.dev/images/0.18.1/continue-in.png" alt="The model list open above the message box in a Workbench chat. Opus 5.6 is selected at medium effort, and below it the Continue in row has buttons for Codex and Antigravity." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>Press ⇧↑ or ⇧↓ in an empty message box to change the effort level.</li><li>When you stop Claude with Esc, Workbench notices right away instead of a couple seconds later.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Artifacts from Codex and Antigravity don&#x27;t yank you away from what you&#x27;re doing anymore. If you&#x27;re looking at something else, they open in the background.</li><li>The Usage page was overcounting Fable 5.2 and Sonnet 5.5, so your past totals will probably drop. Congrats on the savings, I guess.</li><li>The effort level shown for Claude now matches what it&#x27;s really using on older models, too.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.18.1-87/Workbench-0.18.1-87.zip" type="application/octet-stream" sparkle:edSignature="8NKxAZsajF3zKNZISjq45H11/i+mZe5tjU8Q4WO3Y30ki+zYYjIvCNStIXErjaBrU1j0hM3UZET8OJHZOkuPCw==" length="73251737"/>
+    </item>
+    <item>
       <title>Workbench 0.18</title>
       <pubDate>Sun, 20 Dec 2026 19:43:41 GMT</pubDate>
       <sparkle:version>86</sparkle:version>
