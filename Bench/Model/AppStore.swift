@@ -1608,12 +1608,7 @@ final class AppStore {
     /// page of it that tab is on; any other address needs an exact match.
     func openPreview(_ url: URL, in projectID: UUID) {
         update(projectID) { project in
-            let isServer = url.host().map(BrowserAddress.isLocal) ?? false
-            let existing = project.tabs.first { tab in
-                guard tab.kind == .preview, let open = tab.pageURL ?? tab.previewURL else { return false }
-                return isServer ? open.port == url.port && open.host() == url.host() : open == url
-            }
-            if let existing {
+            if let existing = Self.previewTab(showing: url, in: project) {
                 project.selectedTabID = existing.id
                 return
             }
@@ -1623,6 +1618,44 @@ final class AppStore {
             project.selectedTabID = tab.id
         }
         selectedProjectID = projectID
+    }
+
+    /// Shows a page that a tab's agent made or asked for. It comes to the
+    /// front only when that tab is the one you're looking at. Otherwise
+    /// you're busy somewhere else, so it opens behind what's on screen,
+    /// right after the tab that asked, and waits there.
+    func openPreview(_ url: URL, in projectID: UUID, askedBy tabID: UUID?) {
+        guard let tabID, !isLooking(at: tabID) else {
+            openPreview(url, in: projectID)
+            return
+        }
+        update(projectID) { project in
+            guard Self.previewTab(showing: url, in: project) == nil else { return }
+            // After the tab, or after its pair so the pair stays together.
+            // A tab from another project has no place here: it goes last.
+            let anchor = project.split(of: tabID)?.second ?? tabID
+            let index = project.tabs.firstIndex { $0.id == anchor }.map { $0 + 1 } ?? project.tabs.endIndex
+            project.tabs.insert(TabRecord(previewURL: url), at: index)
+        }
+    }
+
+    /// The browser tab already on a page. A local server matches whatever
+    /// page of it the tab is on; any other address needs an exact match.
+    private static func previewTab(showing url: URL, in project: Project) -> TabRecord? {
+        let isServer = url.host().map(BrowserAddress.isLocal) ?? false
+        return project.tabs.first { tab in
+            guard tab.kind == .preview, let open = tab.pageURL ?? tab.previewURL else { return false }
+            return isServer ? open.port == url.port && open.host() == url.host() : open == url
+        }
+    }
+
+    /// True when a tab is what you see right now: its project is on
+    /// screen, and it's the current tab there or the other half of it.
+    func isLooking(at tabID: UUID) -> Bool {
+        guard let project = projects.first(where: { $0.tabs.contains { $0.id == tabID } }) else { return false }
+        let onScreen = isWindowed(project.id) || (selectedProjectID == project.id && !showsPage && selectedRemote == nil)
+        guard onScreen, startPages[project.id] == nil, let current = project.selectedTab?.id else { return false }
+        return current == tabID || project.partner(of: current) == tabID
     }
 
     /// A new browser tab: empty, ready for an address, or on a page a

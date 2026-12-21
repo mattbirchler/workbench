@@ -885,7 +885,7 @@ final class BenchCommandRunner {
             } catch {
                 throw Self.fail("Couldn't write \(file.path): \(error.localizedDescription)")
             }
-            store.openPreview(file, in: project.id)
+            store.openPreview(file, in: project.id, askedBy: call.request.tabID)
             return """
                 Made \(LocalArtifacts.folder)/\(file.lastPathComponent) and opened it in a tab in \(label(project)).
                 Full path: \(file.path)
@@ -900,7 +900,7 @@ final class BenchCommandRunner {
                 throw call.usage("Say which one, by its name or path.")
             }
             let file = try artifactFile(named: name, in: folder, project: project, from: call.request.folder)
-            store.openPreview(file, in: project.id)
+            store.openPreview(file, in: project.id, askedBy: call.request.tabID)
             return "Opened \(file.lastPathComponent) in a tab in \(label(project))."
         }
     }
