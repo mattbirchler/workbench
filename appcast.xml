@@ -6,6 +6,24 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.19</title>
+      <pubDate>Tue, 22 Dec 2026 17:46:26 GMT</pubDate>
+      <sparkle:version>88</sparkle:version>
+      <sparkle:shortVersionString>0.19</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>I expect this to be the last Workbench release before Christmas, so happy holidays, everyone!</p>
+<p><strong>Main stuff</strong></p>
+<ul><li>There&#x27;s a new Summary page in the right panel. It shows what your agent just did, how much changed, and buttons for what&#x27;s next: commit, push, open a PR, or merge. Your commits are listed right there too, and the full list of changed files is a click away.</li><li>If you like the panel you have now, you can keep it. Workbench asks which one you want after you update, and you can switch any time in Settings &gt; Agents.</li></ul>
+<p><img src="https://workbenchapp.dev/images/0.19/summary.png" alt="The Summary page in Workbench&#x27;s right panel. It shows the agent&#x27;s latest update, 78 lines added and 1 removed, buttons to commit, push, open a PR, and merge, and a list of 3 commits." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>Lockfiles, snapshots, and other generated files get their own count, so a tiny change doesn&#x27;t look like a 4,000 line monster.</li><li>Got a lot of worktrees? Click the arrow next to a project&#x27;s name in the sidebar to fold them away. You&#x27;ll still see a mark if one of them needs you.</li><li>A Pull button shows up when there are new commits to grab.</li><li>Links to GitHub, Linear, Vercel, and other common sites show the site&#x27;s logo.</li><li>If something else on your Mac uses port 443, you can pick a different one for Tailscale. Thanks to Glenn Brown for this one!</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>If something outside Workbench kills an agent, it starts back up on its own.</li><li>Pressing Return while typing in Japanese, Chinese, or Korean in an alert confirms the text instead of closing the alert.</li><li>Notifications and the sidebar don&#x27;t show stray Markdown symbols anymore.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.19-88/Workbench-0.19-88.zip" type="application/octet-stream" sparkle:edSignature="ofJ250o3u4TH+aVr9LK4uriVCOmY0fNFWMfwUk2V+/8S5hH0plLIwIjO4j5tcNuXIyi52Jdygh6mRNV8uSFGDw==" length="74046034"/>
+    </item>
+    <item>
       <title>Workbench 0.18.1</title>
       <pubDate>Mon, 21 Dec 2026 22:41:58 GMT</pubDate>
       <sparkle:version>87</sparkle:version>
