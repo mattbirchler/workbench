@@ -236,6 +236,8 @@ public enum GitHubProblem: Error, Equatable, Sendable {
     case signedOut
     /// The folder has no remote on GitHub.
     case notOnGitHub
+    /// The repo has issues turned off. Its pull requests are still there.
+    case issuesDisabled
     /// Anything else, in `gh`'s words.
     case other(String)
 
@@ -249,6 +251,8 @@ public enum GitHubProblem: Error, Equatable, Sendable {
             || text.contains("could not determine") || text.contains("unable to determine") {
             return .notOnGitHub
         }
+        // "the 'owner/name' repository has disabled issues"
+        if text.contains("has disabled issues") { return .issuesDisabled }
         let line = stderr.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         return .other(line.isEmpty ? "The GitHub CLI didn't answer." : line)
     }

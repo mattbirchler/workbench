@@ -65,6 +65,7 @@ extension GitHubProblem {
         case .noCLI: "The GitHub CLI isn't installed."
         case .signedOut: "The GitHub CLI isn't signed in."
         case .notOnGitHub: "This project has no remote on GitHub."
+        case .issuesDisabled: "This repo has issues turned off on GitHub."
         case .other(let said): said
         }
     }
@@ -211,6 +212,9 @@ final class GitHubLists {
         var isLoading = false
         /// Why the last try failed. The lists are then the ones before it.
         var problem: GitHubProblem?
+        /// The repo has issues turned off. Not a failure: its pull
+        /// requests load all the same.
+        var issuesDisabled = false
     }
 
     private var lists: [URL: Lists] = [:]
@@ -233,7 +237,12 @@ final class GitHubLists {
         current.isLoading = false
         current.problem = nil
         switch issueAnswer {
-        case .success(let data): current.issues = GitHubIssue.parseList(data)
+        case .success(let data):
+            current.issues = GitHubIssue.parseList(data)
+            current.issuesDisabled = false
+        case .failure(.issuesDisabled):
+            current.issues = []
+            current.issuesDisabled = true
         case .failure(let problem): current.problem = problem
         }
         switch pullAnswer {
