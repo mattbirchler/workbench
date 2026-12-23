@@ -35,7 +35,8 @@ struct RemoteChangesPanel: View {
                         // This Mac's buttons, sent to an agent on that one.
                         actions: actions.all,
                         pullRequest: project?.pullRequest.map(PullRequestInfo.init),
-                        summary: summary
+                        summary: summary,
+                        place: projectID
                     ) { file in
                         Button("Show Changes") { macs.openDiff(host: host, projectID: projectID, change: file) }
                         if file.kind != .deleted {

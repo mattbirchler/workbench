@@ -113,29 +113,86 @@ struct SummaryWorkingRow: View {
 /// committed. Lines in snapshots and other generated files are gray in the
 /// bar and get a row of their own, so they don't make a small change look
 /// like a big one. Clicking anywhere opens the files.
+///
+/// When work is committed, the stripes turn solid from one end to the
+/// other before the counts under the bar catch up.
 struct SummaryNumbers: View {
+    /// What's committed and what isn't.
+    fileprivate struct Split: Equatable {
+        let uncommitted: ChangeTotals
+        let committed: ChangeTotals
+        /// The generated part of the two above.
+        let uncommittedGenerated: ChangeTotals
+        let committedGenerated: ChangeTotals
+
+        init(_ snapshot: ChangesSnapshot) {
+            let dirty = snapshot.staged + snapshot.unstaged
+            uncommitted = ChangeTotals(dirty)
+            committed = ChangeTotals(snapshot.againstBase)
+            uncommittedGenerated = ChangeTotals(dirty.filter(\.isGenerated))
+            committedGenerated = ChangeTotals(snapshot.againstBase.filter(\.isGenerated))
+        }
+
+        /// How much of what wasn't committed here is in `new`, 0 to 1.
+        func share(committedIn new: Split) -> Double {
+            guard uncommitted.lines > 0 else { return 1 }
+            return 1 - min(1, Double(new.uncommitted.lines) / Double(uncommitted.lines))
+        }
+    }
+
     let total: ChangeTotals
-    let uncommitted: ChangeTotals
-    let committed: ChangeTotals
-    /// The generated part of each of the three above.
     let generated: ChangeTotals
-    let uncommittedGenerated: ChangeTotals
-    let committedGenerated: ChangeTotals
     let generatedTitle: String
     let open: () -> Void
+    private let split: Split
+    private let mark: CommitMark
+    /// The split on screen. It's `split`, except while a commit plays.
+    @State private var shown: Split
+    /// How far solid color has crossed the stripes.
+    @State private var sealed = 0.0
+    /// Counts the plays, so one cut short doesn't finish over the next.
+    @State private var play = 0
     @State private var isHovering = false
+    @Environment(\.motionLevel) private var motionLevel
 
-    init(snapshot: ChangesSnapshot, open: @escaping () -> Void) {
-        let dirty = snapshot.staged + snapshot.unstaged
+    init(snapshot: ChangesSnapshot, mark: CommitMark, open: @escaping () -> Void) {
         total = snapshot.totals
-        uncommitted = ChangeTotals(dirty)
-        committed = ChangeTotals(snapshot.againstBase)
         generated = snapshot.generatedTotals
-        uncommittedGenerated = ChangeTotals(dirty.filter(\.isGenerated))
-        committedGenerated = ChangeTotals(snapshot.againstBase.filter(\.isGenerated))
-        generatedTitle = GeneratedFiles.title(for: (dirty + snapshot.againstBase).filter(\.isGenerated))
+        generatedTitle = GeneratedFiles.title(for: (snapshot.staged + snapshot.unstaged + snapshot.againstBase).filter(\.isGenerated))
+        split = Split(snapshot)
+        self.mark = mark
         self.open = open
+        _shown = State(initialValue: split)
     }
+
+    private struct Change: Equatable {
+        let split: Split
+        let mark: CommitMark
+    }
+
+    private func update(from old: Change, to new: Change) {
+        play += 1
+        guard old.mark.isCommitted(in: new.mark), old.split.uncommitted.lines > 0, Flourish.plays(motionLevel) else {
+            shown = new.split
+            sealed = 0
+            return
+        }
+        let thisPlay = play
+        // From what's on screen, which may be a play this one cuts short.
+        sealed = 0
+        withAnimation(CommitSeal.wipe) {
+            sealed = old.split.share(committedIn: new.split)
+        } completion: {
+            guard play == thisPlay else { return }
+            sealed = 0
+            withAnimation(CommitSeal.settle) { shown = new.split }
+        }
+    }
+
+    private var uncommitted: ChangeTotals { shown.uncommitted }
+    private var committed: ChangeTotals { shown.committed }
+    private var uncommittedGenerated: ChangeTotals { shown.uncommittedGenerated }
+    private var committedGenerated: ChangeTotals { shown.committedGenerated }
 
     /// The big numbers. The file count beside them is still every file.
     private var lead: ChangeTotals { total.headline(generated: generated) }
@@ -160,7 +217,8 @@ struct SummaryNumbers: View {
                     .fixedSize()
                 }
                 ChangeBar(uncommitted: uncommitted.without(uncommittedGenerated), committed: committed.without(committedGenerated),
-                          uncommittedGenerated: uncommittedGenerated.lines, committedGenerated: committedGenerated.lines)
+                          uncommittedGenerated: uncommittedGenerated.lines, committedGenerated: committedGenerated.lines,
+                          sealed: sealed)
                     .frame(height: 9)
                 VStack(spacing: 3) {
                     if uncommitted.files > 0, committed.files > 0 {
@@ -181,6 +239,7 @@ struct SummaryNumbers: View {
         .buttonStyle(.pressable)
         .onHover { isHovering = $0 }
         .animation(Theme.Motion.hover, value: isHovering)
+        .onChange(of: Change(split: split, mark: mark)) { update(from: $0, to: $1) }
         .help("Show the changed files")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -193,6 +252,7 @@ struct SummaryNumbers: View {
         if generated.files > 0 {
             text += ", \(generatedTitle): \(generated.files) \(generated.files == 1 ? "file" : "files"), \(generated.additions) lines added, \(generated.deletions) removed"
         }
+        let uncommitted = split.uncommitted
         if uncommitted.files > 0 { text += ", \(uncommitted.files) \(uncommitted.files == 1 ? "file" : "files") not committed" }
         return text
     }
@@ -250,11 +310,19 @@ struct SummaryNumbers: View {
 }
 
 /// Lines added, then lines removed, then generated ones in gray, each part as wide as its share.
-private struct ChangeBar: View {
+private struct ChangeBar: View, Animatable {
     let uncommitted: ChangeTotals
     let committed: ChangeTotals
     let uncommittedGenerated: Int
     let committedGenerated: Int
+    /// How much of the stripes solid color has crossed, as one length.
+    var sealed = 0.0
+    @Environment(\.motionLevel) private var motionLevel
+
+    var animatableData: Double {
+        get { sealed }
+        set { sealed = newValue }
+    }
 
     static let generatedColor = Color.secondary.opacity(0.5)
 
@@ -284,16 +352,29 @@ private struct ChangeBar: View {
             // Every part gets enough to be seen, and shares out the rest.
             let least: CGFloat = 4, gap: CGFloat = 2
             let room = max(0, geometry.size.width - gap * CGFloat(max(0, parts.count - 1)) - least * CGFloat(parts.count))
+            let width = { (part: Part) in least + room * CGFloat(part.lines) / lines }
             HStack(spacing: gap) {
                 if parts.isEmpty { Rectangle().fill(Theme.Fill.selected) }
                 ForEach(parts) { part in
                     BarFill(color: part.color, striped: part.striped)
-                        .frame(width: least + room * CGFloat(part.lines) / lines)
+                        .overlay(alignment: .leading) {
+                            if part.striped, sealed > 0 {
+                                let stripes = parts.filter(\.striped)
+                                let before = stripes.prefix { $0.id != part.id }.reduce(0) { $0 + width($1) }
+                                let reach = stripes.reduce(0) { $0 + width($1) } * sealed - before
+                                part.color.frame(width: min(max(0, reach), width(part)))
+                                    // A bright edge, while it's on its way across.
+                                    .overlay(alignment: .trailing) {
+                                        if reach > 0, reach < width(part) { Color.white.opacity(0.75).frame(width: 2) }
+                                    }
+                            }
+                        }
+                        .frame(width: width(part))
                         .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .animation(Theme.Motion.layout, value: parts.map(\.lines))
+            .animation(motionLevel == .still ? nil : Theme.Motion.layout.flourish, value: parts.map(\.lines))
         }
         .accessibilityHidden(true)
     }

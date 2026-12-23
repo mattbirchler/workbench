@@ -40,7 +40,8 @@ struct ChangesPanel: View {
                         isWaitingToMerge: pullRequests.mergeWhenReady[project.id] != nil,
                         otherProjects: otherProjects(elsewhere),
                         lastTurn: lastTurn,
-                        summary: summary
+                        summary: summary,
+                        place: project.id
                     ) { file in
                         menu(for: file)
                     } keepDiff: { file in
@@ -211,6 +212,8 @@ struct ChangesList<FileMenu: View>: View {
     /// Set to lead with what got done instead of the files, which are then
     /// a click away.
     var summary: ChangesSummary?
+    /// The project, to tell a commit from a switch to another one.
+    var place: UUID?
     @ViewBuilder let fileMenu: (FileChange) -> FileMenu
     /// Double-clicking a file keeps its diff open in its own tab.
     var keepDiff: ((FileChange) -> Void)?
@@ -245,6 +248,15 @@ struct ChangesList<FileMenu: View>: View {
     @State private var actionProblem: String?
     /// Whether the summary has been clicked through to the files.
     @State private var showsFiles = false
+    /// The hashes of the commits listed: all of them, except that one just
+    /// made joins once the stripes above have turned solid. nil before the
+    /// first look.
+    @State private var listedCommits: Set<String>?
+    /// Counts the changes to them, so a wait doesn't end over a later one.
+    @State private var listings = 0
+    /// The ones just made, which arrive with a wash of green.
+    @State private var newCommits: Set<String> = []
+    @Environment(\.motionLevel) private var motionLevel
 
     var body: some View {
         Group {
@@ -254,6 +266,7 @@ struct ChangesList<FileMenu: View>: View {
                 filesPage
             }
         }
+        .onChange(of: CommitMark(snapshot, place: place), initial: true) { old, new in listCommits(from: old, to: new) }
         // Another project, or a new choice in Settings, starts at the top.
         .onChange(of: summary?.projectID) { showsFiles = false }
         // The panel moves as one. A pull request row, a note under the
@@ -268,6 +281,24 @@ struct ChangesList<FileMenu: View>: View {
         .animation(Theme.Motion.layout, value: lastTurn != nil || !allChangedPaths.isEmpty)
         .animation(Theme.Motion.layout, value: [scoped(snapshot.staged).isEmpty, scoped(snapshot.unstaged).isEmpty,
                                                 scoped(snapshot.againstBase).isEmpty])
+    }
+
+    private func listCommits(from old: CommitMark, to new: CommitMark) {
+        listings += 1
+        guard listedCommits != nil, old.isCommitted(in: new), Flourish.plays(motionLevel) else {
+            listedCommits = Set(new.commits)
+            newCommits = []
+            return
+        }
+        let listing = listings
+        // Summary's bar goes first. The full list has no bar to wait for.
+        let wait = summary == nil || showsFiles ? 0 : CommitSeal.seconds * Flourish.slowdown
+        Task {
+            try? await Task.sleep(for: .seconds(wait))
+            guard listings == listing else { return }
+            newCommits = Set(new.commits).subtracting(old.commits)
+            withAnimation(CommitSeal.settle) { listedCommits = Set(new.commits) }
+        }
     }
 
     /// The branch and every changed file, or in Summary just the files,
@@ -334,7 +365,7 @@ struct ChangesList<FileMenu: View>: View {
                     Divider()
                 }
                 if !allChangedPaths.isEmpty {
-                    SummaryNumbers(snapshot: snapshot) { showsFiles = true }
+                    SummaryNumbers(snapshot: snapshot, mark: CommitMark(snapshot, place: place)) { showsFiles = true }
                     Divider()
                 }
                 branchProgress(summary)
@@ -1102,28 +1133,33 @@ struct ChangesList<FileMenu: View>: View {
 
     @ViewBuilder
     private var commitsSection: some View {
-        if !snapshot.commits.isEmpty {
+        let commits = snapshot.commits.filter { listedCommits?.contains($0.hash) ?? true }
+        if !commits.isEmpty {
             let isOpen = !collapsed.contains("commits")
             Section {
                 Fold(isOpen: isOpen) {
                     // Re-render every 30s so "4m ago" stays current.
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(snapshot.commits) { commit in
-                                if let openCommit {
-                                    Button { openCommit(commit) } label: {
+                            ForEach(commits) { commit in
+                                Group {
+                                    if let openCommit {
+                                        Button { openCommit(commit) } label: {
+                                            CommitRow(commit: commit, now: context.date)
+                                        }
+                                        .buttonStyle(CommitRowStyle())
+                                    } else {
                                         CommitRow(commit: commit, now: context.date)
                                     }
-                                    .buttonStyle(CommitRowStyle())
-                                } else {
-                                    CommitRow(commit: commit, now: context.date)
                                 }
+                                .background { if newCommits.contains(commit.hash) { CommitWash() } }
+                                .transition(CommitArrival())
                             }
                         }
                     }
                 }
             } header: {
-                DisclosureHeader(title: "Commits", count: snapshot.commits.count, insets: Self.headerInsets,
+                DisclosureHeader(title: "Commits", count: commits.count, insets: Self.headerInsets,
                                  isCollapsed: !isOpen) {
                     if collapsed.contains("commits") { collapsed.remove("commits") } else { collapsed.insert("commits") }
                 }
