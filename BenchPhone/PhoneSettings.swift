@@ -9,6 +9,7 @@ struct PhoneSettings: View {
     @Environment(PairingStore.self) private var pairing
     @Environment(ActivityManager.self) private var activities
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     @State private var showsAddMac = false
     @State private var reachability = MacReachability()
     @State private var path = NavigationPath()
@@ -23,6 +24,7 @@ struct PhoneSettings: View {
                 notificationsSection
                 if let usage = client.usage { usageSection(usage) }
                 appearanceSection
+                codeChangesSection
                 privacySection
                 aboutSection
             }
@@ -169,6 +171,23 @@ struct PhoneSettings: View {
             Text("Appearance")
         } footer: {
             Text(appearanceFooter)
+        }
+        .listRowBackground(PhoneTheme.surface)
+    }
+
+    private var codeChangesSection: some View {
+        Section {
+            Picker("Show code changes as", selection: $changesStyle) {
+                ForEach(CodeChangesStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: changesStyle)
+        } header: {
+            Text("Code Changes")
+        } footer: {
+            Text(changesStyle == .summary
+                 ? "Changes starts with what got done, how much changed and the next step. The files are a tap away."
+                 : "Changes starts with every changed file and its line counts.")
         }
         .listRowBackground(PhoneTheme.surface)
     }

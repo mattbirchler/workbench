@@ -5,6 +5,22 @@ struct ChangesRoute: Hashable {
     var projectID: UUID
 }
 
+/// The files behind Summary's numbers.
+struct ChangedFilesRoute: Hashable {
+    var projectID: UUID
+}
+
+/// What Changes leads with: what got done, or the changed files. The Mac
+/// has the same choice, but each device keeps its own.
+enum CodeChangesStyle: String, CaseIterable, Identifiable {
+    case summary, detailed
+
+    static let key = "codeChangesStyle"
+    static let standard = CodeChangesStyle.summary
+    var id: String { rawValue }
+    var title: String { self == .summary ? "Summary" : "Detailed" }
+}
+
 struct DiffRoute: Hashable {
     var projectID: UUID
     var change: FileChange
@@ -16,11 +32,26 @@ private enum ChangesLists {
     static var open: [UUID: Int] = [:]
 }
 
-/// The Changes panel, on a phone: where the branch stands, what's staged, what isn't, what this
-/// branch adds over its base, and the commits on it.
+/// The Changes panel, on a phone. Summary leads with what got done, how much
+/// changed and the next step, with the files a tap away. Detailed is the
+/// list itself: what's staged, what isn't, what this branch adds over its
+/// base, and the commits on it.
 struct ChangesView: View {
     @Environment(CompanionClient.self) private var client
+    @Environment(\.showInMain) private var showInMain
+    @Environment(Navigator.self) private var navigator
     let projectID: UUID
+    /// The screen Summary's numbers open: only the files.
+    var filesOnly = false
+    @AppStorage(CodeChangesStyle.key) private var style = CodeChangesStyle.standard
+    /// The iPad's inspector has no screens to push, so the files take the
+    /// summary's place there, with a way back.
+    @State private var showsFiles = false
+
+    private var isSummary: Bool { style == .summary && !filesOnly }
+    /// The list has the files and nothing else.
+    private var listsFilesOnly: Bool { filesOnly || isSummary && showsFiles }
+    private var recap: ChangesRecap? { ChangesRecap.latest(in: project?.sessions ?? []) }
 
     private var project: CompanionProject? { client.snapshot?.projects.first { $0.id == projectID } }
     private var changes: ChangesSnapshot? { client.changes[projectID] }
@@ -30,10 +61,15 @@ struct ChangesView: View {
             if let changes {
                 if !changes.isRepository {
                     EmptyStateScaffold(title: "Not a Git repository", message: project?.name ?? "", symbol: "folder")
-                } else if changes.fileCount == 0, changes.commits.isEmpty, !hasNews(progress(changes)) {
+                } else if changes.fileCount == 0, listsFilesOnly || changes.commits.isEmpty && !hasNews(progress(changes)) && !(isSummary && hasLatest) {
                     EmptyStateScaffold(title: "No changes",
                                        message: changes.baseRef.map { "Nothing differs from \($0)." } ?? "The working copy is clean.") {
                         ChangesEmptyIllustration(appeared: $0, branch: changes.branch)
+                    }
+                } else if isSummary, !showsFiles {
+                    ChangesSummaryView(projectID: projectID, snapshot: changes, project: project,
+                                       recap: recap, progress: progress(changes)) {
+                        if showInMain != nil { showsFiles = true } else { navigator.push(ChangedFilesRoute(projectID: projectID)) }
                     }
                 } else {
                     List {
@@ -41,12 +77,14 @@ struct ChangesView: View {
                             Text(error).font(.footnote).foregroundStyle(PhoneTheme.error)
                                 .listRowBackground(PhoneTheme.surface)
                         }
-                        BranchHeadline(progress: progress(changes), changes: changes)
-                            .listRowBackground(PhoneTheme.surface)
+                        if !listsFilesOnly {
+                            BranchHeadline(progress: progress(changes), changes: changes)
+                                .listRowBackground(PhoneTheme.surface)
+                        }
                         fileSection("Staged", files: changes.staged)
                         fileSection("Unstaged", files: changes.unstaged)
                         fileSection(changes.baseRef.map { "Against \($0)" } ?? "Against base", files: changes.againstBase)
-                        if !changes.commits.isEmpty {
+                        if !listsFilesOnly, !changes.commits.isEmpty {
                             Section("Commits on \(changes.branch ?? "this branch")") {
                                 ForEach(changes.commits) { commit in
                                     // A Mac that can show a commit on one page makes it tappable.
@@ -69,10 +107,17 @@ struct ChangesView: View {
             }
         }
         // What to do with the work next: Commit, Push, Open PR, Pull.
-        .safeAreaInset(edge: .bottom, spacing: 0) { ChangesActionBar(projectID: projectID) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !filesOnly { ChangesActionBar(projectID: projectID, showsActions: !isSummary) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if isSummary, showsFiles { backBar }
+        }
+        .onChange(of: projectID) { showsFiles = false }
+        .onChange(of: style) { showsFiles = false }
         .scrollContentBackground(.hidden)
         .background(PhoneTheme.canvas)
-        .navigationTitle("Changes")
+        .navigationTitle(filesOnly ? "Changed Files" : "Changes")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Where the list has a navigation bar. The iPad's right pane
@@ -92,6 +137,31 @@ struct ChangesView: View {
             ChangesLists.open[projectID] = left > 0 ? left : nil
             if left <= 0 { client.unwatchChanges(projectID: projectID) }
         }
+    }
+
+    /// Over the files in the inspector: back to the summary, as on the Mac.
+    private var backBar: some View {
+        Button { showsFiles = false } label: {
+            HStack(spacing: 6) {
+                Image(benchSymbol: "chevron.left").font(.footnote.weight(.semibold))
+                Text("Summary").font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .foregroundStyle(PhoneTheme.ink)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(PhoneTheme.canvas)
+        .accessibilityLabel("Back to Summary")
+    }
+
+    /// A clean branch still has a summary while its agent works, or has
+    /// something to say or show.
+    private var hasLatest: Bool {
+        recap != nil || project?.sessions.contains { [.working, .remoteWorking].contains($0.activity) } == true
+            || client.canPreview && project?.servers?.isEmpty == false || client.artifacts[projectID]?.toTry().isEmpty == false
     }
 
     /// Where the branch stands, in the Mac's words.
@@ -151,7 +221,7 @@ struct ChangesView: View {
 }
 
 /// "2 files to commit" over how much the branch changed, and which branch
-/// it is: the top of the Mac's Summary.
+/// it is: the top of the detailed list.
 private struct BranchHeadline: View {
     let progress: BranchProgress
     let changes: ChangesSnapshot
@@ -218,7 +288,7 @@ private struct BranchHeadline: View {
     }
 }
 
-private struct CommitRow: View {
+struct CommitRow: View {
     let commit: Commit
 
     var body: some View {
