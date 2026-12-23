@@ -30,7 +30,7 @@ struct KeyboardShortcutsView: View {
                 Key(action: "New agent tab", keys: "⌘T twice"),
                 Key(action: "New shell tab", keys: "⇧⌘T"),
                 Key(action: "New browser tab", keys: "⌃⌘T"),
-                Key(action: "Close tab, or the window if it has none", keys: "⌘W"),
+                Key(action: "Close tab, or a project's own window if it has none", keys: "⌘W"),
                 Key(action: "Save a file you've edited", keys: "⌘S"),
                 Key(action: "Next and previous tab", keys: "⇧⌘] and ⇧⌘["),
                 Key(action: "Step through tabs", keys: "⌃⇥ and ⌃⇧⇥"),
