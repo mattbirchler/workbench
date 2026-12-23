@@ -68,6 +68,7 @@ struct ProjectCard: View {
             shape.fill(tint.opacity(activity == .waiting ? 0.2 : 0.16))
             shape.strokeBorder(tint.opacity(0.55), lineWidth: 1)
         }
+        .landingFlash(project.id, cornerRadius: PhoneTheme.Radius.card)
         .overlay { if selected { shape.strokeBorder(PhoneTheme.accent, lineWidth: 2) } }
         .padding(.leading, nested ? 18 : 0)
         .animation(.snappy, value: activity)
@@ -75,6 +76,7 @@ struct ProjectCard: View {
 
     private var iconView: some View {
         CompanionProjectIcon(project: project, icon: icon, size: 40, outlined: false)
+            .landingNudge(project.id)
     }
 
     /// The lines under the name: work under way, a question, or what just

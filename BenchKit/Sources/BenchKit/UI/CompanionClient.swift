@@ -63,6 +63,10 @@ public final class CompanionClient {
     public private(set) var serverVersion: Int?
     /// What the Mac offers beyond its protocol version.
     public private(set) var macFeatures: Set<String> = []
+    /// Called with the old and new lists just before a change to the
+    /// projects shows, while connected.
+    @ObservationIgnored public var willUpdateProjects: ((ProjectsSnapshot, ProjectsSnapshot) -> Void)?
+    @ObservationIgnored private var hasLiveProjects = false
     /// Where the last project list from each Mac is kept, so it still
     /// shows after a cold launch while the Mac sleeps. Nil keeps nothing.
     @ObservationIgnored public var snapshotCache: SnapshotCache?
@@ -1192,11 +1196,16 @@ public final class CompanionClient {
             sendNotificationPrefs()
             if let dashboardToken, canShowDashboard { send(.registerDashboard(token: dashboardToken, ended: false)) }
             hasFailedToReach = false
+            hasLiveProjects = false
             cachedFeatures = macFeatures
             // The projects aren't new yet: they come next. This keeps the
             // Mac's name and features, with the list's own time.
             saveSnapshot(heardAt: savedAt ?? .now)
         case .projects(let snapshot):
+            // The first list after connecting catches up on what was missed,
+            // which isn't news.
+            if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
+            hasLiveProjects = true
             self.snapshot = snapshot
             lastUpdate = .now
             savedAt = lastUpdate

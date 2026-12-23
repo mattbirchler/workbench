@@ -300,7 +300,7 @@ struct BoardList: View {
         let saved = client.isShowingSaved
         let quietOnly = saved || mode == .projects
         let board = (heldSnapshot ?? client.snapshot).map {
-            Board(snapshot: (quietOnly ? $0.withoutSessions : $0).placing(pendingPlacement), order: pendingOrder, query: query)
+            Board(snapshot: (quietOnly ? $0.withoutSessions : $0).keeping(WorktreeFlourishes.shared.leaving).placing(pendingPlacement), order: pendingOrder, query: query)
         }
         return rows(board, saved: saved)
         .listStyle(.plain)
@@ -623,6 +623,7 @@ struct BoardList: View {
                         canAnswer: canAnswer(lead)) { session in
                 navigator.open(projectID: project.id, sessionID: session.id)
             }
+            .worktreeRow(project.id, icon: CGPoint(x: nested ? 50 : 32, y: 32), elbow: 8)
             // The card reaches past the rows' text edge, as the Mac's does,
             // so its icon lines up with the quiet rows' icons. Pinned rows
             // take the list's insets from the reorder, so the reach is
@@ -650,6 +651,8 @@ struct BoardList: View {
         return projectLink(project.id) {
             ProjectRowView(project: project, icon: client.icons[project.parentID ?? project.id],
                            selected: selected, compact: compact, nested: nested, queued: queued, activity: busiest)
+                .worktreeRow(project.id, icon: compact ? CGPoint(x: 40, y: 18) : CGPoint(x: 54, y: 29), elbow: compact ? 4 : 6)
+                .landingFlash(project.id, cornerRadius: PhoneTheme.Radius.control, outset: 8)
                 .opacity(dimmed && !selected ? 0.6 : 1)
         }
         .boardRow(selected: selected, compact: compact)
@@ -976,6 +979,7 @@ private struct ProjectRowView: View {
                     .frame(width: compact ? 14 : 20, height: compact ? 28 : 40)
             }
             CompanionProjectIcon(project: project, icon: icon, size: compact ? 28 : 40, outlined: false)
+                .landingNudge(project.id)
                 .overlay(alignment: .bottomTrailing) {
                     if let activity, !compact {
                         SessionBadge(activity: activity, backdrop: selected ? PhoneTheme.raised : PhoneTheme.canvas)
@@ -1516,6 +1520,7 @@ extension View {
             .navigationDestination(for: ArtifactRoute.self) { ArtifactScreen(route: $0) }
             .navigationDestination(for: OverviewRoute.self) { _ in DayView(inSheet: false) }
             .navigationDestination(for: ChangesRoute.self) { ChangesView(projectID: $0.projectID) }
+            .navigationDestination(for: ChangedFilesRoute.self) { ChangesView(projectID: $0.projectID, filesOnly: true) }
             .navigationDestination(for: DiffRoute.self) { DiffScreen(projectID: $0.projectID, change: $0.change) }
             .navigationDestination(for: CommitRoute.self) { CommitScreen(route: $0) }
             .navigationDestination(for: FilesRoute.self) { FilesView(projectID: $0.projectID, folder: $0.folder) }

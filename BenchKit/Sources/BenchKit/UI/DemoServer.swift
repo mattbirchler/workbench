@@ -66,6 +66,11 @@ public final class DemoServer {
                       resetsAt: now.addingTimeInterval(3 * 86400 + 4 * 3600), window: PlanLimit.week, isPerModel: true),
         ], updated: now)))
         output(.usage(Self.sampleUsage(now: now)))
+        #if DEBUG
+        // BENCH_DEMO_WORKTREES=1: a new agent starts, and the merged one is
+        // cleaned up, over and over, for looking at how the rows move.
+        if ProcessInfo.processInfo.environment["BENCH_DEMO_WORKTREES"] != nil { moveWorktrees() }
+        #endif
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
@@ -74,6 +79,36 @@ public final class DemoServer {
             }
         }
     }
+
+    #if DEBUG
+    private func moveWorktrees() {
+        guard let agent = projects.first(where: { $0.id == shoppingAgent }) else { return }
+        let quiet = UUID()
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, let index = projects.firstIndex(where: { $0.id == self.recipes }) else { return }
+                var new = agent
+                new.id = quiet
+                new.branch = "agent/search"
+                new.pullRequest = nil
+                new.sessions = [CompanionSession(id: UUID(), title: "Search recipes", activity: .working, prompt: "Add search",
+                                                 action: "Reading RecipeStore.swift", canReply: true, since: .now)]
+                projects.insert(new, at: index + 1)
+                sendProjects()
+                try? await Task.sleep(for: .seconds(5))
+                if let index = projects.firstIndex(where: { $0.id == quiet }) {
+                    projects[index].sessions = []
+                    projects[index].cleanup = .ready
+                    sendProjects()
+                }
+                try? await Task.sleep(for: .seconds(3))
+                projects.removeAll { $0.id == quiet }
+                sendProjects()
+            }
+        }
+    }
+    #endif
 
     public func stop() {
         timer?.cancel()
@@ -680,6 +715,8 @@ public final class DemoServer {
         case .push: "git push"
         case .pullRequest: "gh pr create"
         case .pull: "git pull"
+        case .fixChecks: "gh run view --log-failed"
+        case .merge: "gh pr merge"
         }
         update(sessionID) {
             $0.activity = .working
@@ -719,9 +756,14 @@ public final class DemoServer {
                 state.unpushed = 0
                 said = "Pushed \(branch) to origin."
             }
+            if action == .fixChecks { said = "Fixed the failing test and pushed. The checks are running again." }
+            if action == .merge, let index = projects.firstIndex(where: { $0.id == id }), let pr = projects[index].pullRequest {
+                projects[index].pullRequest?.state = .merged
+                said = "Merged #\(pr.number) into main."
+            }
             git[id] = state
             output(.changes(projectID: id, snapshot: state))
-            if action != .pull, let index = projects.firstIndex(where: { $0.id == id }) {
+            if ![.pull, .merge, .fixChecks].contains(action), let index = projects.firstIndex(where: { $0.id == id }) {
                 projects[index].uncommittedAdditions = 0
                 projects[index].uncommittedDeletions = 0
                 if action == .pullRequest {

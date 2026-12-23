@@ -29,6 +29,7 @@ struct BenchPhoneApp: App {
         // The Mac says where its room on the relay is, so a pairing made
         // before it turned the relay on doesn't need scanning again.
         client.onRelayChange = { host, relay in pairing.setRelay(relay, for: host) }
+        client.willUpdateProjects = { WorktreeFlourishes.shared.note(from: $0, to: $1) }
         _client = State(initialValue: client)
         _previews = State(initialValue: PreviewProxy(client: client))
         AppDelegate.client = client
