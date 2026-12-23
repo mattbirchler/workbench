@@ -1,8 +1,8 @@
 import Foundation
 import Testing
-@testable import Bench
+@testable import BenchKit
 
-struct AppearanceSweepTests {
+struct SweepShapeTests {
     @Test(arguments: [CGSize(width: 1400, height: 900), CGSize(width: 500, height: 1100), CGSize(width: 3000, height: 600)], [true, false])
     func theCircleEndsPastEveryCorner(size: CGSize, goingDark: Bool) {
         let shape = SweepShape(size: size, goingDark: goingDark)
@@ -17,6 +17,9 @@ struct AppearanceSweepTests {
         let size = CGSize(width: 1000, height: 800)
         #expect(SweepShape(size: size, goingDark: false).center.y < 0)
         #expect(SweepShape(size: size, goingDark: true).center.y > size.height)
+        // The iPhone counts down from the top.
+        #expect(SweepShape(size: size, goingDark: false, topIsZero: true).center.y > size.height)
+        #expect(SweepShape(size: size, goingDark: true, topIsZero: true).center.y < 0)
     }
 
     @Test(arguments: [0, 0.4, SweepShape.end])

@@ -100,77 +100,19 @@ struct AppearanceSweep: NSViewRepresentable {
     }
 }
 
-/// Where the circle opens from and how far it goes.
-nonisolated struct SweepShape: Equatable {
-    /// How far through the gradient the circle's edge ends up, leaving room
-    /// past it for the soft edge.
-    static let end = 0.91
-    static let softness = 0.075
-
-    let center: CGPoint
-    /// The gradient's radius. At `end` of it, the circle has passed every
-    /// corner of the window.
-    let radius: CGFloat
-
-    /// `size` is the window's, measured from its bottom left.
-    init(size: CGSize, goingDark: Bool) {
-        let outside = size.height * 0.12
-        center = CGPoint(x: size.width / 2, y: goingDark ? size.height + outside : -outside)
-        radius = hypot(size.width / 2, size.height + outside) / Self.end
-    }
-
-    /// Gradient stops with the circle's edge at `edge`: open inside it, and
-    /// covered past the soft edge.
-    static func maskStops(edge: Double) -> [Double] { [0, edge, edge + softness] }
-
-    /// Stops for the glow on the rim: it builds up inside the edge, and is
-    /// gone where the old look is whole again.
-    static func rimStops(edge: Double) -> [Double] {
-        [max(0, edge - softness), edge + softness * 0.35, edge + softness * 0.6, edge + softness]
-    }
-}
-
-/// The old look, with the circle opening in it. Core Animation runs it, so
-/// it stays smooth while the main thread redraws the window underneath.
 private final class SweepCover: NSView {
-    private static var duration: TimeInterval {
-        #if DEBUG
-        // BENCH_SWEEP_SECONDS=<seconds> slows it down, to look at frames.
-        if let slow = ProcessInfo.processInfo.environment["BENCH_SWEEP_SECONDS"].flatMap(Double.init) { return slow }
-        #endif
-        return 0.9
-    }
-
-    private let mask = CAGradientLayer()
-    private let rim = CAGradientLayer()
+    private var sweep: SweepLayer?
 
     init(frame: NSRect, picture: CGImage, goingDark: Bool) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.masksToBounds = true
-        let shape = SweepShape(size: frame.size, goingDark: goingDark)
-        let circle = CGRect(x: shape.center.x - shape.radius, y: shape.center.y - shape.radius,
-                            width: shape.radius * 2, height: shape.radius * 2)
-        for gradient in [mask, rim] {
-            gradient.type = .radial
-            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-            gradient.endPoint = CGPoint(x: 1, y: 1)
-            gradient.frame = circle
-        }
-        mask.colors = [CGColor.clear, CGColor.clear, CGColor.black]
-        let glow: [NSColor] = goingDark
-            ? [.init(srgbRed: 0.36, green: 0.30, blue: 0.95, alpha: 0.65), .init(srgbRed: 0.72, green: 0.52, blue: 1, alpha: 0.75)]
-            : [.init(srgbRed: 1, green: 0.80, blue: 0.36, alpha: 0.80), .init(srgbRed: 1, green: 0.50, blue: 0.32, alpha: 0.70)]
-        rim.colors = [glow[0].withAlphaComponent(0).cgColor, glow[0].cgColor, glow[1].cgColor,
-                      glow[1].withAlphaComponent(0).cgColor]
-
+        guard let layer else { return }
+        layer.masksToBounds = true
         let old = CALayer()
         old.frame = bounds
         old.contents = picture
-        old.mask = mask
-        mask.frame = circle
-        layer?.addSublayer(old)
-        layer?.addSublayer(rim)
+        layer.addSublayer(old)
+        sweep = SweepLayer(old: old, in: layer, size: frame.size, goingDark: goingDark, topIsZero: false)
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
@@ -184,23 +126,7 @@ private final class SweepCover: NSView {
     }
 
     func play() {
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in
-            MainActor.assumeIsolated { self?.removeFromSuperview() }
-        }
-        animate(mask, SweepShape.maskStops)
-        animate(rim, SweepShape.rimStops)
-        CATransaction.commit()
-    }
-
-    private func animate(_ gradient: CAGradientLayer, _ stops: (Double) -> [Double]) {
-        let animation = CABasicAnimation(keyPath: "locations")
-        animation.fromValue = stops(0)
-        animation.toValue = stops(SweepShape.end)
-        animation.duration = Self.duration
-        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.35, 1)
-        gradient.locations = stops(SweepShape.end).map { NSNumber(value: $0) }
-        gradient.add(animation, forKey: "sweep")
+        sweep?.play { [weak self] in self?.removeFromSuperview() }
     }
 }
 
