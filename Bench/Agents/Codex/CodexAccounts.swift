@@ -219,7 +219,17 @@ final class CodexAccounts {
 
     /// An account's sign-in: from its `auth.json` when Codex keeps one, which
     /// names the email and plan, or else from `codex login status`.
+    ///
+    /// An account with no sign-in whose settings name a provider of their
+    /// own (`CodexCustomProvider`) is shown as using that.
     nonisolated static func readStatus(_ profile: CodexProfile) -> ClaudeAccount.Status? {
+        let custom = CodexCustomProvider.read(home: profile.home)
+        // Background questions run on the main account.
+        if profile.isMain { CodexShellVariables.warm(custom) }
+        return CodexBackground.status(readSignIn(profile), custom: custom)
+    }
+
+    nonisolated private static func readSignIn(_ profile: CodexProfile) -> ClaudeAccount.Status? {
         let auth = profile.home.appendingPathComponent("auth.json")
         if let data = try? Data(contentsOf: auth), let status = status(fromAuth: data) { return status }
         Tools.resolveIfNeeded()
