@@ -20,16 +20,5 @@ enum Flourish {
         return NSApp.isActive
     }
 
-    /// BENCH_FLOURISH_SLOWDOWN=<times> stretches them, to look at frames.
-    static let slowdown: Double = {
-        #if DEBUG
-        if let times = ProcessInfo.processInfo.environment["BENCH_FLOURISH_SLOWDOWN"].flatMap(Double.init) { return max(1, times) }
-        #endif
-        return 1
-    }()
-}
-
-extension Animation {
-    /// This, at a flourish's pace: as it is, unless a test slows them down.
-    @MainActor var flourish: Animation { speed(1 / Flourish.slowdown) }
+    static var slowdown: Double { FlourishPace.slowdown }
 }

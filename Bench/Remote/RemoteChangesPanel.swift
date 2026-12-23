@@ -66,9 +66,9 @@ struct RemoteChangesPanel: View {
     private var summary: ChangesSummary? {
         guard changesStyle == .summary else { return nil }
         return ChangesSummary(projectID: projectID,
-                              recap: ChangesSummary.recap(from: project?.sessions ?? []),
+                              recap: ChangesRecap.latest(in: project?.sessions ?? []),
                               isWorking: project.map { [.working, .remoteWorking].contains($0.activity) } ?? false,
-                              pages: ChangesSummary.recent(client?.artifacts[projectID] ?? []),
+                              pages: (client?.artifacts[projectID] ?? []).toTry(),
                               opensInTabs: false)
     }
 

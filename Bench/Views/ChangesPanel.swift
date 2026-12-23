@@ -123,7 +123,7 @@ struct ChangesPanel: View {
             // Kept by the repo's own project, which outlives the worktree.
             deploy: deployments.info[project.parentID ?? project.id],
             servers: scanner.servers(for: project),
-            pages: ChangesSummary.recent(ArtifactLibrary.shared.links(for: project)),
+            pages: ArtifactLibrary.shared.links(for: project).toTry(),
             stopServers: scanner.stop)
     }
 
@@ -1152,7 +1152,7 @@ struct ChangesList<FileMenu: View>: View {
                                         CommitRow(commit: commit, now: context.date)
                                     }
                                 }
-                                .background { if newCommits.contains(commit.hash) { CommitWash() } }
+                                .background { if newCommits.contains(commit.hash) { CommitWash(color: TerminalTheme.shared.added) } }
                                 .transition(CommitArrival())
                             }
                         }
@@ -1613,14 +1613,7 @@ struct CommitRow: View {
 
     /// Compact relative time: "just now", "4m ago", "3h ago", "2d ago", then a date.
     static func relative(_ date: Date, now: Date) -> String {
-        let seconds = max(0, now.timeIntervalSince(date))
-        switch seconds {
-        case ..<60: return "just now"
-        case ..<3600: return "\(Int(seconds / 60))m ago"
-        case ..<86_400: return "\(Int(seconds / 3600))h ago"
-        case ..<(86_400 * 7): return "\(Int(seconds / 86_400))d ago"
-        default: return date.formatted(.dateTime.month(.abbreviated).day())
-        }
+        date.shortAgo(now: now)
     }
 }
 

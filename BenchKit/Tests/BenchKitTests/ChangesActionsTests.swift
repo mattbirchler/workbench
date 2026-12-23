@@ -167,3 +167,38 @@ private let pullRequest = CompanionPullRequest(number: 43, title: "Fix the expor
     #expect(old.uncommittedAdditions == nil)
     #expect(old.uncommittedDeletions == nil)
 }
+
+@Test func mergeWaitsForChecksAndFixTakesItsPlace() {
+    let pushed = committed(unpushed: 0)
+    var pr = pullRequest
+    #expect(ChangesAction.available(in: pushed, pullRequest: pr).isEmpty)
+    pr.checks = .passing
+    #expect(ChangesAction.available(in: pushed, pullRequest: pr) == [.merge])
+    pr.state = .draft
+    #expect(ChangesAction.available(in: pushed, pullRequest: pr).isEmpty)
+    pr.state = .open
+    pr.checks = .failing
+    pr.failingNames = ["lint", "tests"]
+    #expect(ChangesAction.available(in: pushed, pullRequest: pr) == [.fixChecks])
+    #expect(ChangesAction.fixChecks.filledPrompt(for: pushed, pullRequest: pr).hasPrefix("The checks on pull request #43 failed (failing: lint, tests)."))
+    #expect(ChangesAction.merge.filledPrompt(for: pushed, pullRequest: pr).hasPrefix("Merge pull request #43 into main."))
+}
+
+@Test func aMergeIsDoneWhenThePullRequestSaysSo() {
+    var open = pullRequest
+    open.checks = .passing
+    var run = ChangesActionRun(action: .merge, sessionID: sessionID, project: project(.done, pullRequest: open), changes: committed(unpushed: 0), now: start)
+    run.update(project: project(.working, pullRequest: open), changes: committed(unpushed: 0), now: start.addingTimeInterval(2))
+    #expect(run.phase == .running)
+    var stuck = run
+    var merged = open
+    merged.state = .merged
+    run.update(project: project(.done, pullRequest: merged), changes: committed(unpushed: 0), now: start.addingTimeInterval(8))
+    #expect(run.phase == .succeeded(.merged(number: 43)))
+    // The agent stopped, and it's still open once the Mac has looked again.
+    let said = project(.done, summary: "A review is required.", pullRequest: open)
+    stuck.update(project: said, changes: committed(unpushed: 0), now: start.addingTimeInterval(8))
+    #expect(stuck.isSettling)
+    stuck.update(project: said, changes: committed(unpushed: 0), now: start.addingTimeInterval(90))
+    #expect(stuck.phase == .failed("Claude stopped without merging. It said: A review is required."))
+}

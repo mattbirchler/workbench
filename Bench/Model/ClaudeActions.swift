@@ -56,11 +56,7 @@ struct ClaudeAction: Codable, Identifiable, Hashable {
     /// What the Merge button sends instead while a pull request's checks
     /// are failing.
     static func fixChecksPrompt(pullRequest: Int, failing: [String]) -> String {
-        let names = failing.isEmpty ? "" : " (failing: \(failing.joined(separator: ", ")))"
-        return """
-        The checks on pull request #\(pullRequest) failed\(names). Look at why, using gh run view --log-failed or \
-        the host's equivalent, then fix the problem, commit, and push. Don't merge.
-        """
+        ChangesAction.fixChecks.filledPrompt(branch: nil, base: nil, pullRequest: pullRequest, failing: failing)
     }
 
     /// Symbols offered in the editor.
@@ -84,15 +80,8 @@ struct ClaudeAction: Codable, Identifiable, Hashable {
                                    symbol: ChangesAction.pull.symbol, role: .pull)
 
     static let merge = ClaudeAction(
-        name: "Merge",
-        prompt: """
-        Merge pull request {pr} into {base}. First look at its checks once with gh pr checks (don't wait or \
-        watch): if any are still running or have failed, stop and tell me. Use a merge method this repo allows, \
-        going by its settings and recent merges, and delete the remote branch if the repo usually does. \
-        Then switch this checkout to {base} and pull. If the merge is blocked (a required review, a conflict, \
-        a new failing check), stop and tell me why instead of working around it.
-        """,
-        symbol: "arrow.triangle.merge", role: .merge)
+        name: ChangesAction.merge.name, prompt: ChangesAction.merge.prompt,
+        symbol: ChangesAction.merge.symbol, role: .merge)
 }
 
 /// Your Claude actions, saved in Workbench's folder. Starts with Commit,

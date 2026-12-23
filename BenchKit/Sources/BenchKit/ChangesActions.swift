@@ -1,12 +1,13 @@
 import Foundation
 
-/// The git steps the Changes panel offers: Commit, Push, Open PR and Pull. Each
+/// The git steps the Changes panel offers: Commit, Push, Open PR, Fix Checks,
+/// Merge and Pull. Each
 /// is a message to the project's agent, which does the git work itself, so
 /// they work the same whichever host the repo lives on. The Mac's buttons
 /// start from these words (and can be reworded there); the phone sends
 /// them as they are.
 public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Identifiable {
-    case commit, push, pullRequest, pull
+    case commit, push, pullRequest, fixChecks, merge, pull
 
     public var id: String { rawValue }
 
@@ -16,6 +17,8 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
         case .commit: "Commit"
         case .push: "Push"
         case .pullRequest: "Open PR"
+        case .fixChecks: "Fix Checks"
+        case .merge: "Merge"
         case .pull: "Pull"
         }
     }
@@ -26,12 +29,14 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
         case .commit: "checkmark.circle"
         case .push: "arrow.up.circle"
         case .pullRequest: "arrow.triangle.pull"
+        case .fixChecks: "wrench.and.screwdriver"
+        case .merge: "arrow.triangle.merge"
         case .pull: "arrow.down.circle"
         }
     }
 
-    /// What's sent to the agent. `{branch}` and `{base}` are filled in by
-    /// `filledPrompt`.
+    /// What's sent to the agent. `{branch}`, `{base}`, `{pr}` and `{failing}` are
+    /// filled in by `filledPrompt`.
     public var prompt: String {
         switch self {
         case .commit:
@@ -52,6 +57,19 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
             CLI. Write a title and description that say what changed and why, in this repo's style (check the PR \
             template or recent PRs if there are any). When it's up, tell me the URL.
             """
+        case .fixChecks:
+            """
+            The checks on pull request {pr} failed{failing}. Look at why, using gh run view --log-failed or \
+            the host's equivalent, then fix the problem, commit, and push. Don't merge.
+            """
+        case .merge:
+            """
+            Merge pull request {pr} into {base}. First look at its checks once with gh pr checks (don't wait or \
+            watch): if any are still running or have failed, stop and tell me. Use a merge method this repo allows, \
+            going by its settings and recent merges, and delete the remote branch if the repo usually does. \
+            Then switch this checkout to {base} and pull. If the merge is blocked (a required review, a conflict, \
+            a new failing check), stop and tell me why instead of working around it.
+            """
         case .pull:
             """
             Pull the latest commits into {branch} from its remote. If {branch} has commits of its own that the \
@@ -62,22 +80,27 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
         }
     }
 
-    /// The prompt with the branch names put in. Without a branch (a
-    /// detached checkout) or a base, the words say so instead.
-    public func filledPrompt(branch: String?, base: String?) -> String {
+    /// The prompt with the branch names and pull request put in. Without a
+    /// branch (a detached checkout), a base or a pull request, the words
+    /// say so instead.
+    public func filledPrompt(branch: String?, base: String?, pullRequest: Int? = nil, failing: [String] = []) -> String {
         prompt
             .replacingOccurrences(of: "{branch}", with: branch ?? "the current branch")
             .replacingOccurrences(of: "{base}", with: base ?? "the default branch")
+            .replacingOccurrences(of: "{pr}", with: pullRequest.map { "#\($0)" } ?? "the pull request for this branch")
+            .replacingOccurrences(of: "{failing}", with: failing.isEmpty ? "" : " (failing: \(failing.joined(separator: ", ")))")
     }
 
     /// The prompt for a project as its Changes panel stands.
-    public func filledPrompt(for snapshot: ChangesSnapshot) -> String {
-        filledPrompt(branch: snapshot.branch, base: snapshot.shortBase)
+    public func filledPrompt(for snapshot: ChangesSnapshot, pullRequest: CompanionPullRequest? = nil) -> String {
+        filledPrompt(branch: snapshot.branch, base: snapshot.shortBase, pullRequest: pullRequest?.number,
+                     failing: pullRequest?.failingNames ?? [])
     }
 
     /// Whether there's anything for it to do: Commit needs changes, Push
     /// needs commits the remote doesn't have, Open PR needs a branch of its
-    /// own with no pull request yet, and Pull needs commits only the remote has.
+    /// own with no pull request yet, Fix Checks and Merge need an open one
+    /// whose checks failed or didn't, and Pull needs commits only the remote has.
     public func isAvailable(in snapshot: ChangesSnapshot, pullRequest: CompanionPullRequest?) -> Bool {
         guard snapshot.isRepository else { return false }
         switch self {
@@ -92,6 +115,10 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
         case .pullRequest:
             guard pullRequest == nil, let branch = snapshot.branch, branch != snapshot.shortBase else { return false }
             return !snapshot.commits.isEmpty || !(snapshot.staged.isEmpty && snapshot.unstaged.isEmpty)
+        case .fixChecks:
+            return pullRequest?.state == .open && pullRequest?.checks == .failing
+        case .merge:
+            return pullRequest?.state == .open && (pullRequest?.checks == .passing || pullRequest?.checks == CompanionPullRequest.Checks.none)
         case .pull:
             return (snapshot.unpulled ?? 0) > 0
         }
@@ -123,7 +150,7 @@ extension ChangesSnapshot {
     }
 }
 
-/// One Commit, Push, Open PR or Pull sent from a device that can only watch:
+/// One Commit, Push, Merge or other step sent from a device that can only watch:
 /// what it was waiting for, and how it came out. The agent does the work
 /// in its own time, so the outcome is read off what the Mac reports next:
 /// the repo's state, the pull request, and whether the agent is still at it.
@@ -148,7 +175,8 @@ public struct ChangesActionRun: Sendable, Hashable {
         /// The pull request. The number and title are nil when all there
         /// is to go on is the link the agent gave.
         case pullRequest(number: Int?, title: String?, url: URL)
-        /// The agent finished, and the Mac is too old to say whether it
+        case merged(number: Int)
+        /// The agent finished, and nothing here can say whether it
         /// worked. Its last words, to show instead.
         case finished(summary: String?)
     }
@@ -181,7 +209,7 @@ public struct ChangesActionRun: Sendable, Hashable {
     /// Mac reads a watched repo every few seconds, and checks for a pull
     /// request once a minute.
     static func settleTime(for action: ChangesAction) -> TimeInterval {
-        action == .pullRequest ? 75 : 10
+        action == .pullRequest || action == .merge ? 75 : 10
     }
     /// How long a message can sit before the agent is seen to pick it up.
     static let startTime: TimeInterval = 20
@@ -271,7 +299,7 @@ public struct ChangesActionRun: Sendable, Hashable {
             if action == .pullRequest, let url = Self.pullRequestURL(in: session.closing) ?? Self.pullRequestURL(in: session.summary) ?? Self.pullRequestURL(in: session.note) {
                 phase = .succeeded(.pullRequest(number: Self.number(in: url), title: nil, url: url))
             } else if now.timeIntervalSince(stopped) >= Self.settleTime(for: action) {
-                phase = canTell(changes) ? .failed(Self.stoppedShort(action, name: session.agentName ?? "Claude", summary: session.summary))
+                phase = canTell(project: project, changes) ? .failed(Self.stoppedShort(action, name: session.agentName ?? "Claude", summary: session.summary))
                                          : .succeeded(.finished(summary: Self.firstLine(session.summary)))
             }
         }
@@ -301,13 +329,21 @@ public struct ChangesActionRun: Sendable, Hashable {
         case .pullRequest:
             guard let pr = project?.pullRequest, pr.number != baseline.pullRequest, pr.state == .open || pr.state == .draft else { return nil }
             return .pullRequest(number: pr.number, title: pr.title, url: pr.url)
+        case .merge:
+            guard let pr = project?.pullRequest, pr.number == baseline.pullRequest, pr.state == .merged else { return nil }
+            return .merged(number: pr.number)
+        // New checks take a while to come back, so it's done when the agent is.
+        case .fixChecks: return nil
         }
     }
 
     /// Whether the Mac reports enough to know the action didn't happen.
-    private func canTell(_ changes: ChangesSnapshot?) -> Bool {
+    private func canTell(project: CompanionProject, _ changes: ChangesSnapshot?) -> Bool {
         switch action {
         case .commit, .pullRequest, .pull: true
+        case .fixChecks: false
+        // On the base branch after merging, there's no pull request to read.
+        case .merge: project.pullRequest?.number == baseline.pullRequest
         // Older Macs don't say what's unpushed.
         case .push: changes?.branches != nil
         }
@@ -319,6 +355,8 @@ public struct ChangesActionRun: Sendable, Hashable {
         case .commit: "committing"
         case .push: "pushing"
         case .pullRequest: "opening a pull request"
+        case .fixChecks: "fixing the checks"
+        case .merge: "merging"
         case .pull: "pulling"
         }
         let lead = "\(name) stopped without \(what)."

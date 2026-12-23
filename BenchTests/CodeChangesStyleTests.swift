@@ -82,7 +82,7 @@ struct CodeChangesStyleTests {
         let day = Calendar.current.startOfDay(for: now)
         let links = [ArtifactLink(url: "old", title: "Old", updated: day.addingTimeInterval(-60))]
             + (1...4).map { ArtifactLink(url: "\($0)", title: "\($0)", updated: day.addingTimeInterval(Double($0) * 60)) }
-        #expect(ChangesSummary.recent(links, now: now).map(\.url) == ["4", "3", "2"])
+        #expect(links.toTry(now: now).map(\.url) == ["4", "3", "2"])
     }
 }
 
