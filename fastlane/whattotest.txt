@@ -1,5 +1,9 @@
 New in 1.4.2:
+• Changes now opens on a summary: what got done and what's next.
+• Commit, push, open a PR and merge right from there.
+• Commit something and the striped bar fills in solid.
+• New agents branch off their project in the list.
+• Want the full file list back? It's in Settings, under Code Changes.
 • Switch between light and dark and the new look sweeps in.
 • Light grows around the message box while your agent starts up.
-• Tap into the message box and you get a quick version.
 • Session titles don't start with a green emoji anymore.
