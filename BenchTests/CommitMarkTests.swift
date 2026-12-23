@@ -1,4 +1,5 @@
 import Foundation
+import BenchKit
 import Testing
 @testable import Bench
 

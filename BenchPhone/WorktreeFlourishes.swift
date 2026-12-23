@@ -22,6 +22,10 @@ final class WorktreeFlourishes {
 
     private static let tuckSeconds = 0.22
 
+    /// The list opens a gap for a new row and fades it in, at its own pace
+    /// and over any animation begun with it. This waits for most of that.
+    static func rowIsIn() async { try? await Task.sleep(for: .seconds(0.16)) }
+
     /// Call just before the new list shows.
     func note(from old: ProjectsSnapshot, to new: ProjectsSnapshot) {
         guard !UIAccessibility.isReduceMotionEnabled, UIApplication.shared.applicationState == .active else { return }
@@ -31,7 +35,7 @@ final class WorktreeFlourishes {
             arriving.formUnion(ids)
             Task {
                 // Longer than it takes to play.
-                try? await Task.sleep(for: .seconds(1.2 * FlourishPace.slowdown))
+                try? await Task.sleep(for: .seconds(0.16 + 1.2 * FlourishPace.slowdown))
                 arriving.subtract(ids)
             }
         }
@@ -97,8 +101,9 @@ private struct WorktreeRow: ViewModifier {
             .overlay(alignment: .topLeading) {
                 if flourishes.arriving.contains(id) { BranchLine(icon: icon, elbow: elbow) }
             }
-            .onAppear {
+            .task {
                 guard !isShown else { return }
+                await WorktreeFlourishes.rowIsIn()
                 // Once the line is most of the way there.
                 withAnimation(Animation.snappy(duration: 0.26).delay(0.13).flourish) { isShown = true }
             }
@@ -137,7 +142,8 @@ private struct BranchLine: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear {
+        .task {
+            await WorktreeFlourishes.rowIsIn()
             withAnimation(Animation.easeInOut(duration: 0.2).flourish) { grown = true }
             withAnimation(Animation.easeOut(duration: 0.34).delay(0.2).flourish) { spread = true }
             withAnimation(Animation.easeOut(duration: 0.24).delay(0.28).flourish) { faded = true }

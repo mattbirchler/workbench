@@ -7,6 +7,7 @@ import SwiftUI
 struct ChangesSummaryView: View {
     @Environment(CompanionClient.self) private var client
     @Environment(Navigator.self) private var navigator
+    @Environment(\.showInMain) private var showInMain
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -320,9 +321,15 @@ struct ChangesSummaryView: View {
     private func commitRow(_ commit: Commit, now: Date) -> some View {
         let isShown = navigator.shownInspectorItem == .commit(route(commit))
         if client.canReviewCode {
-            OpenLink(item: .commit(route(commit))) { commitText(commit, now: now) }
-                .buttonStyle(.pressable)
-                .background(isShown ? PhoneTheme.accent.opacity(0.16) : .clear)
+            Group {
+                if let showInMain {
+                    Button { showInMain(.commit(route(commit))) } label: { commitText(commit, now: now) }
+                } else {
+                    NavigationLink(value: route(commit)) { commitText(commit, now: now) }
+                }
+            }
+            .buttonStyle(.pressable)
+            .background(isShown ? PhoneTheme.accent.opacity(0.16) : .clear)
         } else {
             commitText(commit, now: now)
         }
