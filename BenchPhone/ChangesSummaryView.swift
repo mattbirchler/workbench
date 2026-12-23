@@ -78,6 +78,8 @@ struct ChangesSummaryView: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: Parts(
             recap: recap, isWorking: working != nil, hasFiles: snapshot.fileCount > 0, progress: progress,
             servers: servers.map(\.id), pages: pages.map(\.id)))
+        // For the bar, which the Mac shares: its Still is this Reduce Motion.
+        .environment(\.motionLevel, reduceMotion ? .still : .full)
         .mergeConfirmation($merging, base: snapshot.shortBase) { start(.merge) }
         .onChange(of: mark, initial: true) { old, new in listCommits(from: old, to: new) }
         // Again when the agent stops, which is when there's a new page.
