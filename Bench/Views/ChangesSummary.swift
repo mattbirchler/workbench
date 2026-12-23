@@ -150,7 +150,7 @@ struct SummaryNumbers: View {
     @State private var shown: Split
     /// How far solid color has crossed the stripes.
     @State private var sealed = 0.0
-    /// The stripes have all turned solid, and the bar is switching over.
+    /// The stripes have turned solid, and the bar is switching over.
     @State private var isSealed = false
     /// Counts the plays, so one cut short doesn't finish over the next.
     @State private var play = 0
@@ -188,14 +188,12 @@ struct SummaryNumbers: View {
             sealed = share
         } completion: {
             guard play == thisPlay else { return }
-            // With everything committed the bar already looks the way it
-            // will, so it just switches. Otherwise the solid part becomes
-            // committed as the stripes close up behind it.
-            isSealed = share == 1
-            withAnimation(CommitSeal.settle) {
-                shown = new.split
-                if share < 1 { sealed = 0 }
-            }
+            // The bar already looks the way it will, so it just switches.
+            // The counts under it are what settle. With everything
+            // committed the stripes stay solid as they go.
+            isSealed = true
+            if share < 1 { sealed = 0 }
+            withAnimation(CommitSeal.settle) { shown = new.split }
         }
     }
 
