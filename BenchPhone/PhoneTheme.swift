@@ -181,6 +181,13 @@ final class MacTheme {
     }
 
     #if DEBUG
+    /// As if the Mac switched to a theme of the other kind.
+    func flipForTesting() {
+        colors = Self.parse(colors?.isDark == true ? "f4f4f6,1b1a18" : "1f2026,dedfe4")
+        isPinned = true
+        source = .mac
+    }
+
     private static func parse(_ text: String) -> TerminalColors? {
         let parts = text.split(separator: ",").map { String($0) }
         guard parts.count >= 2, let bg = rgb(parts[0]), let fg = rgb(parts[1]) else { return nil }

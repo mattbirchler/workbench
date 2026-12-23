@@ -84,6 +84,16 @@ struct BenchPhoneApp: App {
             .tint(PhoneTheme.accent)
             .environment(\.companionPalette, PhoneTheme.palette)
             .preferredColorScheme(MacTheme.shared.colorScheme)
+            .background(AppearanceSweep())
+            #if DEBUG
+            // BENCH_FLIP_THEME=<seconds> swaps the Mac's theme for one of
+            // the other kind that long after launch.
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_THEME"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                MacTheme.shared.flipForTesting()
+            }
+            #endif
             // The Mac's terminal colors, when it shares them. A Mac that
             // doesn't (older, or not matching a theme) puts the phone's own
             // colors back.
