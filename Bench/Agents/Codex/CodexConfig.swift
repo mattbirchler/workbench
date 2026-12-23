@@ -93,22 +93,31 @@ nonisolated enum CodexShellVariables {
     /// What to add to a background Codex's environment so it has `names`.
     /// Ones the app already has, and ones the shell doesn't set, are left out.
     ///
-    /// Asking the shell takes a moment, so on the main thread this gives
-    /// what it last read and asks again in the background. `warm` reads
-    /// them ahead of time.
+    /// Asking the shell takes a moment. On the main thread, what was read
+    /// before is given as it is and read again in the background, and a
+    /// first read is given only a few seconds. `warm` reads ahead of time
+    /// so that first read rarely happens there.
     static func values(for names: [String], environment: [String: String] = ProcessInfo.processInfo.environment,
-                       waits: Bool = !Thread.isMainThread,
-                       ask: @escaping @Sendable ([String]) -> [String: String] = askShell) -> [String: String] {
+                       onMain: Bool = Thread.isMainThread,
+                       ask: @escaping @Sendable ([String], TimeInterval) -> [String: String] = askShell) -> [String: String] {
         let wanted = names.filter { environment[$0]?.isEmpty != false }
         guard !wanted.isEmpty else { return [:] }
         let now = Date()
-        let stale = cache.withLock { cache in wanted.filter { cache[$0].map { now.timeIntervalSince($0.read) > lifetime } ?? true } }
+        let (stale, unread) = cache.withLock { cache in
+            (wanted.filter { cache[$0].map { now.timeIntervalSince($0.read) > lifetime } ?? true }, wanted.filter { cache[$0] == nil })
+        }
         if !stale.isEmpty {
-            let refresh: @Sendable () -> Void = {
-                let found = ask(stale)
+            let refresh: @Sendable (TimeInterval) -> Void = { timeout in
+                let found = ask(stale, timeout)
                 cache.withLock { cache in for name in stale { cache[name] = (found[name], now) } }
             }
-            if waits { refresh() } else { DispatchQueue.global(qos: .utility).async(execute: refresh) }
+            if !onMain {
+                refresh(10)
+            } else if !unread.isEmpty {
+                refresh(3)
+            } else {
+                DispatchQueue.global(qos: .utility).async { refresh(10) }
+            }
         }
         return cache.withLock { cache in
             wanted.reduce(into: [:]) { result, name in result[name] = cache[name]?.value }
@@ -141,10 +150,10 @@ nonisolated enum CodexShellVariables {
         return found
     }
 
-    @Sendable private static func askShell(_ names: [String]) -> [String: String] {
+    @Sendable private static func askShell(_ names: [String], timeout: TimeInterval) -> [String: String] {
         // Not from a test run, which shouldn't start your shell.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
-              let output = Tools.runInShell(command(for: names), requireSuccess: false) else { return [:] }
+              let output = Tools.runInShell(command(for: names), timeout: timeout, requireSuccess: false) else { return [:] }
         return parse(output, names: names)
     }
 }

@@ -208,19 +208,30 @@ struct CodexConfigTests {
         CodexShellVariables.forget()
         defer { CodexShellVariables.forget() }
         let asked = Asked()
-        let ask: @Sendable ([String]) -> [String: String] = { names in
-            asked.add(names)
+        let ask: @Sendable ([String], TimeInterval) -> [String: String] = { names, timeout in
+            asked.add(names, timeout)
             return ["BENCH_TEST_GATEWAY_KEY": "from-shell"]
         }
         let app = ["BENCH_TEST_HAVE": "already", "BENCH_TEST_EMPTY": ""]
         let names = ["BENCH_TEST_GATEWAY_KEY", "BENCH_TEST_HAVE", "BENCH_TEST_EMPTY"]
-        let found = CodexShellVariables.values(for: names, environment: app, waits: true, ask: ask)
+        let found = CodexShellVariables.values(for: names, environment: app, onMain: false, ask: ask)
         // The one the app has is left to it, and the one nobody sets is left out.
         #expect(found == ["BENCH_TEST_GATEWAY_KEY": "from-shell"])
         #expect(asked.names == [["BENCH_TEST_GATEWAY_KEY", "BENCH_TEST_EMPTY"]])
         // Kept for a while, so the next question doesn't start a shell.
-        #expect(CodexShellVariables.values(for: names, environment: app, waits: true, ask: ask) == found)
+        #expect(CodexShellVariables.values(for: names, environment: app, onMain: true, ask: ask) == found)
         #expect(asked.names.count == 1)
+    }
+
+    @Test func aFirstReadOnTheMainThreadIsShort() {
+        CodexShellVariables.forget()
+        defer { CodexShellVariables.forget() }
+        let asked = Asked()
+        let found = CodexShellVariables.values(for: ["BENCH_TEST_GATEWAY_KEY"], environment: [:], onMain: true) { names, timeout in
+            asked.add(names, timeout)
+            return ["BENCH_TEST_GATEWAY_KEY": "from-shell"]
+        }
+        #expect(found == ["BENCH_TEST_GATEWAY_KEY": "from-shell"] && asked.timeouts == [3])
     }
 
     @Test func readsWhatTheShellPrinted() {
@@ -234,8 +245,9 @@ struct CodexConfigTests {
 
     private nonisolated final class Asked: @unchecked Sendable {
         private let lock = NSLock()
-        private var all: [[String]] = []
-        var names: [[String]] { lock.withLock { all } }
-        func add(_ names: [String]) { lock.withLock { all.append(names) } }
+        private var all: [([String], TimeInterval)] = []
+        var names: [[String]] { lock.withLock { all.map(\.0) } }
+        var timeouts: [TimeInterval] { lock.withLock { all.map(\.1) } }
+        func add(_ names: [String], _ timeout: TimeInterval) { lock.withLock { all.append((names, timeout)) } }
     }
 }
