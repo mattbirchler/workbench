@@ -1,4 +1,5 @@
 New in 1.4.2:
+• Switch between light and dark and the new look sweeps in.
 • Light grows around the message box while your agent starts up.
 • Tap into the message box and you get a quick version.
 • Session titles don't start with a green emoji anymore.
