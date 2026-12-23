@@ -39,6 +39,7 @@ final class GhosttyRuntime {
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in
             MainActor.assumeIsolated {
                 guard let app = GhosttyRuntime.shared.app else { return }
+                AppearanceSweep.colorsWillChange()
                 Self.applyColorScheme(to: app)
                 TerminalSurfaceView.updateColorSchemes()
                 // A built-in theme has a light and a dark version; reload to
@@ -235,6 +236,7 @@ final class GhosttyRuntime {
     /// changes.
     func reloadConfig() {
         guard let app, let fresh = Self.loadConfig() else { return }
+        AppearanceSweep.colorsWillChange()
         ghostty_app_update_config(app, fresh)
         TerminalTheme.shared.update(from: fresh)
         if let old = config { ghostty_config_free(old) }

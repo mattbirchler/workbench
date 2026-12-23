@@ -38,6 +38,7 @@ struct ProjectWindowView: View {
             }
         }
         .terminalColorScheme()
+        .background(AppearanceSweep())
         .background(ControlTabCycler { offset in
             guard store.isWindowed(projectID) else { return false }
             store.cycleTab(by: offset, in: projectID)

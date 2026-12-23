@@ -47,6 +47,7 @@ struct ContentView: View {
     var body: some View {
         splitView
             .terminalColorScheme()
+            .background(AppearanceSweep())
             .background(ControlTabCycler { offset in
                 // A project on this Mac, with its tabs on screen. The
                 // Overview, Settings and other Macs' projects keep the keys.
