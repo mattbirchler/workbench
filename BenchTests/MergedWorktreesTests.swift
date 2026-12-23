@@ -49,6 +49,18 @@ struct MergedWorktreesTests {
         #expect(expanded.listed.map(\.id) == [ids[1], ids[0], ids[2], ids[3]])
     }
 
+    @Test func theLineStaysToTheLastWhileCleaningUp() throws {
+        let (store, project, ids) = try setUp(merged: [0, 2])
+        store.cleaningUp = [ids[0], ids[2]]
+        store.removeProject(ids[0])
+        #expect(store.sidebarWorktrees(of: project.id).merged.map(\.id) == [ids[2]])
+
+        // One that couldn't be removed goes back to being a row.
+        store.cleaningUp = []
+        #expect(store.sidebarWorktrees(of: project.id).merged.isEmpty)
+        #expect(store.sidebarWorktrees(of: project.id).listed.map(\.id) == [ids[1], ids[2], ids[3]])
+    }
+
     @Test func theOneOnScreenIsNeverFolded() throws {
         let (store, project, ids) = try setUp(merged: [0, 2])
         store.selectedProjectID = ids[2]

@@ -56,6 +56,11 @@ struct SidebarRowModel {
     /// For a project with worktrees listed under it: whether they're
     /// folded away, and what the hidden ones are up to.
     var fold: WorktreeFold?
+    /// Set while a line is drawn between a project and its new agent, for
+    /// both rows: what the icon reports its place under.
+    var lineEnd: UUID?
+    /// Counts the times merged worktrees were tucked away into the project.
+    var landings = 0
 
     struct WorktreeFold {
         var isFolded: Bool
@@ -429,13 +434,18 @@ struct SidebarRowBody: View {
                 .font(.ui(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 20, height: 20)
+                .branchLineEnd(model.lineEnd)
         } else {
-            switch model.icon {
-            case .local(let project, let image):
-                ProjectIcon(project: project, image: image, size: compact ? 18 : 28)
-            case .remote(let project, let icon):
-                CompanionProjectIcon(project: project, icon: icon, size: compact ? 18 : 28)
+            Group {
+                switch model.icon {
+                case .local(let project, let image):
+                    ProjectIcon(project: project, image: image, size: compact ? 18 : 28)
+                case .remote(let project, let icon):
+                    CompanionProjectIcon(project: project, icon: icon, size: compact ? 18 : 28)
+                }
             }
+            .modifier(LandingNudge(landings: model.landings))
+            .branchLineEnd(model.lineEnd)
         }
     }
 

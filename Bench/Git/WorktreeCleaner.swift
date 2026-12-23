@@ -106,13 +106,18 @@ final class WorktreeCleaner {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task {
             var failures: [String] = []
+            var emptied: Set<UUID> = []
+            store?.cleaningUp.formUnion(worktrees.map(\.id))
             for worktree in worktrees {
                 do {
                     try await remove(worktree)
                 } catch {
                     failures.append("\(worktree.branch ?? worktree.name): \(error.localizedDescription)")
                 }
+                if let parent = worktree.parentID, store?.project(worktree.id) == nil { emptied.insert(parent) }
             }
+            store?.cleaningUp.subtract(worktrees.map(\.id))
+            emptied.forEach(WorktreeFlourishes.shared.land)
             guard !failures.isEmpty else { return }
             let failed = BenchAlert()
             failed.messageText = failures.count == 1 ? "One worktree couldn't be cleaned up" : "\(failures.count) worktrees couldn't be cleaned up"
@@ -189,7 +194,13 @@ final class WorktreeCleaner {
         try Worktrees.removeFolder(worktree: worktree.url)
         // Then close its terminals, so nothing is left running in a
         // folder that's gone.
+        let isMerged = waiting[worktree.id] != nil || pullRequests?.info[worktree.id]?.state == .merged
+        if isMerged { WorktreeFlourishes.shared.leave(worktree.id, from: worktree.parentID) }
         store.removeProject(worktree.id)
+        // Several at once land together, after the last.
+        if isMerged, let parent = worktree.parentID, !store.cleaningUp.contains(worktree.id) {
+            WorktreeFlourishes.shared.land(in: parent)
+        }
         waiting[worktree.id] = nil
         try await Worktrees.remove(worktree: worktree.url, branch: worktree.branch, repo: found, deleteBranch: true)
     }

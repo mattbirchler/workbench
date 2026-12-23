@@ -12,7 +12,7 @@ enum Flourish {
     /// time they're back it's old news.
     static func plays(_ level: MotionLevel) -> Bool { level != .still && isInFront }
 
-    private static var isInFront: Bool {
+    static var isInFront: Bool {
         #if DEBUG
         // A test copy rarely gets to be the app in front.
         if ProcessInfo.processInfo.environment["BENCH_FLOURISH_SLOWDOWN"] != nil { return true }

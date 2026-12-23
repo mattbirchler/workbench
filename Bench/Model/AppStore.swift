@@ -1012,6 +1012,10 @@ final class AppStore {
     /// Projects whose merged worktrees are shown in full instead of folded
     /// into one line. Only for as long as Workbench is open.
     var expandedMerged: Set<UUID> = []
+    /// Merged worktrees being cleaned up together. They stay under their
+    /// "3 merged" line down to the last one, rather than the line giving
+    /// way to a row when one is left.
+    var cleaningUp: Set<UUID> = []
 
     /// A project's worktrees as the sidebar lists them. Two or more merged
     /// ones with nothing going on fold into a single "N merged" line, so
@@ -1046,7 +1050,7 @@ final class AppStore {
                                     hidden: all.filter { !isOnScreen($0.id) })
         }
         let merged = all.filter { isMergedAndIdle($0.id) && !isOnScreen($0.id) }
-        guard merged.count >= 2 else { return SidebarWorktrees(listed: all, merged: [], isFolded: false) }
+        guard merged.count >= 2 || merged.contains(where: { cleaningUp.contains($0.id) }) else { return SidebarWorktrees(listed: all, merged: [], isFolded: false) }
         let others = all.filter { worktree in !merged.contains { $0.id == worktree.id } }
         let folded = !expandedMerged.contains(projectID)
         return SidebarWorktrees(listed: folded ? others : others + merged, merged: merged, isFolded: folded)
@@ -1237,6 +1241,7 @@ final class AppStore {
             worktree.tabs.append(setup)
         }
         worktree.selectedTabID = claude.id
+        WorktreeFlourishes.shared.arrive(worktree.id, in: parent.id)
         insert(worktree, under: parent.id)
         if select { go(to: worktree.id) }
         save()

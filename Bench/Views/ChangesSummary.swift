@@ -150,6 +150,8 @@ struct SummaryNumbers: View {
     @State private var shown: Split
     /// How far solid color has crossed the stripes.
     @State private var sealed = 0.0
+    /// The stripes have all turned solid, and the bar is switching over.
+    @State private var isSealed = false
     /// Counts the plays, so one cut short doesn't finish over the next.
     @State private var play = 0
     @State private var isHovering = false
@@ -175,17 +177,25 @@ struct SummaryNumbers: View {
         guard old.mark.isCommitted(in: new.mark), old.split.uncommitted.lines > 0, Flourish.plays(motionLevel) else {
             shown = new.split
             sealed = 0
+            isSealed = false
             return
         }
         let thisPlay = play
-        // From what's on screen, which may be a play this one cuts short.
+        let share = old.split.share(committedIn: new.split)
         sealed = 0
+        isSealed = false
         withAnimation(CommitSeal.wipe) {
-            sealed = old.split.share(committedIn: new.split)
+            sealed = share
         } completion: {
             guard play == thisPlay else { return }
-            sealed = 0
-            withAnimation(CommitSeal.settle) { shown = new.split }
+            // With everything committed the bar already looks the way it
+            // will, so it just switches. Otherwise the solid part becomes
+            // committed as the stripes close up behind it.
+            isSealed = share == 1
+            withAnimation(CommitSeal.settle) {
+                shown = new.split
+                if share < 1 { sealed = 0 }
+            }
         }
     }
 
@@ -218,7 +228,7 @@ struct SummaryNumbers: View {
                 }
                 ChangeBar(uncommitted: uncommitted.without(uncommittedGenerated), committed: committed.without(committedGenerated),
                           uncommittedGenerated: uncommittedGenerated.lines, committedGenerated: committedGenerated.lines,
-                          sealed: sealed)
+                          sealed: sealed, switches: isSealed)
                     .frame(height: 9)
                 VStack(spacing: 3) {
                     if uncommitted.files > 0, committed.files > 0 {
@@ -317,6 +327,8 @@ private struct ChangeBar: View, Animatable {
     let committedGenerated: Int
     /// How much of the stripes solid color has crossed, as one length.
     var sealed = 0.0
+    /// Goes to its new widths without sliding there.
+    var switches = false
     @Environment(\.motionLevel) private var motionLevel
 
     var animatableData: Double {
@@ -374,7 +386,7 @@ private struct ChangeBar: View, Animatable {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .animation(motionLevel == .still ? nil : Theme.Motion.layout.flourish, value: parts.map(\.lines))
+            .animation(motionLevel == .still || switches ? nil : Theme.Motion.layout.flourish, value: parts.map(\.lines))
         }
         .accessibilityHidden(true)
     }

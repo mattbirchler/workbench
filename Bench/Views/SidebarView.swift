@@ -12,6 +12,7 @@ struct SidebarView: View {
     /// project that changes section travels there instead of fading out
     /// in one place and in at the other.
     @Namespace private var rowSpace
+    @Environment(\.motionLevel) private var motionLevel
     @AppStorage("inactiveCollapsed") private var inactiveCollapsed = false
     private var shownItems = ShownSidebarItems()
     @State private var showsShortcuts = false
@@ -170,12 +171,13 @@ struct SidebarView: View {
                             .padding(.top, 24)
                     }
                 }
+                .branchLines()
             }
             // A row growing or shrinking as its agent starts, asks or
             // finishes takes the rows under it along, on the same clock as
             // its tint (ActivityBackground). Without this the row's
             // contents and its neighbours jumped while the tint eased.
-            .animation(SidebarMotion.rowChange, value: store.projects.map { terminals.activity(for: $0) })
+            .animation(motionLevel == .still ? nil : SidebarMotion.rowChange, value: store.projects.map { terminals.activity(for: $0) })
             .animation(.snappy(duration: 0.2), value: inactiveCollapsed)
             .animation(.snappy(duration: 0.2), value: inactive.map(\.id))
             .animation(.snappy(duration: 0.2), value: listedIDs)
@@ -376,6 +378,7 @@ struct SidebarView: View {
             MergedWorktreesLine(projectID: project.id, worktrees: worktrees.merged, isFolded: worktrees.isFolded,
                                 compact: compact)
                 .padding(.leading, compact ? 14 : 18)
+                .transition(WorktreeRowTransition(id: project.id, isStill: motionLevel == .still))
             if !worktrees.isFolded {
                 ForEach(worktrees.merged) { worktree in
                     worktreeRow(worktree, shortcuts: shortcuts, compact: compact)
@@ -388,6 +391,7 @@ struct SidebarView: View {
         ProjectRow(project: worktree, isSelected: isSelected(worktree), shortcut: shortcuts[.local(worktree.id)],
                    compact: compact)
             .padding(.leading, compact ? 14 : 18)
+            .transition(WorktreeRowTransition(id: worktree.id, isStill: motionLevel == .still))
     }
 
     private func isSelected(_ project: Project) -> Bool {
@@ -449,7 +453,7 @@ struct SidebarView: View {
 enum SidebarMotion {
     /// A row changing with its agent's state: its lines, its height, its
     /// tint, and the rows below making room.
-    static let rowChange = Animation.snappy(duration: 0.25)
+    static let rowChange = Animation.snappy(duration: 0.25).flourish
 }
 
 /// How much the Pinned and Active rows show. Standard has room for what
@@ -885,6 +889,12 @@ private struct ProjectRow: View {
                        actions: actions, isHovering: isHovering)
             .modifier(SidebarRowChrome(activity: activity, isSelected: isSelected, isHovering: isHovering,
                                        isPressed: isPressed, isCard: !compact))
+            .overlay {
+                if !project.isWorktree {
+                    LandingFlash(landings: WorktreeFlourishes.shared.landings[project.id] ?? 0,
+                                 cornerRadius: compact ? Theme.Radius.row : Theme.Radius.card)
+                }
+            }
             // The whole row opens the project. Only the Allow, Deny, and
             // Clean Up buttons go elsewhere.
             .onTapGesture { store.selectedProjectID = project.id }
@@ -915,6 +925,8 @@ private struct ProjectRow: View {
         model.shortcut = shortcut
         model.notifiesPhone = notifiesPhone
         model.isWindowed = store.isWindowed(project.id)
+        model.lineEnd = WorktreeFlourishes.shared.lineEnd(for: project.id)
+        model.landings = WorktreeFlourishes.shared.landings[project.id] ?? 0
         model.ticket = pill
         model.ticketService = project.linear == nil ? "GitHub" : "Linear"
         if store.renamingProjectID == project.id {
