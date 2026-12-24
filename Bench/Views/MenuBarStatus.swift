@@ -163,7 +163,9 @@ struct MenuBarPanel: View {
             Divider().padding(.top, 6)
             HStack {
                 Button("Open Overview") {
-                    bringForward()
+                    close()
+                    NSApp.activate()
+                    MainWindow.bringForward()
                     store.showOverview(from: .menuBar)
                 }
                 Spacer()
@@ -178,18 +180,12 @@ struct MenuBarPanel: View {
     }
 
     private func show(_ item: OverviewItem) {
-        bringForward()
-        store.go(to: item.project.id)
-        store.selectTab(item.tab.id, in: item.project.id)
-    }
-
-    /// Activates Bench, reopening its window if it was closed.
-    private func bringForward() {
         close()
         NSApp.activate()
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            MainWindow.open?()
-        }
+        // A project in its own window comes forward by being gone to.
+        if !store.isWindowed(item.project.id) { MainWindow.bringForward() }
+        store.go(to: item.project.id)
+        store.selectTab(item.tab.id, in: item.project.id)
     }
 }
 
