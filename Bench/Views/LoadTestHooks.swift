@@ -132,6 +132,12 @@ final class LoadTestHooks: NSObject {
     ///   the main window, or the window's close button.
     /// - `select 2`: as a click on its sidebar row.
     /// - `front 2` or `front main`: brings that window to the front.
+    /// - `minimize 2` or `minimize main`: into the Dock.
+    /// - `dock`: a click on the app's Dock icon.
+    /// - `windows`: writes `window-list.txt`: each window and whether it's
+    ///   on screen or minimized, then the items of the Window
+    ///   menu and those the app adds to the Dock icon's menu.
+    /// - `dock-item Workbench`: picks one of those.
     /// - `activate`: brings the app to the front, so a window can be main.
     /// - `frame 2 x y w h` or `frame main x y w h`: places a window.
     /// - `do new-shell`, `do close-tab`, `do next-tab`, `do changes`,
@@ -160,6 +166,25 @@ final class LoadTestHooks: NSObject {
             case "close": target?.performClose(nil)
             case "select": if let project { store.selectedProjectID = project.id }
             case "front": target?.makeKeyAndOrderFront(nil)
+            case "minimize": target?.miniaturize(nil)
+            case "dock":
+                // The event the Dock sends for a click on the app's icon.
+                let click = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEReopenApplication),
+                                                   targetDescriptor: NSAppleEventDescriptor(processIdentifier: getpid()),
+                                                   returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+                _ = try? click.sendEvent(options: .noReply, timeout: 1)
+            case "dock-item":
+                let title = words.dropFirst().joined(separator: " ")
+                if let menu = NSApp.delegate?.applicationDockMenu?(NSApp), menu.indexOfItem(withTitle: title) >= 0 {
+                    menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
+                }
+            case "windows":
+                let shown = NSApp.windows.filter { !($0 is NSPanel) && ($0.canBecomeMain || $0.isMiniaturized) }.map { window in
+                    "window \(window.identifier?.rawValue ?? "none") title=\(window.title) visible=\(window.isVisible) minimized=\(window.isMiniaturized) main=\(window.isMainWindow) left-out-of-menu=\(window.isExcludedFromWindowsMenu)"
+                }
+                let listed = NSApp.windowsMenu?.items.map { "menu \($0.title) action=\($0.action.map(NSStringFromSelector) ?? "none")" } ?? ["no window menu"]
+                let dock = NSApp.delegate?.applicationDockMenu?(NSApp)?.items.map { "dock \($0.title)" } ?? ["no dock menu"]
+                try? (shown + listed + dock).joined(separator: "\n").write(to: BenchPaths.support.appendingPathComponent("window-list.txt"), atomically: true, encoding: .utf8)
             case "activate": NSApp.activate(ignoringOtherApps: true)
             case "glide":
                 let numbers = words.dropFirst(2).compactMap(Double.init)
