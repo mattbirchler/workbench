@@ -47,14 +47,43 @@ enum ProjectWindows {
 }
 
 extension MainWindow {
+    static var window: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue == id } }
+
+    /// Whether a click on the Dock icon has to bring the main window back.
+    /// Minimized, it always does: the Dock leaves it there while anything
+    /// else is on screen, and might pick another window when nothing is.
+    /// Closed, only when something else is on screen: SwiftUI does it otherwise.
+    static func needsReopening(_ window: NSWindow?, hasVisibleWindows: Bool) -> Bool {
+        if let window, window.isMiniaturized { return true }
+        return hasVisibleWindows && window?.isVisible != true
+    }
+
     /// Brings the main window to the front, reopening it if it was closed.
     static func bringForward() {
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == id }), window.isVisible || window.isMiniaturized {
+        if let window, window.isVisible || window.isMiniaturized {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
             open?()
         }
+    }
+}
+
+/// The windows the app adds to its Dock icon's menu.
+enum DockMenu {
+    /// Open or minimized windows that AppKit doesn't list there itself. A
+    /// project's own window it does.
+    static func unlisted(_ windows: [NSWindow]) -> [NSWindow] {
+        windows.filter { window in
+            window.isExcludedFromWindowsMenu && !(window is NSPanel) && !title(of: window).isEmpty
+                && window.styleMask.contains(.titled) && (window.isVisible || window.isMiniaturized)
+        }
+    }
+
+    /// The main window goes by the name it has in the Window menu. Its own
+    /// title is the project or page it's showing.
+    static func title(of window: NSWindow) -> String {
+        window.identifier?.rawValue == MainWindow.id ? "Workbench" : window.title
     }
 }
 

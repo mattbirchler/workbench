@@ -582,15 +582,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A click on the Dock icon. With nothing on screen SwiftUI reopens the
     /// main window by itself, but a smaller window left open (What's New,
-    /// Send Feedback) counts as something on screen, and then the click did
-    /// nothing. So the main window is reopened here whenever it's closed.
+    /// Send Feedback) or a project's own counts as something on screen, and
+    /// then the click did nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard hasVisibleWindows, !sender.isHidden, let open = MainWindow.open else { return true }
-        let main = sender.windows.first { $0.identifier?.rawValue == MainWindow.id }
-        // Minimized is left to the Dock, as in any other app.
-        if let main, main.isVisible || main.isMiniaturized { return true }
-        open()
+        guard !sender.isHidden, MainWindow.open != nil,
+              MainWindow.needsReopening(MainWindow.window, hasVisibleWindows: hasVisibleWindows) else { return true }
+        MainWindow.bringForward()
         return false
+    }
+
+    /// The Dock icon's menu lists the app's windows by itself, except the
+    /// ones SwiftUI keeps out of that list: the main window and the small
+    /// ones. Without them here, a minimized one had no name to pick.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for window in DockMenu.unlisted(sender.windows) {
+            let item = NSMenuItem(title: DockMenu.title(of: window), action: #selector(showWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = window
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func showWindow(_ item: NSMenuItem) {
+        guard let window = item.representedObject as? NSWindow else { return }
+        NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
