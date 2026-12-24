@@ -30,7 +30,8 @@ nonisolated struct LocalServer: Hashable, Identifiable {
 ///
 /// The agents themselves are left out: Claude Code opens a local port of its
 /// own in every session, which isn't a server you started, so without this
-/// every agent tab showed a port.
+/// every agent tab showed a port. Build tools' own ports are left out too (see
+/// `isBuildTool`): one Android build opens a dozen that no browser can use.
 @Observable
 final class PortScanner {
     private(set) var portsByTab: [UUID: [ListeningPort]] = [:]
@@ -98,11 +99,11 @@ final class PortScanner {
         var snapshot: TerminalSnapshot?
         for (pid, ports) in sockets {
             let details = ProcessDetails.read(pid)
-            if let details, isAgent(details.arguments) { continue }
+            if let details, isHidden(details.arguments) { continue }
             var tab = details?.tabID
             if tab == nil {
                 if snapshot == nil { snapshot = TerminalSnapshot.capture() }
-                if let arguments = snapshot?.processes[pid]?.arguments, isAgent(arguments) { continue }
+                if let arguments = snapshot?.processes[pid]?.arguments, isHidden(arguments) { continue }
                 tab = snapshot?.tab(of: pid)
             }
             guard let tab else { continue }
@@ -149,5 +150,32 @@ final class PortScanner {
     nonisolated static func isAgent(_ arguments: [String]) -> Bool {
         guard let first = arguments.first, let name = first.split(separator: "/").last else { return false }
         return agentPrograms.contains(String(name))
+    }
+
+    /// Whether a program's ports are its own business, not a server to open.
+    nonisolated static func isHidden(_ arguments: [String]) -> Bool {
+        isAgent(arguments) || isBuildTool(arguments)
+    }
+
+    /// Android tools that listen only to talk to each other: the device
+    /// bridge, and the emulator with its network helper.
+    nonisolated static let buildPrograms: Set<String> = ["adb", "netsimd", "emulator"]
+
+    /// Background Java programs that Gradle and Kotlin start for builds, by
+    /// main class. A server you run with Gradle gets a process of its own, so
+    /// it still shows.
+    nonisolated static let buildClasses: Set<String> = [
+        "org.gradle.launcher.daemon.bootstrap.GradleDaemon",
+        "org.jetbrains.kotlin.daemon.KotlinCompileDaemon",
+    ]
+
+    /// Whether these are the arguments of a build tool's background program.
+    nonisolated static func isBuildTool(_ arguments: [String]) -> Bool {
+        guard let first = arguments.first, let name = first.split(separator: "/").last else { return false }
+        if buildPrograms.contains(String(name)) { return true }
+        // The emulator runs as its own copy of QEMU. Other QEMU machines can
+        // forward a real server's port, so only the emulator's is left out.
+        if first.contains("/emulator/qemu/") { return true }
+        return name == "java" && arguments.contains(where: buildClasses.contains)
     }
 }
