@@ -450,7 +450,11 @@ nonisolated enum SimulatorScanner {
                 steps += 1
             }
             if simulators.contains(current) {
-                totals[current, default: 0] += footprint(of: pid)
+                var held = footprint(of: pid)
+                if processName(pid).hasPrefix(AndroidEmulator.processPrefix) {
+                    held = AndroidEmulator.memory(footprint: held, device: AndroidEmulator.deviceMemory(of: pid))
+                }
+                totals[current, default: 0] += held
             }
         }
         return totals

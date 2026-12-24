@@ -96,6 +96,32 @@ nonisolated enum AndroidEmulator {
         return found
     }
 
+    // MARK: Memory
+
+    /// What an emulator really holds, from the figure macOS gives. macOS
+    /// (and so Activity Monitor) counts the virtual device's own memory
+    /// twice: as the program's, and again as the virtual machine's. That
+    /// made a 4 GB emulator look like 8.
+    static func memory(footprint: UInt64, device: UInt64) -> UInt64 {
+        footprint > device ? footprint - device : footprint
+    }
+
+    /// The size of the virtual device's own memory. It's the unlabeled
+    /// memory the program shares with the virtual machine.
+    static func deviceMemory(of pid: pid_t) -> UInt64 {
+        var total: UInt64 = 0
+        var address: UInt64 = 0
+        var region = proc_regioninfo()
+        let size = Int32(MemoryLayout<proc_regioninfo>.size)
+        while proc_pidinfo(pid, PROC_PIDREGIONINFO, address, &region, size) == size {
+            if region.pri_share_mode == UInt32(SM_TRUESHARED), region.pri_user_tag == 0 { total += region.pri_size }
+            let next = region.pri_address + region.pri_size
+            guard next > address else { break }
+            address = next
+        }
+        return total
+    }
+
     // MARK: Shutting down
 
     /// The adb command that shuts an emulator down: the program and its

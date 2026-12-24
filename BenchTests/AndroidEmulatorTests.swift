@@ -66,6 +66,12 @@ struct AndroidEmulatorTests {
         #expect(found.isAndroid)
     }
 
+    @Test func theDevicesMemoryIsCountedOnce() {
+        #expect(AndroidEmulator.memory(footprint: 8_100, device: 4_096) == 4_004)
+        // Nothing to take off if macOS stops counting it twice.
+        #expect(AndroidEmulator.memory(footprint: 4_000, device: 4_096) == 4_000)
+    }
+
     @Test func shuttingDownUsesThePortItHolds() {
         let command = AndroidEmulator.shutDownCommand(sdk: sdk, listeningOn: [8554, 5585, 5584])
         #expect(command?.program.path == "/opt/android/platform-tools/adb")
