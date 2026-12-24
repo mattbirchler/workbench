@@ -31,7 +31,7 @@ DUO_SIZE = (2007, 2853)
 # Slug, demo screen, painting, phone headline and supporting copy.
 STORY = [
     ("sessions", "list", "sunset", "Your agents,\nin your pocket",
-     "Claude Code, Codex and Antigravity\nkeep working on your Mac."),
+     "They keep working on your Mac\nwhile you're away from it."),
     ("allow", "permission", "forest", "Answer from\nanywhere",
      "Approve a command or send a reply."),
     ("follow", "working", "lake", "Follow along\nas they work",

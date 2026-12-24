@@ -472,8 +472,29 @@ public final class DemoServer {
     }
 
     private func sendProjects() {
-        output(.projects(ProjectsSnapshot(projects: projects)))
+        var shown = projects
+        #if DEBUG
+        // BENCH_DEMO_NO_BRANDS=1: no agent or model is named, for the App
+        // Store's screenshots, which can't show another company's brand.
+        if ProcessInfo.processInfo.environment["BENCH_DEMO_NO_BRANDS"] != nil { shown = shown.map(Self.unbranded) }
+        #endif
+        output(.projects(ProjectsSnapshot(projects: shown)))
     }
+
+    #if DEBUG
+    private static func unbranded(_ project: CompanionProject) -> CompanionProject {
+        var project = project
+        project.sessions = project.sessions.map { session in
+            var session = session
+            session.agentName = "your agent"
+            session.model = nil
+            session.question = session.question?.replacingOccurrences(of: "Claude", with: "Your agent")
+            session.replyProblem = session.replyProblem?.replacingOccurrences(of: "Claude", with: "Your agent")
+            return session
+        }
+        return project
+    }
+    #endif
 
     // MARK: Sample data
 

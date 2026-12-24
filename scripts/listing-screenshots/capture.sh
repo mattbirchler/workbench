@@ -4,6 +4,9 @@
 # BENCH_OPEN_SCREEN and BENCH_SURFACE_SAMPLE jump straight to a screen.
 # Then run compose.py.
 #
+# BENCH_DEMO_NO_BRANDS keeps agent and model names off the screens. App
+# Review rejected 1.4.1 for naming Claude in the listing (guideline 4.1(c)).
+#
 #   capture.sh                                              iPhone 6.9"
 #   SIM="iPad Pro 13-inch (M5)" PREFIX=ipad WAIT=9 capture.sh
 #   SIM="iPhone Duo" PREFIX=duo DISPLAY_ID=1 WAIT=14 capture.sh
@@ -33,12 +36,16 @@ xcrun simctl status_bar $U override --time 9:41 --batteryState charged --battery
 xcrun simctl install $U build/phonesim/Build/Products/Debug-iphonesimulator/Bench.app
 xcrun simctl ui $U appearance dark
 
+# A time zone where it's just past 2 in the afternoon, so Overview has a
+# day of work to draw whatever time this runs. (Etc zones count backwards.)
+AFTERNOON=$(printf 'Etc/GMT%+d' $(($(date -u +%-H) - 14)))
+
 # name, seconds to wait, then NAME=value launch settings
 cap() {
     local name=$1 wait=$2; shift 2
     xcrun simctl terminate $U me.birchtree.BenchPhone 2>/dev/null || true
-    env SIMCTL_CHILD_BENCH_DEMO=1 ${@/#/SIMCTL_CHILD_} \
-        xcrun simctl launch $U me.birchtree.BenchPhone >/dev/null
+    env SIMCTL_CHILD_BENCH_DEMO=1 SIMCTL_CHILD_BENCH_DEMO_NO_BRANDS=1 SIMCTL_CHILD_TZ=$AFTERNOON ${@/#/SIMCTL_CHILD_} \
+        xcrun simctl launch $U me.birchtree.BenchPhone -codeChangesStyle detailed >/dev/null
     sleep $wait
     xcrun simctl io $U screenshot ${=DISPLAY_ARG} $OUT/$PREFIX-$name.png >/dev/null 2>&1
     echo $OUT/$PREFIX-$name.png
