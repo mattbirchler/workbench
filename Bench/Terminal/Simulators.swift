@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Observation
 
-/// One running Xcode simulator, as found in the process list.
+/// One running Xcode simulator or Android emulator, as found in the process list.
 nonisolated struct Simulator: Identifiable, Equatable, Sendable {
     enum Kind: Sendable {
         case phone, tablet, watch, tv, vision, other
@@ -72,7 +72,8 @@ nonisolated struct Simulator: Identifiable, Equatable, Sendable {
     /// The device's UDID, or a stand-in built from the process ID when the
     /// device's details couldn't be read.
     let id: String
-    /// The simulator's own launchd, the parent of everything running in it.
+    /// The simulator's own launchd, the parent of everything running in it,
+    /// or the Android emulator's one process.
     let pid: pid_t
     let name: String
     /// For example "iOS 27.2". Empty when unknown.
@@ -82,11 +83,32 @@ nonisolated struct Simulator: Identifiable, Equatable, Sendable {
     /// The folder of devices this one belongs to. Nil when the device's
     /// details couldn't be read, in which case simctl can't address it.
     let deviceSet: URL?
+    /// The Android SDK an emulator runs from. Nil for Xcode's simulators.
+    var androidSDK: URL?
+    /// An Android emulator started without a window, as agents tend to.
+    var hasNoWindow = false
+
+    var isAndroid: Bool { androidSDK != nil }
+
+    /// Apple's symbols are drawings of its own devices, so Android's phones
+    /// and tablets get plain ones.
+    var symbol: String {
+        guard isAndroid else { return kind.symbol }
+        return switch kind {
+        case .phone: "smartphone"
+        case .tablet: "rectangle.portrait"
+        case .watch: "watch.analog"
+        case .tv: "tv"
+        case .vision: "eyeglasses"
+        case .other: "car"
+        }
+    }
 
     /// Where the simulator came from, when it isn't one of the regular ones
     /// listed in Xcode. These never show a window, so they're the easiest
-    /// to forget about.
+    /// to forget about. The same goes for an emulator without one.
     var origin: String? {
+        if hasNoWindow { return "No window" }
         guard let path = deviceSet?.path else { return nil }
         if path.contains("/Previews/") { return "Xcode Previews" }
         if path.contains("/XCTestDevices") { return "Test run" }
@@ -263,7 +285,9 @@ final class SimulatorWatch {
         Task {
             let asked = await SimulatorControl.shutDown(simulator)
             if !asked { SimulatorScanner.stop(simulator, signal: SIGTERM) }
-            if await !SimulatorScanner.waitUntilGone(simulator) {
+            // An emulator with a window saves its state on the way out,
+            // which takes longer.
+            if await !SimulatorScanner.waitUntilGone(simulator, seconds: simulator.isAndroid ? 30 : 5) {
                 SimulatorScanner.stop(simulator, signal: SIGKILL)
                 _ = await SimulatorScanner.waitUntilGone(simulator)
             }
@@ -296,16 +320,23 @@ final class SimulatorWatch {
 /// Every booted simulator has one `launchd_sim` process, started with the
 /// path to a file inside the device's folder. Looking for those is far
 /// cheaper than asking `simctl`, and it also catches the simulators Xcode
-/// boots on its own for previews and test runs.
+/// boots on its own for previews and test runs. Android emulators are found
+/// the same way (see `AndroidEmulator`).
 nonisolated enum SimulatorScanner {
     /// - Parameter known: Simulators from the last scan by process ID, so
     ///   their details aren't read from disk again.
     static func scan(known: [pid_t: Simulator] = [:]) -> [Simulator] {
         var found: [Simulator] = []
-        for pid in allProcessIDs() where processName(pid) == "launchd_sim" {
-            guard let started = startDate(of: pid) else { continue }
+        for pid in allProcessIDs() {
+            let name = processName(pid)
+            let isAndroid = name.hasPrefix(AndroidEmulator.processPrefix)
+            guard isAndroid || name == "launchd_sim", let started = startDate(of: pid) else { continue }
             if let existing = known[pid], existing.bootedAt == started {
                 found.append(existing)
+            } else if isAndroid {
+                // Other QEMU machines aren't emulators.
+                guard let sdk = AndroidEmulator.sdk(forProgram: programPath(pid)) else { continue }
+                found.append(AndroidEmulator.describe(pid: pid, started: started, sdk: sdk, arguments: arguments(of: pid)))
             } else {
                 found.append(describe(pid: pid, started: started))
             }
@@ -313,20 +344,22 @@ nonisolated enum SimulatorScanner {
         return found.sorted { ($0.bootedAt, $0.id) < ($1.bootedAt, $1.id) }
     }
 
-    /// Whether this simulator's launchd is still running. The start time
+    /// Whether this simulator's process is still running. The start time
     /// is compared too, in case the process ID has been reused.
     static func isRunning(_ simulator: Simulator) -> Bool {
-        processName(simulator.pid) == "launchd_sim" && startDate(of: simulator.pid) == simulator.bootedAt
+        let name = processName(simulator.pid)
+        let matches = simulator.isAndroid ? name.hasPrefix(AndroidEmulator.processPrefix) : name == "launchd_sim"
+        return matches && startDate(of: simulator.pid) == simulator.bootedAt
     }
 
-    /// For a simulator that simctl couldn't shut down.
+    /// For a simulator that simctl or adb couldn't shut down.
     static func stop(_ simulator: Simulator, signal: Int32) {
         guard isRunning(simulator) else { return }
         kill(simulator.pid, signal)
     }
 
-    static func waitUntilGone(_ simulator: Simulator) async -> Bool {
-        for _ in 0..<20 {
+    static func waitUntilGone(_ simulator: Simulator, seconds: Int = 5) async -> Bool {
+        for _ in 0..<(seconds * 4) {
             if !isRunning(simulator) { return true }
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -375,6 +408,13 @@ nonisolated enum SimulatorScanner {
     private static func processName(_ pid: pid_t) -> String {
         var buffer = [UInt8](repeating: 0, count: 64)
         let length = proc_name(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return "" }
+        return String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
+    }
+
+    private static func programPath(_ pid: pid_t) -> String {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return "" }
         return String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
     }
@@ -455,15 +495,22 @@ nonisolated enum SimulatorScanner {
 
 // MARK: - Shutting them down
 
-/// Talks to simulators through `xcrun simctl`, the tool that ships with Xcode.
+/// Talks to simulators through `xcrun simctl`, the tool that ships with
+/// Xcode, and to Android emulators through their SDK's `adb`.
 nonisolated enum SimulatorControl {
     private static let defaultDeviceSet = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Developer/CoreSimulator/Devices").standardizedFileURL
 
-    /// Asks the simulator to shut down. Returns whether simctl reported success.
+    /// Asks the simulator to shut down. Returns whether simctl or
+    /// adb reported success.
     static func shutDown(_ simulator: Simulator) async -> Bool {
+        if let sdk = simulator.androidSDK {
+            let ports = AndroidEmulator.listeningPorts(of: simulator.pid)
+            guard let command = AndroidEmulator.shutDownCommand(sdk: sdk, listeningOn: ports) else { return false }
+            return await run(command.program, command.arguments, timeout: 10) == 0
+        }
         guard let arguments = shutDownArguments(for: simulator) else { return false }
-        return await run(arguments) == 0
+        return await run(URL(fileURLWithPath: "/usr/bin/xcrun"), arguments) == 0
     }
 
     /// The simctl command that shuts this simulator down. Ones outside the
@@ -475,16 +522,23 @@ nonisolated enum SimulatorControl {
         return ["simctl", "--set", set.path, "shutdown", simulator.id]
     }
 
-    private static func run(_ arguments: [String]) async -> Int32 {
+    /// - Parameter timeout: Seconds to give it. adb waits for as long as a
+    ///   stuck emulator doesn't answer.
+    private static func run(_ program: URL, _ arguments: [String], timeout: TimeInterval? = nil) async -> Int32 {
         await withCheckedContinuation { continuation in
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            process.executableURL = program
             process.arguments = arguments
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do {
                 try process.run()
+                if let timeout {
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
+                        if process.isRunning { process.terminate() }
+                    }
+                }
             } catch {
                 process.terminationHandler = nil
                 continuation.resume(returning: -1)

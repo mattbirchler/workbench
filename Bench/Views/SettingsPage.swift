@@ -755,8 +755,8 @@ private struct SidebarSettings: View {
                         more: "They stay grey until your Mac is under load. Rest the pointer on them for the numbers and which projects are responsible. Checking costs almost nothing, and stops while Workbench is hidden.",
                         isOn: $showsMacActivity)
             SettingsRow("Show running simulators in the sidebar",
-                        detail: "A count beside the rings whenever Xcode simulators are running.",
-                        more: "Simulators are easy to forget: close the Simulator window, or let Xcode start one for a preview or a test run, and it keeps running out of sight. The count is green for the first hour, yellow after one, orange after two, and red after a day. Rest the pointer on it to see each simulator, how long it has been on, how much memory it holds, and to shut it down. Nothing shows while none are running, and checking stops while Workbench is hidden.",
+                        detail: "A count beside the rings whenever Xcode simulators or Android emulators are running.",
+                        more: "Simulators are easy to forget: close the Simulator window, or let Xcode start one for a preview or a test run, and it keeps running out of sight. Agents often start Android emulators with no window at all. The count is green for the first hour, yellow after one, orange after two, and red after a day. Rest the pointer on it to see each simulator, how long it has been on, how much memory it holds, and to shut it down. Nothing shows while none are running, and checking stops while Workbench is hidden.",
                         isOn: $showsSimulators)
         }
         SettingsGroup(title: "Plan Usage") {

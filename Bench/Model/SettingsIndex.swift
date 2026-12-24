@@ -52,7 +52,7 @@ enum SettingsIndex {
         .init(page: .sidebar, title: "Move to Inactive after", keywords: "recent sort time"),
         .init(page: .sidebar, title: "Close tabs when a project goes Inactive", keywords: "memory tidy"),
         .init(page: .sidebar, title: "Show CPU and memory in the sidebar", keywords: "mac activity rings load meters"),
-        .init(page: .sidebar, title: "Show running simulators in the sidebar", keywords: "xcode ios simulator count"),
+        .init(page: .sidebar, title: "Show running simulators in the sidebar", keywords: "xcode ios simulator count android emulator"),
         .init(page: .sidebar, title: "Show plan usage in the sidebar", keywords: "claude limits rings weekly 5-hour meters"),
         .init(page: .sidebar, title: "Mark how far into each window you are", keywords: "pace tick plan usage"),
         .init(page: .sidebar, title: "Usage and costs", keywords: "tokens spend price api money"),
