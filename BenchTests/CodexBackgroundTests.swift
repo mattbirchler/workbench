@@ -6,7 +6,7 @@ import Testing
 /// Codex run out of sight. The outputs here are what Codex 0.172 printed.
 @MainActor
 struct CodexBackgroundTests {
-    private let background = CodexBackground()
+    private let background = CodexBackground(customProvider: { nil })
 
     private static let oneShot = """
         {"type":"thread.started","thread_id":"01a20eb0-1ab4-7771-9ad4-19986dd4288c"}
