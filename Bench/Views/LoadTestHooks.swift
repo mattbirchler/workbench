@@ -44,6 +44,11 @@ import QuartzCore
 ///   a project that isn't selected between working and done, the way a
 ///   background agent's hooks do. Frame times go to `scroll-results.txt`
 ///   under the label `activity`.
+/// - `scale-request`: a backing scale, `1` or `2`. Every window is told
+///   it's on a display of that scale, the way AppKit tells it after a
+///   move, so one Mac can stand in for two displays. A second later,
+///   `scale-results.txt` gets each layer whose picture is still at
+///   another scale, or OK. `0` only checks.
 @MainActor
 final class LoadTestHooks: NSObject {
     private static let shared = LoadTestHooks()
@@ -117,11 +122,66 @@ final class LoadTestHooks: NSObject {
         if link == nil, let steps = take("switch-request").flatMap(Int.init) { startSwitch(steps: steps) }
         if link == nil, let steps = take("activity-request").flatMap(Int.init) { startActivity(steps: steps) }
         if link == nil, let steps = take("tabs-request").flatMap(Int.init) { startTabs(steps: steps) }
+        if let scale = take("scale-request").flatMap(Double.init) { changeScale(to: scale) }
         if let text = take("window-request") { windowRequest(text) }
         if let text = take("tab-request"), let index = Int(text), let store, let project = store.selectedProject,
            project.tabs.indices.contains(index) {
             store.selectTab(project.tabs[index].id, in: project.id)
         }
+    }
+
+    // MARK: Display scale
+
+    /// What every screen says its scale is, once a request has set it.
+    private static var pretendScale: CGFloat = 0
+
+    private func changeScale(to scale: CGFloat) {
+        if scale > 0 {
+            if Self.pretendScale == 0,
+               let method = class_getInstanceMethod(NSScreen.self, #selector(getter: NSScreen.backingScaleFactor)) {
+                let pretend: @convention(block) (NSScreen) -> CGFloat = { _ in
+                    MainActor.assumeIsolated { LoadTestHooks.pretendScale }
+                }
+                method_setImplementation(method, imp_implementationWithBlock(pretend))
+            }
+            Self.pretendScale = scale
+            // What AppKit calls on each window when its display's scale
+            // changes. Private, and only ever in a Debug build.
+            let changed = NSSelectorFromString("_displayResolutionChanged")
+            for window in NSApp.windows where window.responds(to: changed) { window.perform(changed) }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            checkScale()
+        }
+    }
+
+    /// Reads what each view's layers were drawn at against their window.
+    private func checkScale() {
+        var lines: [String] = []
+        for window in NSApp.windows where window.isVisible && !(window is NSPanel) {
+            guard let root = window.contentView?.layer else { continue }
+            var drawn = 0
+            var wrong: [String: Int] = [:]
+            func walk(_ layer: CALayer, _ path: [String], _ hidden: Bool) {
+                let owner = (layer.delegate as? NSView).map { String($0.className.suffix(40)) } ?? "\(type(of: layer))"
+                let path = path + [owner], hidden = hidden || layer.isHidden
+                if layer.contents != nil {
+                    drawn += 1
+                    if layer.contentsScale != window.backingScaleFactor {
+                        wrong["x\(layer.contentsScale)\(hidden ? " hidden" : "") \(path.suffix(5).joined(separator: " > "))", default: 0] += 1
+                    }
+                }
+                layer.sublayers?.forEach { walk($0, path, hidden) }
+            }
+            walk(root, [], false)
+            lines.append("window x\(window.backingScaleFactor): \(drawn) drawn, " + (wrong.isEmpty ? "OK" : "\(wrong.values.reduce(0, +)) at another scale"))
+            lines += wrong.sorted { $0.key < $1.key }.map { "  \($0.value) \($0.key)" }
+        }
+        // A minimized window isn't checked, and that mustn't read as OK.
+        if lines.isEmpty { lines = ["no window on screen to check"] }
+        let file = BenchPaths.support.appendingPathComponent("scale-results.txt")
+        try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
     }
 
     // MARK: Project windows
