@@ -3,7 +3,8 @@
 # built from. This is also what catches Mac-only code slipping into the
 # parts of BenchKit the host uses.
 #
-# No secrets, read-only: see mac.yml for why that matters here.
+# No secrets, read-only: this is a public repo, and the job runs on pull
+# requests from forks.
 name: Host
 
 on:
