@@ -118,6 +118,7 @@ private let listJSON = Data(#"""
     #expect(GitHubProblem.from(stderr: "To get started with GitHub CLI, please run:  gh auth login") == .signedOut)
     #expect(GitHubProblem.from(stderr: "no git remotes found") == .notOnGitHub)
     #expect(GitHubProblem.from(stderr: "none of the git remotes configured for this repository point to a known GitHub host") == .notOnGitHub)
+    #expect(GitHubProblem.from(stderr: "the 'torvalds/linux' repository has disabled issues\n") == .issuesDisabled)
     #expect(GitHubProblem.from(stderr: "HTTP 502: Bad Gateway\nmore") == .other("HTTP 502: Bad Gateway"))
     #expect(GitHubProblem.from(stderr: "") == .other("The GitHub CLI didn't answer."))
 }
