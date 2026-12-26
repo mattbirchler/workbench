@@ -27,12 +27,14 @@ public final class WebSocketListener {
             // A message with pictures can run to megabytes.
             maxFrameSize: 32 << 20,
             shouldUpgrade: { channel, _ in channel.eventLoop.makeSucceededFuture(HTTPHeaders()) },
-            upgradePipelineHandler: { channel, _ in
+            upgradePipelineHandler: { channel, head in
                 channel.eventLoop.makeCompletedFuture {
+                    let address = Self.clientAddress(peer: channel.remoteAddress?.ipAddress,
+                                                     forwardedFor: head.headers.first(name: "X-Forwarded-For"))
                     try channel.pipeline.syncOperations.addHandlers([
                         NIOWebSocketFrameAggregator(minNonFinalFragmentSize: 1, maxAccumulatedFrameCount: 4096,
                                                     maxAccumulatedFrameSize: 32 << 20),
-                        ConnectionHandler(server: server),
+                        ConnectionHandler(server: server, address: address),
                     ])
                 }
             })
@@ -50,6 +52,20 @@ public final class WebSocketListener {
             }
             .childChannelOption(ChannelOptions.tcpOption(.tcp_nodelay), value: 1)
         channel = try bootstrap.bind(host: host, port: port).wait()
+    }
+
+    /// The address wrong pairing codes are counted against. Behind
+    /// Tailscale Serve or another proxy on this machine every connection
+    /// comes from 127.0.0.1, so the proxy's word for who it's passing on
+    /// is used: the last address in X-Forwarded-For, the one the proxy
+    /// added itself. From anywhere else that header could say anything,
+    /// so it's ignored.
+    static func clientAddress(peer: String?, forwardedFor: String?) -> String {
+        let peer = peer ?? "unknown"
+        guard peer == "127.0.0.1" || peer == "::1",
+              let last = forwardedFor?.split(separator: ",").last?.trimmingCharacters(in: .whitespaces), !last.isEmpty
+        else { return peer }
+        return last
     }
 
     public func stop() {
@@ -88,13 +104,17 @@ private final class ConnectionHandler: ChannelInboundHandler {
     private var client: HostClient?
     private var closed = false
 
-    init(server: HostServer?) {
+    private let address: String
+
+    init(server: HostServer?, address: String) {
         self.server = server
+        self.address = address
     }
 
     func handlerAdded(context: ChannelHandlerContext) {
         let channel = context.channel
         let client = HostClient(
+            address: address,
             send: { data in
                 // Binary, so neither end makes a string of a frame that
                 // can run to megabytes.

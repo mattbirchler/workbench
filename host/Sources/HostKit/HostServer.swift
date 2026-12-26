@@ -32,6 +32,13 @@ public struct HostPairing: Codable, Sendable {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
+    /// A new pairing code, and a new relay room if there was one: the old
+    /// link gave both away. Every device has to pair again.
+    public mutating func replaceCode() {
+        token = PairingInfo.makeToken()
+        if relayKey != nil { relayKey = RelayRoom.make().key }
+    }
+
     /// Turns the relay on, making this host's room the first time.
     public mutating func useRelay(address: String) {
         if relayKey == nil { relayKey = RelayRoom.make().key }
@@ -51,6 +58,9 @@ public struct HostPairing: Codable, Sendable {
 public final class HostClient {
     let send: (Data) -> Void
     let close: () -> Void
+    /// Where it connected from. Nil through the relay, where the room's
+    /// key has already been checked and there's no address to go by.
+    let address: String?
     var isAuthorized = false
     var device: String?
     var features: Set<String> = []
@@ -58,7 +68,8 @@ public final class HostClient {
     var lastHeard = Date()
     var keepsAlive: Bool { features.contains(CompanionFeature.keepalive) }
 
-    public init(send: @escaping (Data) -> Void, close: @escaping () -> Void) {
+    public init(address: String? = nil, send: @escaping (Data) -> Void, close: @escaping () -> Void) {
+        self.address = address
         self.send = send
         self.close = close
     }
@@ -90,7 +101,12 @@ public final class HostServer {
     public let sessions: HostSessions
     public let name: String
     public let version: String
-    public var pairing: HostPairing
+    public private(set) var pairing: HostPairing
+    /// The code before the last `pair --new`. A device still sending it
+    /// hasn't paired again yet; it isn't guessing.
+    private var previousToken: String?
+    /// Slows down guessing at the pairing code.
+    private var throttle = HelloThrottle()
     /// Set by whoever owns push tokens.
     public var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool) -> Void)?
 
@@ -121,6 +137,18 @@ public final class HostServer {
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
         self.timer = timer
+    }
+
+    /// Takes in the pairing file as it is now. A new code disconnects
+    /// every device: whoever had the old one is no longer welcome.
+    public func use(_ fresh: HostPairing) {
+        let replaced = fresh.token != pairing.token
+        if replaced { previousToken = pairing.token }
+        pairing = fresh
+        guard replaced else { return }
+        let count = clients.count
+        for client in Array(clients.values) { drop(client) }
+        hostLog("the pairing code was replaced. Disconnected \(count) device(s).")
     }
 
     public var connectedDevices: [String] { clients.values.filter(\.isAuthorized).compactMap(\.device).sorted() }
@@ -162,7 +190,18 @@ public final class HostServer {
         // Nothing but hello before the pairing code has been checked.
         if !client.isAuthorized {
             guard case .hello(let token, let device) = message else { return }
-            guard token == pairing.token else {
+            // Guessed too often from there: no answer at all, right or wrong.
+            if let address = client.address, throttle.isBlocked(address, at: Date()) {
+                drop(client)
+                return
+            }
+            guard constantTimeEquals(token, pairing.token) else {
+                if let address = client.address, !constantTimeEquals(token, previousToken ?? "") {
+                    throttle.failed(from: address, at: Date())
+                    if throttle.isBlocked(address, at: Date()) {
+                        hostLog("\(HelloThrottle.limit) wrong pairing codes from \(address). Ignoring it for \(Int(HelloThrottle.blockFor / 60)) minutes.")
+                    }
+                }
                 send(.error(PairingInfo.rejectedMessage), to: client)
                 // Give the error time to go out before closing.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak client] in

@@ -7,6 +7,7 @@ import HostKit
 //
 //   workbench-host serve [--port N] [--bind ADDRESS]
 //   workbench-host pair [--relay] [--host NAME]
+//   workbench-host pair --new
 //   workbench-host add <folder>
 //   workbench-host projects
 //   workbench-host service install | remove
@@ -22,6 +23,7 @@ let usage = """
 
       serve [--port N] [--bind ADDRESS]   Run the host. Devices connect to it here.
       pair [--relay] [--host NAME]        Show the code and link that pair a Mac or iPhone.
+      pair --new                          Replace the code. Every device has to pair again.
       add <folder>                        Add a folder as a project.
       projects                            List the projects.
       service install [--port N]          Keep the host running in the background (systemd).
@@ -38,7 +40,7 @@ var options: [String: String] = [:]
 var plain: [String] = []
 while !arguments.isEmpty {
     let argument = arguments.removeFirst()
-    if argument.hasPrefix("--"), let next = arguments.first, !next.hasPrefix("--"), argument != "--relay" {
+    if argument.hasPrefix("--"), let next = arguments.first, !next.hasPrefix("--"), argument != "--relay", argument != "--new", argument != "--no-qr" {
         options[String(argument.dropFirst(2))] = arguments.removeFirst()
     } else {
         plain.append(argument)
@@ -87,6 +89,11 @@ case "pair":
     var pairing = HostPairing.load(paths.pairing)
     let port = options["port"].flatMap(Int.init) ?? WorkbenchHost.defaultPort
     let wantsRelay = plain.contains("--relay") || options["relay-address"] != nil
+    let replaced = plain.contains("--new")
+    if replaced {
+        pairing.replaceCode()
+        pairing.save(paths.pairing)
+    }
     if wantsRelay {
         pairing.useRelay(address: options["relay-address"] ?? RelayLink.defaultAddress)
         pairing.save(paths.pairing)
@@ -120,6 +127,9 @@ case "pair":
     pairing.id = id
     pairing.hostName = info.host
     pairing.save(paths.pairing)
+    if replaced {
+        print("The pairing code is replaced. The old link no longer works, and every device is disconnected within a few seconds. Pair each one again with the new link below.")
+    }
     for note in notes { print(note) }
     let link = info.url?.absoluteString ?? ""
     if !plain.contains("--no-qr"), let code = QRCode(link) {

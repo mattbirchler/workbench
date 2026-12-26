@@ -43,6 +43,12 @@ public final class HostPush: @unchecked Sendable {
         hostLog("notifications: \(device) registered")
     }
 
+    /// Forgets every phone, after the pairing code is replaced.
+    public func forgetAll() {
+        devices = []
+        save()
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(devices) else { return }
         try? data.write(to: file, options: .atomic)

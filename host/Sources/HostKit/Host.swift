@@ -89,7 +89,10 @@ public final class WorkbenchHost {
         let fresh = HostPairing.load(paths.pairing)
         let changed = fresh.relayKey != server.pairing.relayKey || fresh.relayAddress != server.pairing.relayAddress
             || fresh.token != server.pairing.token
-        server.pairing = fresh
+        // A phone registered under the old code may be one that shouldn't
+        // hear from this host any more. Each registers again once it pairs.
+        if fresh.token != server.pairing.token { push.forgetAll() }
+        server.use(fresh)
         push.hostName = fresh.hostName
         push.pairingToken = fresh.token
         if changed { startRelay() } else { pairingRead = pairingModified }

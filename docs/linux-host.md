@@ -50,6 +50,21 @@ How the devices reach the machine depends on what it has:
 Anyone with the link can run commands on that machine as you. Treat it like
 a password.
 
+### Replace the pairing code
+
+If the link ends up somewhere it shouldn't, replace it:
+
+```sh
+workbench-host pair --new
+```
+
+The old link stops working, every device is disconnected within a few
+seconds, and you pair each one again with the new link. If you use the
+relay, the machine moves to a new room there too.
+
+Wrong codes are also slowed down: after 5 from one address in a minute, the
+host ignores that address for 5 minutes.
+
 ## Commands
 
 | | |
@@ -58,6 +73,7 @@ a password.
 | `workbench-host add <folder>` | Add a project (you can also add them from the app) |
 | `workbench-host projects` | List the projects |
 | `workbench-host pair [--relay]` | Show the pairing code and link |
+| `workbench-host pair --new` | Replace the code, so every device has to pair again |
 | `workbench-host service install` | Keep it running in the background |
 | `workbench-host service remove` | Stop doing that |
 | `workbench-host serve` | Run it in the foreground |

@@ -1393,13 +1393,3 @@ final class CompanionServer {
         UsageLedger.shared.refresh()
     }
 }
-
-/// Compares two secrets in time that doesn't depend on where they differ.
-func constantTimeEquals(_ a: String, _ b: String) -> Bool {
-    let x = Array(a.utf8), y = Array(b.utf8)
-    var difference = UInt8(x.count == y.count ? 0 : 1)
-    for index in 0..<max(x.count, y.count) {
-        difference |= (index < x.count ? x[index] : 0) ^ (index < y.count ? y[index] : 0)
-    }
-    return difference == 0
-}
