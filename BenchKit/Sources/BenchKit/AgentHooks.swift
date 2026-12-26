@@ -104,7 +104,7 @@ public enum ClaudeHooks {
     /// Bench's settings for a Claude tab: its hooks, plus a status line
     /// that keeps the user's own padding.
     public static func settings(userStatusLine: [String: Any]?) -> [String: Any] {
-        var settings = hooks
+        var settings = hooks(diskAccessHints: true)
         var statusLine: [String: Any] = ["type": "command", "command": statusLineCommand]
         if let padding = userStatusLine?["padding"] { statusLine["padding"] = padding }
         settings["statusLine"] = statusLine
@@ -133,65 +133,73 @@ public enum ClaudeHooks {
         + #"; if [ -n "$id" ]; then rm -f "$BENCH_STATE_FILE.ask-$id.json"; fi; "# + askFiles
         + #"; s=working; if [ -n "$(find "$d" -maxdepth 1 -name "$n" 2>/dev/null | head -n 1)" ]; then s=waiting; fi; printf '%s' "$s" > "$BENCH_STATE_FILE.$$.tmp" && mv -f "$BENCH_STATE_FILE.$$.tmp" "$BENCH_STATE_FILE"; fi"#) }
 
-    public static var hooks: [String: Any] { [
-        "hooks": [
-            "SessionStart": [[
-                "hooks": [Hook.recordSession,
-                          // Also tells the state watcher, for the model and
-                          // the new transcript after /clear.
-                          Hook.saveEvent("start"), forgetAsks],
-            ]],
-            "SessionEnd": [[
-                "matcher": "prompt_input_exit|logout",
-                "hooks": [Hook.forgetSession],
-            ], [
-                "hooks": [Hook.clearState],
-            ]],
-            "UserPromptSubmit": [["hooks": [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged, forgetAsks]]],
-            // Runs before each tool, including before asking permission for it.
-            "PreToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.saveEvent("tool"))]], [
-                // These put a picker on screen without a Notification, so
-                // mark the tab as waiting for you right away.
-                "matcher": "AskUserQuestion|ExitPlanMode",
-                "hooks": [Hook.writeState(.waiting)],
-            ], [
-                "matcher": "AskUserQuestion",
-                "hooks": [saveAsk],
-            ]],
-            // Runs after each tool, including right after you approve one.
-            "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(workingUnlessAsking),
-                                       Hook.diskAccessHint(after: "PostToolUse")]]],
-            // A tool that failed, which is how a command macOS blocked
-            // usually ends.
-            "PostToolUseFailure": [["hooks": [Hook.diskAccessHint(after: "PostToolUseFailure")]], [
-                // A question that failed is off screen too.
-                "matcher": "AskUserQuestion",
-                "hooks": [workingUnlessAsking],
-            ]],
-            "Notification": [[
-                "matcher": "permission_prompt|elicitation_dialog",
-                "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],
-            ]],
-            "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
-            // You stopped it, or denied a tool, so it's your turn again.
-            // Stop doesn't run then. Claude Code before 2.1.335 has no such
-            // event; for those, the transcript's note of it is watched for
-            // (see TerminalManager.checkForInterrupts).
-            "Interrupt": [["hooks": [Hook.writeState(.done), forgetAsks]]],
-            // Wakes Bench up to see that a subagent finished.
-            "SubagentStop": [["hooks": [Hook.saveEvent("agent")]]],
-            // A model switch picked in the chat view (Mac or phone) goes
-            // ahead without Claude's "Switch model?" question, which only
-            // its terminal could answer. The chat view asks first itself.
-            // `/model` typed in the terminal still gets Claude's question.
-            "PreModelSwitch": [["hooks": [Hook.command(#"m="$BENCH_STATE_FILE.model-ok"; if [ -n "$BENCH_STATE_FILE" ] && [ -n "$(find "$m" -mmin -1 2>/dev/null)" ]; then rm -f "$m"; printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreModelSwitch","permissionDecision":"allow"}}'; fi"#)]]],
-            // Runs right after the model changes, however it happened, so
-            // the chat view shows the new one without waiting for a reply.
-            // Prints nothing: what it prints would reach Claude.
-            "PostModelSwitch": [["hooks": [Hook.saveEvent("model")]]],
-            // Summarizing the conversation to make room, and done with it.
-            "PreCompact": [["hooks": [Hook.saveEvent("compact")]]],
-            "PostCompact": [["hooks": [Hook.saveEvent("compacted")]]],
-        ],
-    ] }
+    public static var hooks: [String: Any] { hooks(diskAccessHints: true) }
+
+    /// `diskAccessHints` is for the Mac, where a blocked command usually
+    /// means Workbench lacks Full Disk Access. Anywhere else the hint
+    /// would blame macOS for something it had no part in.
+    public static func hooks(diskAccessHints: Bool) -> [String: Any] {
+        let hint: (String) -> [[String: Any]] = { diskAccessHints ? [Hook.diskAccessHint(after: $0)] : [] }
+        let hintGroup: (String) -> [[String: Any]] = { diskAccessHints ? [["hooks": hint($0)]] : [] }
+        return [
+            "hooks": [
+                "SessionStart": [[
+                    "hooks": [Hook.recordSession,
+                              // Also tells the state watcher, for the model and
+                              // the new transcript after /clear.
+                              Hook.saveEvent("start"), forgetAsks],
+                ]],
+                "SessionEnd": [[
+                    "matcher": "prompt_input_exit|logout",
+                    "hooks": [Hook.forgetSession],
+                ], [
+                    "hooks": [Hook.clearState],
+                ]],
+                "UserPromptSubmit": [["hooks": [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged, forgetAsks]]],
+                // Runs before each tool, including before asking permission for it.
+                "PreToolUse": [["hooks": [ignoringSubagentsDuringPicker(Hook.saveEvent("tool"))]], [
+                    // These put a picker on screen without a Notification, so
+                    // mark the tab as waiting for you right away.
+                    "matcher": "AskUserQuestion|ExitPlanMode",
+                    "hooks": [Hook.writeState(.waiting)],
+                ], [
+                    "matcher": "AskUserQuestion",
+                    "hooks": [saveAsk],
+                ]],
+                // Runs after each tool, including right after you approve one.
+                "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(workingUnlessAsking)] + hint("PostToolUse")]],
+                // A tool that failed, which is how a command macOS blocked
+                // usually ends.
+                "PostToolUseFailure": hintGroup("PostToolUseFailure") + [[
+                    // A question that failed is off screen too.
+                    "matcher": "AskUserQuestion",
+                    "hooks": [workingUnlessAsking],
+                ]],
+                "Notification": [[
+                    "matcher": "permission_prompt|elicitation_dialog",
+                    "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],
+                ]],
+                "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
+                // You stopped it, or denied a tool, so it's your turn again.
+                // Stop doesn't run then. Claude Code before 2.1.335 has no such
+                // event; for those, the transcript's note of it is watched for
+                // (see TerminalManager.checkForInterrupts).
+                "Interrupt": [["hooks": [Hook.writeState(.done), forgetAsks]]],
+                // Wakes Bench up to see that a subagent finished.
+                "SubagentStop": [["hooks": [Hook.saveEvent("agent")]]],
+                // A model switch picked in the chat view (Mac or phone) goes
+                // ahead without Claude's "Switch model?" question, which only
+                // its terminal could answer. The chat view asks first itself.
+                // `/model` typed in the terminal still gets Claude's question.
+                "PreModelSwitch": [["hooks": [Hook.command(#"m="$BENCH_STATE_FILE.model-ok"; if [ -n "$BENCH_STATE_FILE" ] && [ -n "$(find "$m" -mmin -1 2>/dev/null)" ]; then rm -f "$m"; printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreModelSwitch","permissionDecision":"allow"}}'; fi"#)]]],
+                // Runs right after the model changes, however it happened, so
+                // the chat view shows the new one without waiting for a reply.
+                // Prints nothing: what it prints would reach Claude.
+                "PostModelSwitch": [["hooks": [Hook.saveEvent("model")]]],
+                // Summarizing the conversation to make room, and done with it.
+                "PreCompact": [["hooks": [Hook.saveEvent("compact")]]],
+                "PostCompact": [["hooks": [Hook.saveEvent("compacted")]]],
+            ],
+        ]
+    }
 }

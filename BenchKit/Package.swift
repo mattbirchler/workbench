@@ -8,7 +8,8 @@ import PackageDescription
 // pairing, transcripts and the agents' terminal drivers. Everything that
 // draws, and what leans on the keychain or Apple's certificate checks, is
 // left out there. The list is here, not in each file, so the Mac and iPhone
-// builds read exactly as they did.
+// builds read exactly as they did. `MarkdownOffScreen.swift` stands in for
+// the two Markdown helpers left out.
 #if os(Linux)
 let appleOnly = [
     "UI",
@@ -19,6 +20,8 @@ let appleOnly = [
     "DashboardActivity.swift",
     "FeedbackScreenshot.swift",
     "LiveActivity.swift",
+    "MarkdownLead.swift",
+    "MarkdownPlain.swift",
     "NotificationKeys.swift",
     "Perf.swift",
     "SecureConnection.swift",

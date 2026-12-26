@@ -29,6 +29,13 @@ extension Array where Element == CompanionSession {
 }
 
 extension CompanionSession {
+    /// What it's doing, in a few words, with compacting called out.
+    public var actionText: String? {
+        isCompacting ? "Compacting the conversation" : action
+    }
+}
+
+extension CompanionSession {
     /// One line that tells this tab from its neighbors. A tab that isn't
     /// busy falls back to what you last asked it.
     var tabDetail: String? {

@@ -250,8 +250,13 @@ public final class HostServer {
             } else {
                 startTab(in: projectID, prompt: nil, resuming: sessionID, for: client)
             }
-        case .newClaudeTab(let projectID, let prompt):
-            startTab(in: projectID, prompt: prompt, resuming: nil, for: client)
+        case .newClaudeTab(let projectID, let prompt, let agent):
+            // Claude Code is the only agent a host runs so far.
+            if let agent, agent != .claude {
+                send(.problem("\(name) can only run Claude Code for now. Start a Claude session instead."), to: client)
+            } else {
+                startTab(in: projectID, prompt: prompt, resuming: nil, for: client)
+            }
         case .closeSession(_, let sessionID):
             sessions.close(sessionID)
         case .reorderProjects(let ids):

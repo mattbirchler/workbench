@@ -424,13 +424,6 @@ public struct CompactingBanner: View {
     }
 }
 
-extension CompanionSession {
-    /// What it's doing, in a few words, with compacting called out.
-    public var actionText: String? {
-        isCompacting ? "Compacting the conversation" : action
-    }
-}
-
 
 /// A plan to read in full before approving it.
 struct PlanSheet: View {

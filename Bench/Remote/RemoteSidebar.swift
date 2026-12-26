@@ -868,7 +868,8 @@ struct RemoteProjectRow: View {
         Divider()
         Button("New Agent Tab") { client.newClaudeTab(projectID: project.id, prompt: nil) }
         Button("Open Shell on \(place)") { openShell() }
-        Button("New Agent on a Branch…") { newAgent() }
+        // A server can't start one yet.
+        if !client.isHeadless { Button("New Agent on a Branch…") { newAgent() } }
         accountMenu(client)
         if client.canEditProjects {
             Divider()
@@ -903,7 +904,8 @@ struct RemoteProjectRow: View {
         }
         Button("New Agent Tab") { client.newClaudeTab(projectID: project.id, prompt: nil) }
         Button("Open Shell on \(macs.name(for: host))") { openShell() }
-        Button("New Agent on a Branch…") { newAgent() }
+        // A server can't start one yet.
+        if !client.isHeadless { Button("New Agent on a Branch…") { newAgent() } }
         accountMenu(client)
         // Before the group that removes things, so Discard Agent is last.
         phoneToggle(client)

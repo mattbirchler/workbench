@@ -119,7 +119,7 @@ public final class HostSessions {
     /// Claude Code's settings for a session: Workbench's hooks.
     private func writeHooks() -> String? {
         do {
-            let data = try JSONSerialization.data(withJSONObject: ClaudeHooks.hooks, options: [.prettyPrinted, .sortedKeys])
+            let data = try JSONSerialization.data(withJSONObject: ClaudeHooks.hooks(diskAccessHints: false), options: [.prettyPrinted, .sortedKeys])
             if (try? Data(contentsOf: paths.hooksFile)) != data { try data.write(to: paths.hooksFile, options: .atomic) }
             return paths.hooksFile.path
         } catch {
@@ -188,7 +188,7 @@ public final class HostSessions {
 
     /// Reads what the hooks have reported since last time.
     public func refresh() {
-        details = files.read(folder: paths.stateFolder, summary: { Self.lastAssistantText(transcript: $0) })
+        details = files.read(folder: paths.stateFolder, message: { Self.lastAssistantMessage(transcript: $0) }).details
         for runtime in runtimes.values {
             if !runtime.cameUp, isRecorded(runtime.tabID) { runtime.cameUp = true }
             let state = effectiveState(runtime)
@@ -605,8 +605,8 @@ public final class HostSessions {
 
     // MARK: Reading a conversation's end
 
-    /// The first lines of Claude's final message, from the end of its transcript.
-    static func lastAssistantText(transcript path: String) -> String? {
+    /// Claude's final message, from the end of its transcript.
+    static func lastAssistantMessage(transcript path: String) -> String? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         // The last 256 KB is plenty to reach the final message.
@@ -620,8 +620,7 @@ public final class HostSessions {
                   let content = message["content"] as? [[String: Any]] else { continue }
             let text = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n\n")
             guard !text.isEmpty else { continue }
-            let line = AgentStateFiles.oneLine(text)
-            return line.count > 220 ? String(line.prefix(219)) + "…" : line
+            return text
         }
         return nil
     }
