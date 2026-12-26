@@ -36,42 +36,43 @@ public struct ChecklistRows: View {
         VStack(alignment: .leading, spacing: spacing) {
             if hidden > 0 {
                 Text(hidden == 1 ? "1 earlier step done" : "\(hidden) earlier steps done")
-                    .font(.system(size: textSize - 1))
+                    .font(.interface(size: textSize - 1))
                     .foregroundStyle(muted)
                     .padding(.leading, textSize + 6)
+                    .contentTransition(.numericText())
             }
             ForEach(shown) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     mark(item.status)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.label)
-                            .font(.system(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
-                            .strikethrough(item.status == .completed, color: muted)
-                            .foregroundStyle(item.status == .completed ? muted : ink)
-                            .lineLimit(wraps ? nil : 1)
-                            .truncationMode(.tail)
-                            .help(item.label)
-                        if item.status == .inProgress, let started = item.startedAt {
-                            ActiveTimer(since: started, activity: .working)
-                                .font(.system(size: textSize - 1))
-                        }
-                    }
+                    // No clock on the step under way: the session's own
+                    // clock is always nearby, and a second one counting
+                    // from a different moment read as a contradiction.
+                    Text(item.label)
+                        .font(.interface(size: textSize, weight: item.status == .inProgress ? .semibold : .regular))
+                        .strikethrough(item.status == .completed, color: muted)
+                        .foregroundStyle(item.status == .completed ? muted : ink)
+                        .lineLimit(wraps ? nil : 1)
+                        .truncationMode(.tail)
+                        .help(item.label)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(item.label), \(Self.spoken(item.status))")
             }
         }
+        // A step ticking over eases: its mark, its color and the line
+        // through it change together rather than flipping in one frame.
+        .animation(.snappy(duration: 0.2), value: items.map(\.status))
     }
 
     private func mark(_ status: ChecklistItem.Status) -> some View {
         Group {
             switch status {
             case .completed:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.done)
+                Image(benchSymbol: "checkmark.circle.fill").foregroundStyle(palette.done)
             case .inProgress:
-                Image(systemName: "smallcircle.filled.circle").foregroundStyle(palette.working)
+                Image(benchSymbol: "smallcircle.filled.circle").foregroundStyle(palette.working)
             case .pending:
-                Image(systemName: "circle").foregroundStyle(usesPalette ? AnyShapeStyle(palette.inkMuted.opacity(0.6)) : AnyShapeStyle(.tertiary))
+                Image(benchSymbol: "circle").foregroundStyle(usesPalette ? AnyShapeStyle(palette.inkMuted.opacity(0.6)) : AnyShapeStyle(.tertiary))
             }
         }
         .font(.system(size: textSize + 1, weight: .medium))
@@ -121,7 +122,7 @@ public struct ChecklistProgressBar: View {
             }
             .frame(height: height)
             .frame(maxWidth: .infinity)
-        .animation(.snappy, value: progress)
+        .animation(.snappy(duration: 0.3), value: progress)
         .accessibilityElement()
         .accessibilityLabel("Checklist progress")
         .accessibilityValue("\(Int((progress * 100).rounded())) percent")
@@ -171,7 +172,7 @@ public struct ChecklistStepsBar: View {
                 .foregroundStyle(tint)
                 .fixedSize()
         }
-        .animation(.snappy, value: items.map(\.status))
+        .animation(.snappy(duration: 0.2), value: items.map(\.status))
         .accessibilityElement()
         .accessibilityLabel("Checklist")
         .accessibilityValue("\(items.doneCount) of \(items.count) steps done")

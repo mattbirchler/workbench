@@ -27,7 +27,9 @@ struct HistoryPopover: View {
             .padding(12)
             Divider()
             content
+                .transition(.opacity)
         }
+        .animation(Theme.Motion.hover, value: sessions == nil)
         .frame(width: 440)
         .task {
             searchFocused = true
@@ -125,7 +127,7 @@ private struct HistoryRow: View {
                         Text(session.modified, format: .relative(presentation: .named))
                         if let branch = session.branch {
                             HStack(spacing: 3) {
-                                Image(systemName: "arrow.triangle.branch")
+                                Image(benchSymbol: "arrow.triangle.branch")
                                     .font(.ui(size: 9))
                                 Text(branch)
                                     .lineLimit(1)
@@ -145,7 +147,7 @@ private struct HistoryRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.07 : 0))
             )
             .contentShape(Rectangle())

@@ -26,6 +26,20 @@ struct FeedbackTaskTests {
         #expect(FeedbackTask.isCheckDue(lastCheck: now.addingTimeInterval(3600), now: now))
     }
 
+    @Test func failedChecksBackOffToADay() {
+        #expect(FeedbackTask.retryDelay(failures: 1) == 3600)
+        #expect(FeedbackTask.retryDelay(failures: 2) == 2 * 3600)
+        #expect(FeedbackTask.retryDelay(failures: 4) == 8 * 3600)
+        #expect(FeedbackTask.retryDelay(failures: 5) == 16 * 3600)
+        #expect(FeedbackTask.retryDelay(failures: 6) == 24 * 3600)
+        #expect(FeedbackTask.retryDelay(failures: 50) == 24 * 3600)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(!FeedbackTask.isRetryDue(lastFailure: now.addingTimeInterval(-3600), failures: 2, now: now))
+        #expect(FeedbackTask.isRetryDue(lastFailure: now.addingTimeInterval(-3598), failures: 1, now: now))
+        #expect(FeedbackTask.isRetryDue(lastFailure: now.addingTimeInterval(-2 * 3600), failures: 2, now: now))
+        #expect(FeedbackTask.isRetryDue(lastFailure: now.addingTimeInterval(3600), failures: 3, now: now))
+    }
+
     @Test func branchComesFromTheMessage() {
         #expect(FeedbackTask.branch(for: item) == "feedback/sidebar-crashes-when-open-387d")
         #expect(FeedbackTask.branch(for: FeedbackItem(id: "", message: "!!!")) == "feedback/agent")

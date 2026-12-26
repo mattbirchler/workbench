@@ -33,6 +33,13 @@ final class BenchCommandRunner {
     var discardFeedback: ((_ folder: String) -> (ok: Bool, message: String))?
     /// The paired iPhones' names, or nil when the companion is off.
     var phones: (() -> [String]?)?
+    /// `bench schedule`.
+    var automations: Automations?
+    /// Looks at browser tabs for `bench page`.
+    var pages: PageControl?
+    /// `bench tailscale-port`: moves Tailscale Serve to this port, or with
+    /// nil just says which one it's on. Returns what to tell the user.
+    var tailscalePort: ((UInt16?) async -> (ok: Bool, message: String))?
 
     init(store: AppStore, terminals: TerminalManager, snapshots: CompanionSnapshots) {
         self.store = store
@@ -93,12 +100,16 @@ final class BenchCommandRunner {
         case "remove": try await remove(call)
         case "sessions": try await sessions(call)
         case "resume": try await resume(call)
+        case "schedule": try await schedule(call)
         case "open": try await open(call)
+        case "page": try await page(call)
+        case "artifact": try await artifact(call)
         case "run": try run(call)
         case "shortcuts": try shortcuts(call)
         case "ports": try ports(call)
         case "show": try show(call)
         case "notify": try notify(call)
+        case "tailscale-port": try await tailscalePort(call)
         case "usage": try usage(call)
         case "pr": try pullRequest(call)
         case "projects": projects(call)
@@ -106,6 +117,7 @@ final class BenchCommandRunner {
         case "rename": try rename(call)
         case "pin": try pin(call, true)
         case "unpin": try pin(call, false)
+        case "icon": try icon(call)
         case "base": try await base(call)
         case "discard-feedback": try discard(call)
         default: throw Failure(status: .usage, text: BenchCommand.unknown(call.command.name))
@@ -228,6 +240,13 @@ final class BenchCommandRunner {
         // From a GitHub issue, the issue writes the prompt and names the
         // branch. Anything said besides goes under it.
         var issue: GitHubIssue?
+        if ["issue", "linear", "pr"].filter({ call.arguments.values[$0] != nil }).count > 1 {
+            throw call.usage("Give one of --issue, --pr or --linear, not more.")
+        }
+        // On a pull request, the work happens on its own branch.
+        if let named = call.arguments.values["pr"] {
+            return try await pullRequestAgent(call, named: named, parent: parent)
+        }
         if let named = call.arguments.values["issue"] {
             guard let number = GitHubIssue.number(from: named) else {
                 throw call.usage("“\(named)” isn't an issue number. Give one like --issue 412.")
@@ -240,8 +259,26 @@ final class BenchCommandRunner {
             }
             issue = found
         }
+        // From a Linear ticket, the same: the ticket is saved for the
+        // agent to read, and its branch is the one Linear suggests.
+        var ticket: LinearAgent.Prepared?
+        if let named = call.arguments.values["linear"] {
+            guard let identifier = LinearIssue.identifier(from: named) else {
+                throw call.usage("“\(named)” isn't a Linear ticket. Give one like --linear ENG-412.")
+            }
+            guard LinearAccount.shared.isConnected else {
+                throw Self.fail("Starting from a Linear ticket needs a Linear key. The user adds one in Workbench's Settings, under Accounts.")
+            }
+            do {
+                ticket = try await LinearAgent.prepare(identifier)
+            } catch {
+                throw Self.fail(error.localizedDescription)
+            }
+        }
         let prompt: String
-        if let issue {
+        if let ticket {
+            prompt = LinearTask.prompt(for: ticket.issue, adding: call.arguments.text(from: 0) ?? call.request.input ?? "")
+        } else if let issue {
             let more = (call.arguments.text(from: 0) ?? call.request.input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             prompt = more.isEmpty ? issue.prompt : issue.prompt + "\n\n" + more
         } else {
@@ -255,19 +292,82 @@ final class BenchCommandRunner {
             }
             agent = found
         }
-        let branch = call.arguments.values["branch"]?.nilIfEmpty ?? issue?.branch ?? Worktrees.suggestBranch(from: prompt)
+        // A typed --branch and Linear's own name are used as given. A name
+        // made up here gets a -2, -3, … if it's taken.
+        let branch: String
+        if let named = call.arguments.values["branch"]?.nilIfEmpty ?? ticket?.issue.branchName {
+            branch = named
+        } else {
+            let suggested = if let issue { issue.branch } else { await BranchNamer.suggest(from: prompt, agent: agent?.id ?? Agents.backgroundAgent) }
+            branch = await Worktrees.unusedBranch(suggested, repo: parent.url)
+        }
         var base = (call.arguments.values["base"] ?? call.arguments.values["from"])?.nilIfEmpty
         if base == nil { base = await AgentLauncher.preferredBase(repo: parent.url) }
-        let id = try await AgentLauncher.start(parent: parent, branch: branch, base: base, prompt: prompt,
+        let id: UUID
+        if let ticket {
+            id = try await LinearAgent.start(ticket, parent: parent, branch: branch, base: base, prompt: prompt, select: false,
+                                             store: store, terminals: terminals, agent: agent?.id)
+        } else {
+            id = try await AgentLauncher.start(parent: parent, branch: branch, base: base, prompt: prompt,
                                                files: parent.setupFiles ?? Worktrees.suggestedSetupFiles(repo: parent.url),
                                                command: parent.setupCommand, select: false, savesSetup: false,
                                                store: store, terminals: terminals, agent: agent?.id)
+            // So the repo's GitHub page and the sidebar know its issue.
+            if let issue { store.setGitHub(GitHubLink(kind: .issue, number: issue.number, url: issue.url, title: issue.title), for: id) }
+        }
         Analytics.capture(.agentStarted, ["kind": "single", "count": 1, "from_phone": false, "from_command": true, "from_issue": issue != nil,
-                                          "agent": (agent ?? Agents.standard).id.rawValue])
+                                          "from_linear": ticket != nil, "agent": (agent ?? Agents.standard).id.rawValue])
         let folder = store.project(id)?.path ?? ""
         let who = agent.map { " with \($0.name)" } ?? ""
-        return "Started an agent in \(parent.name) on \(branch)\(who).\n\(folder)\n"
+        var said = "Started an agent in \(parent.name) on \(branch)\(who).\n\(folder)\n"
             + "It's called “\(branch)” in other commands: `bench status`, `bench send \(branch) <message>`, `bench wait \(branch)`."
+        if let ticket, !LinearTask.branchKeepsLink(branch, to: ticket.issue) {
+            said += "\n" + LinearTask.unlinkedWarning(for: ticket.issue)
+        }
+        return said
+    }
+
+    /// `bench agent --pr`: an agent on a pull request's own branch, to
+    /// review it, or to do what the prompt says.
+    private func pullRequestAgent(_ call: Call, named: String, parent: Project) async throws -> String {
+        guard let number = GitHubPullRequest.number(from: named) else {
+            throw call.usage("“\(named)” isn't a pull request number. Give one like --pr 231.")
+        }
+        if call.arguments.values["branch"] != nil || call.arguments.values["base"] != nil || call.arguments.values["from"] != nil {
+            throw call.usage("--pr works on the pull request's own branch, so leave out --branch and --base.")
+        }
+        let pull: GitHubPullRequest
+        switch await GitHubLists.pull(number, repo: parent.url) {
+        case .success(let found): pull = found
+        case .failure(.noCLI):
+            throw Self.fail("Starting from a pull request needs the GitHub CLI. Install it with `brew install gh`, then `gh auth login`.")
+        case .failure(let problem):
+            let said = problem.message.hasSuffix(".") ? problem.message : problem.message + "."
+            throw Self.fail("Couldn't read pull request #\(number) for \(parent.name). \(said) Try `gh pr view \(number)` there.")
+        }
+        var agent: (any AgentProvider)?
+        if let named = call.arguments.values["with"] {
+            guard let found = Agents.offered(named: named) else {
+                let names = Agents.offered.map { $0.id.rawValue }.joined(separator: " or ")
+                throw call.usage("Workbench has no agent called “\(named)”. Give --with \(names).")
+            }
+            agent = found
+        }
+        let task = (call.arguments.text(from: 0) ?? call.request.input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let had = await GitHubAgent.project(on: pull, parent: parent, store: store) != nil
+        let id: UUID
+        do {
+            id = try await GitHubAgent.start(pull, job: .review, saying: task, parent: parent, select: false,
+                                             store: store, terminals: terminals, agent: agent?.id)
+        } catch {
+            throw Self.fail(error.localizedDescription)
+        }
+        let folder = store.project(id)?.path ?? ""
+        let who = agent.map { " with \($0.name)" } ?? ""
+        let doing = task.isEmpty ? "to review pull request #\(number)" : "on pull request #\(number)"
+        let place = had ? "in the worktree already on \(pull.branch)" : "on \(pull.branch)"
+        return "Started an agent in \(parent.name) \(doing)\(who), \(place).\n\(folder)\n"
+            + "It's called “\(pull.branch)” in other commands: `bench status`, `bench send \(pull.branch) <message>`, `bench wait \(pull.branch)`."
     }
 
     /// One project or agent as `status` reports it.
@@ -595,7 +695,7 @@ final class BenchCommandRunner {
         let project = try project(home(call))
         let said = try await open(call, in: project)
         // Asked to be shown something, so that project comes to the front.
-        store.selectedProjectID = project.id
+        store.go(to: project.id)
         return said
     }
 
@@ -655,8 +755,11 @@ final class BenchCommandRunner {
     }
 
     /// "http://localhost:3000" from that, from "localhost:3000", or from ":3000".
+    /// A "file://" address to an HTML file opens as a page too; a plain
+    /// path opens the file itself.
     private static func webAddress(_ text: String) -> URL? {
         if text.hasPrefix("http://") || text.hasPrefix("https://") { return URL(string: text) }
+        if text.hasPrefix("file://"), let url = URL(string: text), WebLinks.isLocalPage(url) { return url }
         if text.hasPrefix(":"), Int(text.dropFirst()) != nil { return URL(string: "http://localhost\(text)") }
         if text.hasPrefix("localhost") || text.hasPrefix("127.0.0.1") { return URL(string: "http://\(text)") }
         return nil
@@ -727,7 +830,7 @@ final class BenchCommandRunner {
         let home = try? home(call)
         let target = try call.arguments.positional.first.map { try find($0, home: home) } ?? self.home(call)
         let project = try project(target)
-        store.selectedProjectID = project.id
+        store.go(to: project.id)
         NSApp.activate()
         return "\(label(project)) is in front in Workbench."
     }
@@ -740,6 +843,329 @@ final class BenchCommandRunner {
             : call.arguments.has("phone") || call.arguments.has("iphone") ? .phone : .both
         let title = call.arguments.values["title"]?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         let result = notify(NotifyRequest(tabID: call.request.tabID, target: target, title: title, message: trimmed))
+        guard result.ok else { throw Self.fail(result.message) }
+        return result.message
+    }
+
+    // MARK: Artifacts
+
+    /// `bench artifact`: a page an agent makes on this Mac, shown in a tab.
+    private func artifact(_ call: Call) async throws -> String {
+        let project = try project(home(call))
+        let words = call.arguments.positional
+        guard let verb = words.first?.lowercased(), ["new", "open", "list", "guide"].contains(verb) else {
+            throw call.usage("Say what to do: new, open, list or guide.")
+        }
+        let folder = project.url.appendingPathComponent(LocalArtifacts.folder)
+        switch verb {
+        case "guide":
+            return LocalArtifacts.guide
+        case "list":
+            let links = await ArtifactLibrary.shared.load(path: project.path)
+            guard !links.isEmpty else { return "\(label(project)) has no artifacts yet. Make one with `bench artifact new <title>`." }
+            return links.map { link in
+                let place = link.isLocal ? (URL(string: link.url)?.path ?? link.url) : link.url
+                let when = link.updated.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
+                let who = link.agentName.map { " · by \($0)" } ?? (link.isLocal ? "" : " · published by Claude")
+                return "\(link.title)\n  \(place)\n  \(when)\(who)"
+            }.joined(separator: "\n")
+        case "new":
+            guard let title = call.arguments.text(from: 1)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
+                throw call.usage("Give the page a title, like `bench artifact new \"Settings redesign\"`.")
+            }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            } catch {
+                throw Self.fail("Couldn't make \(folder.path): \(error.localizedDescription)")
+            }
+            LocalArtifacts.ignoreInGit(project: project.url)
+            let file = LocalArtifacts.unusedFile(for: title, in: folder)
+            let tab = call.request.tabID.flatMap { id in store.projects.lazy.flatMap(\.tabs).first { $0.id == id } }
+            let agent = tab.flatMap { $0.kind == .agent ? ($0.agent ?? .standard) : nil }
+            let info = LocalArtifacts.Info(title: title, agent: agent?.rawValue,
+                                           session: call.request.tabID.flatMap(AgentSessions.sessionID(tabID:)), created: .now)
+            do {
+                try LocalArtifacts.template(info).write(to: file, atomically: true, encoding: .utf8)
+            } catch {
+                throw Self.fail("Couldn't write \(file.path): \(error.localizedDescription)")
+            }
+            store.openPreview(file, in: project.id, askedBy: call.request.tabID)
+            return """
+                Made \(LocalArtifacts.folder)/\(file.lastPathComponent) and opened it in a tab in \(label(project)).
+                Full path: \(file.path)
+
+                It shows a placeholder until you write the real page into that file with your own edit \
+                tools. The tab reloads each time you save.
+
+                \(LocalArtifacts.guide)
+                """
+        default:
+            guard let name = call.arguments.text(from: 1)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+                throw call.usage("Say which one, by its name or path.")
+            }
+            let file = try artifactFile(named: name, in: folder, project: project, from: call.request.folder)
+            store.openPreview(file, in: project.id, askedBy: call.request.tabID)
+            return "Opened \(file.lastPathComponent) in a tab in \(label(project))."
+        }
+    }
+
+    /// An artifact by path, by file name with or without `.html`, or by
+    /// part of its name when only one matches.
+    private func artifactFile(named name: String, in folder: URL, project: Project, from asked: String?) throws -> URL {
+        let expanded = (name as NSString).expandingTildeInPath
+        let base = URL(fileURLWithPath: asked ?? project.path)
+        let direct = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : base.appendingPathComponent(expanded)
+        if WebLinks.isLocalPage(direct), FileManager.default.fileExists(atPath: direct.path) { return direct.standardizedFileURL }
+        let pages = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter(WebLinks.isLocalPage)
+            .sorted { $0.deletingPathExtension().lastPathComponent < $1.deletingPathExtension().lastPathComponent }
+        let wanted = LocalArtifacts.slug((name as NSString).lastPathComponent.replacingOccurrences(of: ".html", with: ""))
+        if let exact = pages.first(where: { $0.deletingPathExtension().lastPathComponent == wanted }) { return exact }
+        let partial = pages.filter { $0.lastPathComponent.contains(wanted) }
+        if partial.count == 1 { return partial[0] }
+        let names = pages.map { $0.deletingPathExtension().lastPathComponent }
+        if partial.count > 1 {
+            throw Self.fail("More than one artifact matches “\(name)”: \(partial.map { $0.deletingPathExtension().lastPathComponent }.joined(separator: ", ")).")
+        }
+        throw Self.fail(names.isEmpty
+                        ? "\(label(project)) has no artifacts yet. Make one with `bench artifact new <title>`."
+                        : "No artifact called “\(name)”. Here: \(names.joined(separator: ", ")).")
+    }
+
+    // MARK: Pages
+
+    /// `bench page`: look at a browser tab's page, or click and type in it.
+    private func page(_ call: Call) async throws -> String {
+        guard let pages else { throw Self.fail("Workbench isn't ready to look at pages yet.") }
+        let project = try project(home(call))
+        let words = call.arguments.positional
+        guard let verb = words.first?.lowercased(), ["shot", "read", "console", "click", "type", "wait", "go"].contains(verb) else {
+            throw call.usage("Say what to do with the page: shot, read, console, click, type, wait or go.")
+        }
+        let asker = PageControl.Asker(tabID: call.request.tabID,
+                                      name: call.request.tabID.flatMap { id in store.projects.lazy.flatMap(\.tabs).first { $0.id == id }?.provider?.name }
+                                          ?? Agents.standard.name)
+        do {
+            let tab = try pages.tab(in: project, named: call.arguments.values["tab"])
+            switch verb {
+            case "shot": return try await pages.shot(tab, full: call.arguments.has("full"))
+            case "console": return try await pages.console(tab, all: call.arguments.has("all"))
+            case "click":
+                guard words.count >= 2 else { throw call.usage("Say what to click: a number from `bench page read`, or what it's called.") }
+                return try await pages.act(tab, target: words.dropFirst().joined(separator: " "), text: nil, enter: false, by: asker)
+            case "type":
+                guard words.count >= 3 else { throw call.usage("Say where to type and what: `bench page type 4 \"2 cups flour\"`.") }
+                return try await pages.act(tab, target: words[1], text: words.dropFirst(2).joined(separator: " "),
+                                           enter: call.arguments.has("enter"), by: asker)
+            case "wait":
+                guard words.count >= 2 else { throw call.usage("Say what words to wait for.") }
+                let seconds = call.arguments.values["timeout"].flatMap(Double.init).map { min(max($0, 1), 60) } ?? 10
+                return try await pages.wait(tab, for: words.dropFirst().joined(separator: " "), seconds: seconds)
+            case "go":
+                guard words.count == 2 else { throw call.usage("Say where to go, like `bench page go /recipes`.") }
+                return try await pages.go(tab, to: words[1], by: asker)
+            default: return try await pages.read(tab, all: call.arguments.has("all"))
+            }
+        } catch let problem as PageControl.Problem {
+            throw Self.fail(problem.message)
+        } catch let error as Failure {
+            throw error
+        } catch {
+            throw Self.fail("Workbench couldn't do that on the page: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Automations
+
+    /// `bench schedule`: a new automation when `--every` is given, else
+    /// one of list, run, pause, resume and remove.
+    private func schedule(_ call: Call) async throws -> String {
+        guard let automations else { throw Self.fail("Workbench isn't ready for automations yet.") }
+        if let every = call.arguments.values["every"] {
+            return try newAutomation(call, every: every, in: automations)
+        }
+        let words = call.arguments.positional
+        guard let verb = words.first?.lowercased(), ["list", "run", "pause", "resume", "remove"].contains(verb) else {
+            throw call.usage(words.isEmpty ? nil : "To make an automation, say how often with --every.")
+        }
+        if verb == "list" { return list(automations, call) }
+        guard words.count > 1 else { throw call.usage("Name the automation.") }
+        let automation = try find(words.dropFirst().joined(separator: " "), in: automations)
+        switch verb {
+        case "run":
+            guard let run = await automations.runNow(automation.id) else { throw Self.fail("“\(automation.name)” is no longer there.") }
+            if run.state == .failed { throw Self.fail("“\(automation.name)” didn't start: \(run.note ?? "no reason given").") }
+            let place = run.branch.map { "on \($0). It's called “\($0)” in `bench status`, `bench read` and `bench wait`" } ?? "in a new tab in its project"
+            return "Started “\(automation.name)” \(place)."
+        case "pause":
+            automations.setPaused(true, id: automation.id)
+            return "Paused “\(automation.name)”. `bench schedule resume` starts it again."
+        case "resume":
+            var resumed = automation
+            let until = try lastDay(call)
+            if call.arguments.values["until"] != nil { resumed.lastDay = until }
+            // Drops an end date that's over, so it doesn't stop again at once.
+            resumed.setPaused(false)
+            if let problem = automations.save(resumed) { throw Self.fail(problem) }
+            let next = automations.automation(automation.id)?.nextRun().map { " Next: \(Automations.when($0))." } ?? ""
+            return "“\(automation.name)” is on\(automation.isPaused ? " again" : "").\(next)\(Self.ending(resumed.lastDay))"
+        default:
+            automations.remove(automation.id)
+            return "Removed “\(automation.name)” and its history. Agents it started are still there."
+        }
+    }
+
+    /// The day `--until` names, or nil for none.
+    private func lastDay(_ call: Call) throws -> CalendarDay? {
+        guard let given = call.arguments.values["until"]?.lowercased(), !["none", "never"].contains(given) else { return nil }
+        guard let day = CalendarDay(given) else { throw call.usage("--until takes a date like 2027-01-31, or none.") }
+        guard day >= CalendarDay(.now) else { throw call.usage("\(day.text) has already passed. Give --until today's date or later.") }
+        return day
+    }
+
+    private static func ending(_ lastDay: CalendarDay?) -> String {
+        lastDay.map { " It turns off after \(AutomationWording.day($0))." } ?? ""
+    }
+
+    private func newAutomation(_ call: Call, every: String, in automations: Automations) throws -> String {
+        let schedule: AutomationSchedule
+        do {
+            schedule = try AutomationSchedule.parse(every: every, at: call.arguments.values["at"])
+        } catch let problem as AutomationSchedule.Problem {
+            throw call.usage(problem.message)
+        }
+        let prompt = try text(call, missing: "Say what the agent should do each time.")
+        // An agent's own automation belongs to its project, as its agents do.
+        let project = try project(root(of: home(call)))
+        var agent: (any AgentProvider)?
+        if let named = call.arguments.values["with"] {
+            guard let found = Agents.offered(named: named) else {
+                let names = Agents.offered.map { $0.id.rawValue }.joined(separator: " or ")
+                throw call.usage("Workbench has no agent called “\(named)”. Give --with \(names).")
+            }
+            agent = found
+        }
+        // Named as the agent that will run it names them.
+        let catalog = (agent ?? Agents.standard).catalog
+        var model: String?
+        if let given = call.arguments.values["model"] {
+            guard let named = catalog.model(named: given).nilIfEmpty else { throw call.usage("Say which model with --model, like --model opus.") }
+            model = named
+        }
+        var effort: EffortLevel?
+        if let given = call.arguments.values["effort"] {
+            guard let level = catalog.effort(named: given) else {
+                let levels = catalog.efforts.map(\.rawValue).joined(separator: ", ")
+                throw call.usage(levels.isEmpty ? "\((agent ?? Agents.standard).name) has no effort setting, so leave out --effort."
+                                 : "“\(given)” isn't an effort level. Give --effort \(levels).")
+            }
+            effort = level
+        }
+        let name = call.arguments.values["name"]?.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? Automation.suggestedName(from: prompt)
+        guard !automations.all.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw Self.fail("There's already an automation called “\(name)”. Give this one another --name, or remove that one first.")
+        }
+        var usageLimit: Int? = Automation.standardUsageLimit
+        if let given = call.arguments.values["usage-limit"]?.lowercased().replacingOccurrences(of: "%", with: "") {
+            if ["none", "off", "never"].contains(given) {
+                usageLimit = nil
+            } else if let percent = Int(given), (1...100).contains(percent) {
+                usageLimit = percent
+            } else {
+                throw call.usage("--usage-limit takes a percentage from 1 to 100, or none.")
+            }
+        }
+        let lastDay = try lastDay(call)
+        if let lastDay, let first = schedule.next(after: .now), CalendarDay(first) > lastDay {
+            throw call.usage("It would end before it ever ran: its first run would be \(Automations.when(first)). Give a later --until.")
+        }
+        let automation = Automation(name: name, prompt: prompt, projectID: project.id, agent: agent?.id, model: model, effort: effort, schedule: schedule,
+                                    place: call.arguments.has("in-folder") ? .folder : .branch, lastDay: lastDay,
+                                    catchesUp: !call.arguments.has("skip-missed"), usageLimit: usageLimit)
+        automations.add(automation)
+        let next = automations.automation(automation.id)?.nextRun().map { " First run: \(Automations.when($0))." } ?? ""
+        let place = automation.place == .folder ? "in a new tab in \(project.name)'s folder" : "on a new branch of \(project.name)"
+        let runsOn = automation.modelSummary(models: catalog.models).map { " It runs on \($0)." } ?? ""
+        return "Made the automation “\(name)”: \(schedule.summary().lowercasedFirst), \(place).\(runsOn)\(next)\(Self.ending(lastDay))\n"
+            + "`bench schedule list` shows how its runs went, and `bench schedule run \"\(name)\"` tries it now."
+    }
+
+    /// The automation a name means: its whole name, else the only one
+    /// whose name starts with it or holds it.
+    private func find(_ name: String, in automations: Automations) throws -> Automation {
+        let all = automations.all
+        if let exact = all.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return exact }
+        let close = all.filter { $0.name.range(of: name, options: .caseInsensitive) != nil }
+        if close.count == 1 { return close[0] }
+        let names = (close.isEmpty ? all : close).map { "“\($0.name)”" }.joined(separator: ", ")
+        if all.isEmpty { throw Self.fail("There are no automations yet.") }
+        throw Self.fail(close.isEmpty ? "No automation is called “\(name)”. There's \(names)." : "“\(name)” could be \(names). Give the whole name.")
+    }
+
+    private func list(_ automations: Automations, _ call: Call) -> String {
+        let entries = automations.all.map { automation -> [String: Any] in
+            var entry: [String: Any] = ["name": automation.name, "schedule": automation.schedule.summary(), "prompt": automation.prompt,
+                                        "project": store.project(automation.projectID)?.name ?? "a project that's gone",
+                                        "runsIn": automation.place == .folder ? "the project folder" : "a new branch",
+                                        "paused": automation.isPaused]
+            if let agent = automation.agent { entry["agent"] = agent.rawValue }
+            if let model = automation.model { entry["model"] = model }
+            if let effort = automation.effort { entry["effort"] = effort.rawValue }
+            if let reason = automation.pausedReason { entry["pausedBecause"] = reason }
+            if let lastDay = automation.lastDay { entry["until"] = lastDay.text }
+            if automation.hasEnded() { entry["ended"] = true }
+            if let next = automation.nextRun() { entry["next"] = Self.stamp(next) }
+            if let run = automations.lastRun(of: automation.id) {
+                var last: [String: Any] = ["state": run.needsYou ? "waiting for the user" : run.state.rawValue, "started": Self.stamp(run.started) ?? ""]
+                if let branch = run.branch { last["agent"] = branch }
+                if let note = run.note { last["note"] = note }
+                if let late = run.lateBy { last["lateBy"] = PlanLimit.shortDuration(late) }
+                entry["lastRun"] = last
+            }
+            return entry
+        }
+        if call.wantsJSON { return json(entries) }
+        guard !entries.isEmpty else { return "No automations yet. `bench help schedule` says how to make one." }
+        return entries.map { entry in
+            var lines = ["\(entry["name"] ?? ""): \(entry["schedule"] ?? "") in \(entry["project"] ?? ""), in \(entry["runsIn"] ?? "")"]
+            if entry["paused"] as? Bool == true {
+                let ended = entry["ended"] as? Bool == true ? (entry["until"] as? String).map { "Ended after \($0). `resume` with --until starts it again." } : nil
+                lines.append("  " + (entry["pausedBecause"] as? String ?? ended ?? "Paused."))
+            } else if let next = (entry["next"] as? String).flatMap({ ISO8601DateFormatter().date(from: $0) }) {
+                lines.append("  Next: \(Automations.when(next)).")
+            }
+            if entry["model"] != nil || entry["effort"] != nil {
+                let parts = [entry["model"].map { "\($0)" }, entry["effort"].map { "\($0) effort" }].compactMap { $0 }
+                lines.append("  Runs on \(parts.joined(separator: ", ")).")
+            }
+            if entry["ended"] == nil, let until = entry["until"] { lines.append("  Last day: \(until).") }
+            if let last = entry["lastRun"] as? [String: Any] {
+                var line = "  Last run: \(last["state"] ?? "")"
+                if let started = (last["started"] as? String).flatMap({ ISO8601DateFormatter().date(from: $0) }) { line += ", \(Automations.when(started))" }
+                if let late = last["lateBy"] { line += " (\(late) late)" }
+                if let agent = last["agent"] { line += ", as the agent “\(agent)”" }
+                lines.append(line + ".")
+                if let note = last["note"] as? String { lines.append("  " + note.replacingOccurrences(of: "\n", with: "\n  ")) }
+            } else {
+                lines.append("  It hasn't run yet.")
+            }
+            return lines.joined(separator: "\n")
+        }.joined(separator: "\n")
+    }
+
+    private func tailscalePort(_ call: Call) async throws -> String {
+        guard let tailscalePort else { throw Self.fail("Workbench isn't ready yet.") }
+        var port: UInt16?
+        if let text = call.arguments.positional.first {
+            guard !call.arguments.has("reset") else { throw call.usage("Give a port or --reset, not both.") }
+            guard let value = Int(text).flatMap(Companion.validPort) else {
+                throw call.usage("The port has to be a number from 1 to 65535.")
+            }
+            port = value
+        } else if call.arguments.has("reset") {
+            port = TailscaleServeConfig.defaultPort
+        }
+        let result = await tailscalePort(port)
         guard result.ok else { throw Self.fail(result.message) }
         return result.message
     }
@@ -846,6 +1272,29 @@ final class BenchCommandRunner {
         let project = try project(root(of: home(call)))
         store.setPinned(project.id, pinned)
         return pinned ? "Pinned \(project.name)." : "Unpinned \(project.name)."
+    }
+
+    /// The icon belongs to the top-level project: an agent's row shows a
+    /// branch glyph, and its worktree's own `.bench` is never looked at.
+    private func icon(_ call: Call) throws -> String {
+        let project = try project(root(of: home(call)))
+        let icons = snapshots.icons
+        if call.arguments.has("reset") {
+            guard call.arguments.positional.isEmpty else { throw call.usage("Give an image file or --reset, not both.") }
+            guard ProjectIcons.customIcon(in: project.url) != nil else {
+                return "\(project.name) has no icon of its own, so it already shows the one Workbench finds for it."
+            }
+            try icons.resetIcon(for: project)
+            return "\(project.name) shows the icon Workbench finds for it again. Its old icon file is in the Trash."
+        }
+        guard let given = call.arguments.text() else { throw call.usage("Name an image file, or use --reset.") }
+        let expanded = (given as NSString).expandingTildeInPath
+        let file = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded).standardizedFileURL
+            : URL(fileURLWithPath: call.request.folder ?? project.path).appendingPathComponent(expanded).standardizedFileURL
+        if let problem = ProjectIcons.problem(with: file) { throw Self.fail(problem) }
+        try icons.setIcon(from: file, for: project)
+        let saved = ProjectIcons.customIcon(in: project.url)?.path ?? project.url.appendingPathComponent(ProjectIcons.folder).path
+        return "\(project.name) has a new icon in the sidebar. It's saved as \(saved)."
     }
 
     private func base(_ call: Call) async throws -> String {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import BenchKit
 
 // MARK: - Settings > Accounts
 
@@ -43,19 +44,21 @@ struct ClaudeAccountsSettings: View {
         if accounts.hasSeveral || CodexAccountsGroup.hasChoice {
             ProjectAccounts()
         }
-        SettingsGroup(title: "Already Use Another Claude Account?",
-                      footer: "Workbench looks for folders like ~/.claude-work, and for CLAUDE_CONFIG_DIR in your shell profile, each time it opens. Signed-in ones are added here for you.") {
-            SettingsRow(title: "Look for accounts on this Mac",
-                        detail: "For an account you set up in Terminal with CLAUDE_CONFIG_DIR.") {
-                if accounts.isScanning {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Look Again") { accounts.scan() }
+        SettingsAdvanced(page: .accounts, summary: "Accounts you set up yourself in Terminal.") {
+            SettingsGroup(title: "Already Use Another Claude Account?",
+                          footer: "Workbench looks for folders like ~/.claude-work, and for CLAUDE_CONFIG_DIR in your shell profile, each time it opens. Signed-in ones are added here for you.") {
+                SettingsRow(title: "Look for accounts on this Mac",
+                            detail: "For an account you set up in Terminal with CLAUDE_CONFIG_DIR.") {
+                    if accounts.isScanning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Look Again") { accounts.scan() }
+                    }
                 }
-            }
-            SettingsRow(title: "Add a folder yourself",
-                        detail: "Pick the folder CLAUDE_CONFIG_DIR points to, if Workbench didn't find it.") {
-                Button("Choose Folder…", action: chooseFolder)
+                SettingsRow(title: "Add a folder yourself",
+                            detail: "Pick the folder CLAUDE_CONFIG_DIR points to, if Workbench didn't find it.") {
+                    Button("Choose Folder…", action: chooseFolder)
+                }
             }
         }
         .onAppear {
@@ -163,14 +166,13 @@ private struct AccountRow: View {
                 }
                 if !profile.isMain {
                     Button("Copy Terminal Command") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(profile.shellPrefix + "claude", forType: .string)
+                        Toasts.shared.copy(profile.shellPrefix + "claude", saying: "Command copied")
                     }
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(benchSymbol: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -184,7 +186,7 @@ private struct AccountRow: View {
     /// Asks first: the projects that use this account lose it.
     private func confirmRemove() {
         let count = store.projects(using: profile.id).count
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Remove \(profile.name) from Workbench?"
         let projects = count == 0 ? "" : count == 1 ? "The project that uses it goes back to your main account. "
             : "The \(count) projects that use it go back to your main account. "
@@ -267,8 +269,7 @@ private struct AgentAccountPicker: View {
                     Text(choice.name).tag(choice.id)
                 }
             }
-            .labelsHidden()
-            .fixedSize()
+            .settingsMenu("\(agent) account for \(project)", value: choices.first { $0.id == selection }?.name ?? "Main")
         }
     }
 }
@@ -414,9 +415,7 @@ struct AddAccountSheet: View {
             case .projects: projectsStep
             }
         }
-        .padding(22)
-        .frame(width: 600)
-        .terminalSheet()
+        .sheetFrame(.wide)
         .onDisappear { terminal?.close() }
     }
 
@@ -429,7 +428,7 @@ struct AddAccountSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").font(.ui(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 TextField("Work", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .flatTextField()
                     .onSubmit(next)
             }
             Toggle(isOn: $shares) {
@@ -452,8 +451,10 @@ struct AddAccountSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Continue", action: next)
+                    .buttonStyle(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmedName.isEmpty)
             }
@@ -476,7 +477,7 @@ struct AddAccountSheet: View {
         self.profile = profile
         terminal = SignInTerminal(account: profile)
         problem = nil
-        withAnimation { step = .signIn }
+        withAnimation(Theme.Motion.state) { step = .signIn }
     }
 
     // MARK: 2. Sign in
@@ -493,19 +494,20 @@ struct AddAccountSheet: View {
                 }
             }
             .frame(height: 280)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             if let same = sameAsExisting {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("That's the same account as \(same.name). Sign out in your browser, then sign in again with the other account.")
                         .font(.ui(size: 12))
                         .foregroundStyle(Theme.Status.waiting)
                     Button("Sign In Again", action: retry)
+                        .buttonStyle(.secondary)
                 }
             }
             HStack {
                 if let signedIn, sameAsExisting == nil {
-                    Label("Signed in as \(signedIn.email ?? "your account")", systemImage: "checkmark.circle.fill")
+                    Label("Signed in as \(signedIn.email ?? "your account")", benchSymbol: "checkmark.circle.fill")
                         .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                 } else if signedIn == nil {
@@ -514,9 +516,11 @@ struct AddAccountSheet: View {
                 }
                 Spacer()
                 Button("Cancel", action: cancel)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 if signedIn != nil {
                     Button("Continue") { finishSignIn() }
+                        .buttonStyle(.prominent)
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -536,7 +540,7 @@ struct AddAccountSheet: View {
             try? await Task.sleep(for: .seconds(3))
             let status = await Task.detached { ClaudeAccount.read(claude: claude, folder: folder) }.value
             if let status, status.loggedIn {
-                withAnimation { signedIn = status }
+                withAnimation(Theme.Motion.state) { signedIn = status }
                 Analytics.capture(.claudeSignInCompleted, ["from": "add_account"])
             }
         }
@@ -556,7 +560,7 @@ struct AddAccountSheet: View {
         profile = added
         Analytics.capture(.claudeAccountAdded, ["how": "sheet", "shares": shares])
         if let id = store.selectedProjectID.map(store.rootID(of:)) { chosen = [id] }
-        withAnimation { step = .projects }
+        withAnimation(Theme.Motion.state) { step = .projects }
     }
 
     // MARK: 3. Projects
@@ -607,6 +611,7 @@ struct AddAccountSheet: View {
                     }
                     done()
                 }
+                .buttonStyle(.prominent)
                 .keyboardShortcut(.defaultAction)
             }
         }

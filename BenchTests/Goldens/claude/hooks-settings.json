@@ -1,14 +1,28 @@
 {
   "hooks" : {
+    "Interrupt" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'done' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
     "Notification" : [
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'waiting' > \"$BENCH_STATE_FILE.tmp\" && mv -f \"$BENCH_STATE_FILE.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'waiting' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
             "type" : "command"
           },
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.question.tmp\" && mv -f \"$BENCH_STATE_FILE.question.tmp\" \"$BENCH_STATE_FILE.question.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.question.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.question.$$.tmp\" \"$BENCH_STATE_FILE.question.json\"; fi",
             "type" : "command"
           }
         ],
@@ -19,7 +33,7 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.compacted.tmp\" && mv -f \"$BENCH_STATE_FILE.compacted.tmp\" \"$BENCH_STATE_FILE.compacted.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.compacted.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.compacted.$$.tmp\" \"$BENCH_STATE_FILE.compacted.json\"; fi",
             "type" : "command"
           }
         ]
@@ -29,7 +43,7 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.model.tmp\" && mv -f \"$BENCH_STATE_FILE.model.tmp\" \"$BENCH_STATE_FILE.model.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.model.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.model.$$.tmp\" \"$BENCH_STATE_FILE.model.json\"; fi",
             "type" : "command"
           }
         ]
@@ -39,17 +53,40 @@
       {
         "hooks" : [
           {
-            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.tmp\" && mv -f \"$BENCH_STATE_FILE.tmp\" \"$BENCH_STATE_FILE\"; fi; }",
+            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then rm -f \"$BENCH_STATE_FILE.ask-$id.json\"; fi; d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; s=working; if [ -n \"$(find \"$d\" -maxdepth 1 -name \"$n\" 2>/dev/null | head -n 1)\" ]; then s=waiting; fi; printf '%s' \"$s\" > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi; }",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then input=$(cat); hit=; case \"$input\" in *'peration not permitted'*) case \"$input\" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case \"$input\" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m=\"$BENCH_STATE_FILE.diskaccess\"; if [ -n \"$hit\" ] && [ -z \"$(find \"$m\" -mmin -60 2>/dev/null)\" ] && ! head -c 1 \"${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}\" >/dev/null 2>&1; then : > \"$m\"; printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"Note from Workbench: macOS most likely blocked this because Workbench does not have Full Disk Access, so the tools in its tabs cannot read data that belongs to other apps. The 1Password CLI, for one, cannot find the 1Password app without it and acts as if no accounts are set up. Retrying will not help. If that fits what just happened, tell the user they can fix it in Workbench: open Settings, then Setup, then Full Disk Access, turn it on in System Settings, and quit and reopen Workbench.\"}}'; fi; fi",
             "type" : "command"
           }
         ]
+      }
+    ],
+    "PostToolUseFailure" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then input=$(cat); hit=; case \"$input\" in *'peration not permitted'*) case \"$input\" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case \"$input\" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m=\"$BENCH_STATE_FILE.diskaccess\"; if [ -n \"$hit\" ] && [ -z \"$(find \"$m\" -mmin -60 2>/dev/null)\" ] && ! head -c 1 \"${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}\" >/dev/null 2>&1; then : > \"$m\"; printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUseFailure\",\"additionalContext\":\"Note from Workbench: macOS most likely blocked this because Workbench does not have Full Disk Access, so the tools in its tabs cannot read data that belongs to other apps. The 1Password CLI, for one, cannot find the 1Password app without it and acts as if no accounts are set up. Retrying will not help. If that fits what just happened, tell the user they can fix it in Workbench: open Settings, then Setup, then Full Disk Access, turn it on in System Settings, and quit and reopen Workbench.\"}}'; fi; fi",
+            "type" : "command"
+          }
+        ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then rm -f \"$BENCH_STATE_FILE.ask-$id.json\"; fi; d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; s=working; if [ -n \"$(find \"$d\" -maxdepth 1 -name \"$n\" 2>/dev/null | head -n 1)\" ]; then s=waiting; fi; printf '%s' \"$s\" > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion"
       }
     ],
     "PreCompact" : [
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.compact.tmp\" && mv -f \"$BENCH_STATE_FILE.compact.tmp\" \"$BENCH_STATE_FILE.compact.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.compact.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.compact.$$.tmp\" \"$BENCH_STATE_FILE.compact.json\"; fi",
             "type" : "command"
           }
         ]
@@ -69,7 +106,7 @@
       {
         "hooks" : [
           {
-            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.tool.tmp\" && mv -f \"$BENCH_STATE_FILE.tool.tmp\" \"$BENCH_STATE_FILE.tool.json\"; fi; }",
+            "command" : "input=$(cat); case \"$input\" in *'\"agent_id\":'*) if [ \"$(cat \"$BENCH_STATE_FILE\" 2>/dev/null)\" = waiting ] && grep -Eq '\"tool_name\": *\"(AskUserQuestion|ExitPlanMode)\"' \"$BENCH_STATE_FILE.tool.json\" 2>/dev/null; then exit 0; fi ;; esac; printf '%s' \"$input\" | { if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.tool.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.tool.$$.tmp\" \"$BENCH_STATE_FILE.tool.json\"; fi; }",
             "type" : "command"
           }
         ]
@@ -77,11 +114,20 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'waiting' > \"$BENCH_STATE_FILE.tmp\" && mv -f \"$BENCH_STATE_FILE.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'waiting' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
             "type" : "command"
           }
         ],
         "matcher" : "AskUserQuestion|ExitPlanMode"
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then e=$(cat); id=$(printf '%s' \"$e\" | sed -nE 's/.*\"tool_use_id\": *\"([A-Za-z0-9_-]+)\".*/\\1/p' | head -n 1); if [ -n \"$id\" ]; then f=\"$BENCH_STATE_FILE.ask-$id.json\"; printf '%s' \"$e\" > \"$f.$$.tmp\" && mv -f \"$f.$$.tmp\" \"$f\"; fi; fi",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion"
       }
     ],
     "SessionEnd" : [
@@ -111,7 +157,11 @@
             "type" : "command"
           },
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.start.tmp\" && mv -f \"$BENCH_STATE_FILE.start.tmp\" \"$BENCH_STATE_FILE.start.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.start.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.start.$$.tmp\" \"$BENCH_STATE_FILE.start.json\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
             "type" : "command"
           }
         ]
@@ -121,11 +171,15 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'done' > \"$BENCH_STATE_FILE.tmp\" && mv -f \"$BENCH_STATE_FILE.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'done' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
             "type" : "command"
           },
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.stop.tmp\" && mv -f \"$BENCH_STATE_FILE.stop.tmp\" \"$BENCH_STATE_FILE.stop.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.stop.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.stop.$$.tmp\" \"$BENCH_STATE_FILE.stop.json\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
             "type" : "command"
           }
         ]
@@ -135,7 +189,7 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.agent.tmp\" && mv -f \"$BENCH_STATE_FILE.agent.tmp\" \"$BENCH_STATE_FILE.agent.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.agent.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.agent.$$.tmp\" \"$BENCH_STATE_FILE.agent.json\"; fi",
             "type" : "command"
           }
         ]
@@ -145,15 +199,19 @@
       {
         "hooks" : [
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.tmp\" && mv -f \"$BENCH_STATE_FILE.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
             "type" : "command"
           },
           {
-            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.prompt.tmp\" && mv -f \"$BENCH_STATE_FILE.prompt.tmp\" \"$BENCH_STATE_FILE.prompt.json\"; fi",
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.prompt.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.prompt.$$.tmp\" \"$BENCH_STATE_FILE.prompt.json\"; fi",
             "type" : "command"
           },
           {
             "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then f=\"$(dirname \"$(dirname \"$BENCH_STATE_FILE\")\")/bench-commands\"; m=\"$BENCH_STATE_FILE.commands\"; now=$(head -n 1 \"$f\" 2>/dev/null); if [ -n \"$now\" ] && [ \"$now\" != \"${BENCH_COMMANDS:-}\" ] && [ \"$now\" != \"$(cat \"$m\" 2>/dev/null)\" ]; then printf '%s' \"$now\" > \"$m\"; tail -n +2 \"$f\"; fi; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
             "type" : "command"
           }
         ]

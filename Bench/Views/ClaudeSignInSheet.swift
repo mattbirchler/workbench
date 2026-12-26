@@ -30,12 +30,12 @@ struct ClaudeSignInSheet: View {
                 }
             }
                 .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             HStack {
                 if signedIn {
-                    Label("Signed in", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Label("Signed in", benchSymbol: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                         .transition(.opacity)
                 } else {
@@ -47,8 +47,7 @@ struct ClaudeSignInSheet: View {
                     .keyboardShortcut(signedIn ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(account: account) }
             Analytics.capture(.claudeSignInStarted, ["from": from])
@@ -68,7 +67,7 @@ struct ClaudeSignInSheet: View {
             }.value
             if result == true, !signedIn {
                 Analytics.capture(.claudeSignInCompleted, ["from": from])
-                withAnimation { signedIn = true }
+                withAnimation(Theme.Motion.state) { signedIn = true }
                 try? await Task.sleep(for: .seconds(1))
                 close()
                 return

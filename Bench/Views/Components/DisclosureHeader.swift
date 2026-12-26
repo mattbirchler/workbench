@@ -31,18 +31,18 @@ struct DisclosureHeader<Trailing: View>: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
+                Image(benchSymbol: "chevron.right")
                     .font(.ui(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                     .animation(Theme.Motion.state, value: isCollapsed)
                 Text(title).fontWeight(.semibold).lineLimit(1)
                 if let count {
-                    Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(count)").foregroundStyle(.secondary).monospacedDigit().rolls(with: count)
                 }
                 Spacer(minLength: 4)
                 if let countText {
-                    Text(countText).foregroundStyle(.secondary).monospacedDigit()
+                    Text(countText).foregroundStyle(.secondary).monospacedDigit().rolls(with: countText)
                 }
                 trailing()
             }

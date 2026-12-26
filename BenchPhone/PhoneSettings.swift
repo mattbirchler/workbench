@@ -9,6 +9,7 @@ struct PhoneSettings: View {
     @Environment(PairingStore.self) private var pairing
     @Environment(ActivityManager.self) private var activities
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     @State private var showsAddMac = false
     @State private var reachability = MacReachability()
     @State private var path = NavigationPath()
@@ -23,6 +24,7 @@ struct PhoneSettings: View {
                 notificationsSection
                 if let usage = client.usage { usageSection(usage) }
                 appearanceSection
+                codeChangesSection
                 privacySection
                 aboutSection
             }
@@ -57,8 +59,8 @@ struct PhoneSettings: View {
 
     private var demoSection: some View {
         Section {
-            Button("Pair with Your Mac", systemImage: "qrcode.viewfinder") { showsAddMac = true }
-            Button("Exit Demo", systemImage: "xmark") {
+            Button("Pair with Your Mac", benchSymbol: "qrcode.viewfinder") { showsAddMac = true }
+            Button("Exit Demo", benchSymbol: "xmark") {
                 pairing.isDemo = false
                 dismiss()
             }
@@ -80,7 +82,7 @@ struct PhoneSettings: View {
             // Touch and hold a row, then drag it. The chips above the
             // project list follow this order.
             .onMove { pairing.move(fromOffsets: $0, toOffset: $1) }
-            Button("Add a Mac", systemImage: "plus") { showsAddMac = true }
+            Button("Add a Mac", benchSymbol: "plus") { showsAddMac = true }
         }
         .listRowBackground(PhoneTheme.surface)
     }
@@ -110,7 +112,7 @@ struct PhoneSettings: View {
                     }
                 }
                 if let problem = client.pushProblem {
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                    Label(problem, benchSymbol: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(PhoneTheme.waiting)
                 }
@@ -130,14 +132,14 @@ struct PhoneSettings: View {
         if !client.canMuteNotifications, client.status == .connected {
             return "Update Workbench on your Mac to choose which of these you get."
         }
-        return "These choices go to each Mac you pair. To see every session at a glance, tap the Lock Screen button at the top of Projects."
+        return "These choices go to each Mac you pair. To see every session on your Lock Screen, open the menu and tap Live Activity."
     }
 
     private func usageSection(_ usage: CompanionUsage) -> some View {
         Section {
             NavigationLink(value: UsageRoute()) {
                 HStack {
-                    Label("Usage and Costs", systemImage: "chart.bar.xaxis")
+                    Label("Usage and Costs", benchSymbol: "chart.bar.xaxis")
                     Spacer()
                     Text(UsageText.money(usage.cost(lastDays: 30)))
                         .foregroundStyle(PhoneTheme.inkMuted)
@@ -169,6 +171,23 @@ struct PhoneSettings: View {
             Text("Appearance")
         } footer: {
             Text(appearanceFooter)
+        }
+        .listRowBackground(PhoneTheme.surface)
+    }
+
+    private var codeChangesSection: some View {
+        Section {
+            Picker("Show code changes as", selection: $changesStyle) {
+                ForEach(CodeChangesStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: changesStyle)
+        } header: {
+            Text("Code Changes")
+        } footer: {
+            Text(changesStyle == .summary
+                 ? "Changes starts with what got done, how much changed and the next step. The files are a tap away."
+                 : "Changes starts with every changed file and its line counts.")
         }
         .listRowBackground(PhoneTheme.surface)
     }
@@ -229,13 +248,13 @@ struct PhoneSettings: View {
         Section {
             LabeledContent("Version", value: Self.appVersion)
             Link(destination: URL(string: "https://workbenchapp.dev/support")!) {
-                Label("Help and Support", systemImage: "questionmark.circle")
+                Label("Help and Support", benchSymbol: "questionmark.circle")
             }
             Link(destination: URL(string: "https://workbenchapp.dev/privacy")!) {
-                Label("Privacy", systemImage: "hand.raised")
+                Label("Privacy", benchSymbol: "hand.raised")
             }
             if !pairing.isDemo {
-                Button("Try the Demo", systemImage: "sparkles") {
+                Button("Try the Demo", benchSymbol: "sparkles") {
                     pairing.isDemo = true
                     dismiss()
                 }
@@ -269,7 +288,7 @@ private struct MacRow: View {
     var body: some View {
         let current = host == pairing.info?.host
         HStack(spacing: 12) {
-            Image(systemName: "desktopcomputer")
+            Image(benchSymbol: "desktopcomputer")
                 .font(.title3)
                 .foregroundStyle(PhoneTheme.inkMuted)
                 .frame(width: 28)
@@ -290,7 +309,7 @@ private struct MacRow: View {
             }
             Spacer()
             if current, pairing.macs.count > 1 {
-                Image(systemName: "checkmark")
+                Image(benchSymbol: "checkmark")
                     .fontWeight(.semibold)
                     .foregroundStyle(PhoneTheme.accent)
             }
@@ -369,9 +388,9 @@ private struct MacScreen: View {
 
             Section {
                 if current {
-                    Button("Reconnect", systemImage: "arrow.clockwise") { client.retry() }
+                    Button("Reconnect", benchSymbol: "arrow.clockwise") { client.retry() }
                 } else {
-                    Button("Switch to This Mac", systemImage: "arrow.left.arrow.right") {
+                    Button("Switch to This Mac", benchSymbol: "arrow.left.arrow.right") {
                         pairing.select(host: host)
                         dismiss()
                     }
@@ -380,7 +399,7 @@ private struct MacScreen: View {
             .listRowBackground(PhoneTheme.surface)
 
             Section {
-                Button("Unpair", systemImage: "iphone.slash", role: .destructive) { confirmsUnpair = true }
+                Button("Unpair", benchSymbol: "iphone.slash", role: .destructive) { confirmsUnpair = true }
             } footer: {
                 Text("To pair again, scan the code in Workbench's settings on that Mac.")
             }
@@ -426,7 +445,7 @@ struct PhoneUsageScreen: View {
                     if usage.cacheSavings > 0 {
                         UsagePanel {
                             HStack(alignment: .firstTextBaseline) {
-                                Label("Prompt caching saved", systemImage: "bolt")
+                                Label("Prompt caching saved", benchSymbol: "bolt")
                                 Spacer()
                                 Text(UsageText.money(usage.cacheSavings))
                                     .fontWeight(.semibold)
@@ -641,12 +660,12 @@ private struct MonthSpendPanel: View {
                             Text("\(Int(percent.rounded()))%")
                                 .fontWeight(.semibold)
                                 .monospacedDigit()
-                                .foregroundStyle(UsageColor.color(for: percent))
+                                .foregroundStyle(UsageColor.color(for: limit, at: now))
                         }
                     }
                     if limit.budget != nil {
                         ProgressView(value: percent, total: 100)
-                            .tint(UsageColor.color(for: percent))
+                            .tint(UsageColor.color(for: limit, at: now))
                     }
                     if let reset = limit.resetsAt, reset > now {
                         Text("Starts over \(reset.formatted(.dateTime.month(.wide).day())).\(limit.budget == nil ? " Set a monthly budget in Usage on your Mac." : "")")

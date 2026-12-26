@@ -22,7 +22,7 @@ final class WorktreeCleaner {
     @ObservationIgnored private weak var terminals: TerminalManager?
     @ObservationIgnored private weak var pullRequests: PullRequests?
     @ObservationIgnored private var inFlight: Set<UUID> = []
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var timer: PacedTimer?
 
     init(store: AppStore, terminals: TerminalManager, pullRequests: PullRequests) {
         self.store = store
@@ -30,8 +30,10 @@ final class WorktreeCleaner {
         self.pullRequests = pullRequests
         // PR status updates itself; this also catches Claude going idle
         // after the merge, and new commits made since.
-        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sweep() }
+        // Slower in the background, where nobody's waiting on the button,
+        // but still often enough for automatic cleanup to happen.
+        timer = PacedTimer(pace: { Attention.shared.pace(focused: 20, glance: 30, away: 120) }) { [weak self] in
+            self?.sweep()
         }
     }
 
@@ -95,7 +97,7 @@ final class WorktreeCleaner {
                 ? " \(names) may have uncommitted changes or unpushed commits, which will be lost."
                 : " These may have uncommitted changes or unpushed commits, which will be lost: \(names)."
         }
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Clean up \(worktrees.count) merged worktrees?"
         alert.informativeText = message
         alert.alertStyle = risky.isEmpty ? .warning : .critical
@@ -104,15 +106,20 @@ final class WorktreeCleaner {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task {
             var failures: [String] = []
+            var emptied: Set<UUID> = []
+            store?.cleaningUp.formUnion(worktrees.map(\.id))
             for worktree in worktrees {
                 do {
                     try await remove(worktree)
                 } catch {
                     failures.append("\(worktree.branch ?? worktree.name): \(error.localizedDescription)")
                 }
+                if let parent = worktree.parentID, store?.project(worktree.id) == nil { emptied.insert(parent) }
             }
+            store?.cleaningUp.subtract(worktrees.map(\.id))
+            emptied.forEach(WorktreeFlourishes.shared.land)
             guard !failures.isEmpty else { return }
-            let failed = NSAlert()
+            let failed = BenchAlert()
             failed.messageText = failures.count == 1 ? "One worktree couldn't be cleaned up" : "\(failures.count) worktrees couldn't be cleaned up"
             failed.informativeText = failures.joined(separator: "\n")
             failed.runModal()
@@ -149,7 +156,7 @@ final class WorktreeCleaner {
     }
 
     private func confirmAndRemove(_ worktree: Project, title: String, message: String, critical: Bool, button: String) {
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = critical ? .critical : .warning
@@ -160,7 +167,7 @@ final class WorktreeCleaner {
             do {
                 try await remove(worktree)
             } catch {
-                NSAlert(error: error).runModal()
+                BenchAlert(error: error).runModal()
             }
         }
     }
@@ -187,7 +194,13 @@ final class WorktreeCleaner {
         try Worktrees.removeFolder(worktree: worktree.url)
         // Then close its terminals, so nothing is left running in a
         // folder that's gone.
+        let isMerged = waiting[worktree.id] != nil || pullRequests?.info[worktree.id]?.state == .merged
+        if isMerged { WorktreeFlourishes.shared.leave(worktree.id, from: worktree.parentID) }
         store.removeProject(worktree.id)
+        // Several at once land together, after the last.
+        if isMerged, let parent = worktree.parentID, !store.cleaningUp.contains(worktree.id) {
+            WorktreeFlourishes.shared.land(in: parent)
+        }
         waiting[worktree.id] = nil
         try await Worktrees.remove(worktree: worktree.url, branch: worktree.branch, repo: found, deleteBranch: true)
     }

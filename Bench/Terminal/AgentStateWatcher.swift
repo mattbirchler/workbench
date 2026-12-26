@@ -9,17 +9,22 @@ import UserNotifications
 /// so one folder watch covers every tab.
 final class AgentStateWatcher {
     private var source: DispatchSourceFileSystemObject?
-    private let onChange: ([UUID: AgentDetails]) -> Void
+    /// Every tab's details, and the tabs whose files changed since the
+    /// last call (all of them, the first time).
+    private let onChange: ([UUID: AgentDetails], Set<UUID>) -> Void
+    /// Reads the hooks' files, keeping what each said until it changes.
     private var files = AgentStateFiles()
+    /// A read is coming: hooks write a few files per event, so they share one.
+    private var readPending = false
 
-    init(onChange: @escaping ([UUID: AgentDetails]) -> Void) {
+    init(onChange: @escaping ([UUID: AgentDetails], Set<UUID>) -> Void) {
         self.onChange = onChange
         let folder = AgentSessions.stateFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
-        source.setEventHandler { [weak self] in self?.read() }
+        source.setEventHandler { [weak self] in self?.readSoon() }
         source.setCancelHandler { close(fd) }
         source.resume()
         self.source = source
@@ -29,10 +34,28 @@ final class AgentStateWatcher {
 
     deinit { source?.cancel() }
 
+    private func readSoon() {
+        guard !readPending else { return }
+        readPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            self?.readPending = false
+            self?.read()
+        }
+    }
+
     private func read() {
-        onChange(files.read(folder: AgentSessions.stateFolder,
-                            fresh: { Recaps.shared.recap(transcript: $0, stoppedAt: $1) },
-                            summary: { Self.lastAssistantText(transcript: $0) }))
+        let reading = files.read(folder: AgentSessions.stateFolder, event: Agents.hookEvent,
+                                 fresh: { Recaps.shared.recap(transcript: $0, stoppedAt: $1) },
+                                 message: { Self.lastAssistantMessage(transcript: $0) })
+        // The hook can beat the transcript's note of the new size, so the
+        // transcript is read once more after it.
+        for id in reading.compacted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.files.reread(id)
+                self?.read()
+            }
+        }
+        onChange(reading.details, reading.changed)
     }
 
     /// A tool call in a few words, like "Editing Theme.swift" or "Showing recent commits".
@@ -46,6 +69,10 @@ final class AgentStateWatcher {
         let trimmed = AgentStateFiles.oneLine(text)
         return trimmed.count > 220 ? String(trimmed.prefix(219)) + "…" : trimmed
     }
+
+    /// The opening of a message with its Markdown whole: more than the few
+    /// lines anything shows, so what's drawn is cut by the view instead.
+    nonisolated static func closing(of message: String) -> String { AgentStateFiles.closing(of: message) }
 
     /// The agent's last message in a transcript, whole, for `bench read`.
     nonisolated static func lastAssistantMessage(transcript path: String) -> String? {

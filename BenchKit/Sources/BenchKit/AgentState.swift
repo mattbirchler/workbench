@@ -19,15 +19,19 @@ public struct AgentDetails: Equatable, Sendable {
                 questionKind: String? = nil,
                 askedTool: AskedTool? = nil,
                 summary: String? = nil,
+                closing: String? = nil,
                 stoppedAt: Date? = nil,
                 transcriptPath: String? = nil,
                 askedQuestions: [CompanionQuestion]? = nil,
+                pendingQuestions: [CompanionQuestion]? = nil,
                 toolAt: Date? = nil,
                 compactAt: Date? = nil,
                 compactedAt: Date? = nil,
                 startModel: String? = nil,
                 startedAt: Date? = nil,
-                switchedModel: String? = nil) {
+                switchedModel: String? = nil,
+                switchedEffort: String? = nil,
+                switchedAt: Date? = nil) {
         self.state = state
         self.prompt = prompt
         self.promptAt = promptAt
@@ -40,15 +44,19 @@ public struct AgentDetails: Equatable, Sendable {
         self.questionKind = questionKind
         self.askedTool = askedTool
         self.summary = summary
+        self.closing = closing
         self.stoppedAt = stoppedAt
         self.transcriptPath = transcriptPath
         self.askedQuestions = askedQuestions
+        self.pendingQuestions = pendingQuestions
         self.toolAt = toolAt
         self.compactAt = compactAt
         self.compactedAt = compactedAt
         self.startModel = startModel
         self.startedAt = startedAt
         self.switchedModel = switchedModel
+        self.switchedEffort = switchedEffort
+        self.switchedAt = switchedAt
     }
 
     public var state: AgentState?
@@ -87,13 +95,20 @@ public struct AgentDetails: Equatable, Sendable {
             self.command = command
         }
     }
-    /// The start of its final message, once it stops.
+    /// The start of its final message in plain words, once it stops.
     public var summary: String?
+    /// More of that message as it was written, Markdown and line breaks
+    /// kept, for places that draw it. nil when `summary` is a recap.
+    public var closing: String?
     public var stoppedAt: Date?
     /// The session's transcript, from whichever hook reported last.
     public var transcriptPath: String?
     /// The questions of its last AskUserQuestion call, and when it was made.
     public var askedQuestions: [CompanionQuestion]?
+    /// The oldest AskUserQuestion call not answered yet, when Claude made
+    /// several at once. That's the one on screen; `askedQuestions` holds
+    /// the newest.
+    public var pendingQuestions: [CompanionQuestion]?
     public var toolAt: Date?
     /// When Claude Code last started and finished compacting.
     public var compactAt: Date?
@@ -106,11 +121,14 @@ public struct AgentDetails: Equatable, Sendable {
     /// The model Claude last switched to, like "claude-fable-5-1", from
     /// the PostModelSwitch hook. Newer than anything in the transcript.
     public var switchedModel: String?
+    /// The effort level reported alongside a model switch, and when.
+    public var switchedEffort: String?
+    public var switchedAt: Date?
 
     /// The multiple-choice questions on screen, while it waits on them.
     public var questions: [CompanionQuestion]? {
-        guard state == .waiting, tool == .question, let askedQuestions, !askedQuestions.isEmpty else { return nil }
-        return askedQuestions
+        guard state == .waiting, tool == .question, let asked = pendingQuestions ?? askedQuestions, !asked.isEmpty else { return nil }
+        return asked
     }
 
     /// True between compacting starting and finishing. Anything Claude
@@ -137,9 +155,45 @@ public struct AgentDetails: Equatable, Sendable {
 public struct AgentStateFiles {
     /// Final-message summaries by transcript path and stop time, so a
     /// transcript is only read once per finish.
-    private var summaryCache: [String: String] = [:]
+    private var summaryCache: [String: (start: String, closing: String)] = [:]
+
+    /// What a hook file said, kept until the file changes. Every hook
+    /// event used to read and parse every tab's files again; now only the
+    /// files that changed are.
+    private struct CachedFile {
+        var modified: Date?
+        var size: Int?
+        var text: String?
+        var json: [String: Any]?
+        /// A tool file's wording, worked out once.
+        var tool: ToolWords?
+    }
+    private struct ToolWords {
+        var action: String
+        var plainAction: String
+        var command: String?
+        var questions: [CompanionQuestion]?
+    }
+    private var cache: [String: CachedFile] = [:]
+    /// Tabs to count as changed on the next read, though no file did.
+    private var rereads: Set<UUID> = []
 
     public init() {}
+
+    /// Counts a tab as changed on the next read, though none of its files did.
+    public mutating func reread(_ id: UUID) { rereads.insert(id) }
+
+    /// What a read found.
+    public struct Reading {
+        /// Every tab's details.
+        public var details: [UUID: AgentDetails]
+        /// The tabs whose files changed since the last read (all of them,
+        /// the first time).
+        public var changed: Set<UUID>
+        /// The tabs that just finished compacting. Their transcripts are
+        /// worth reading once more a moment later (see `reread`).
+        public var compacted: Set<UUID>
+    }
 
     /// The PreToolUse hook saves everything Claude passes to a tool,
     /// including whole file contents for edits and writes. Bench only needs
@@ -173,26 +227,48 @@ public struct AgentStateFiles {
         try? data.write(to: file, options: .atomic)
     }
 
-    /// Every tab's state and details, from the files in a state folder.
-    /// `summary` turns a stop into a line about what the agent did: the
-    /// transcript's path and when it stopped. It's asked once per stop,
-    /// unless `fresh` gives a newer answer (a recap that arrived later).
-    public mutating func read(folder: URL, fresh: (_ transcript: String, _ stoppedAt: Date?) -> String? = { _, _ in nil },
-                              summary: (_ transcript: String) -> String?) -> [UUID: AgentDetails] {
+    /// Every tab's state and details, from the files in a state folder,
+    /// reading only the files that changed since the last call.
+    ///
+    /// `event` puts another agent's hook events into the shape Claude
+    /// Code's have. `message` gives an agent's final message from its
+    /// transcript; it's asked once per stop. `fresh` gives a recap of the
+    /// whole turn when there is one, which is used instead.
+    public mutating func read(folder: URL, event normalize: ([String: Any]) -> [String: Any] = { $0 },
+                              fresh: (_ transcript: String, _ stoppedAt: Date?) -> String? = { _, _ in nil },
+                              message: (_ transcript: String) -> String?) -> Reading {
         let files = (try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
         var all: [UUID: AgentDetails] = [:]
+        var changed = rereads
+        rereads = []
+        var compacted: Set<UUID> = []
+        var seen: Set<String> = []
         // After /clear the transcript changes, so use the newest file's path.
         var transcriptDates: [UUID: Date] = [:]
+        // Unanswered AskUserQuestion calls, and when each was made.
+        var asks: [UUID: [(at: Date, questions: [CompanionQuestion])]] = [:]
         for file in files {
             let name = file.lastPathComponent
             guard let id = UUID(uuidString: String(name.prefix(36))) else { continue }
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let modified = values?.contentModificationDate
+            seen.insert(name)
+            var cached = cache[name]
+            let fileChanged = cached == nil || cached?.modified != modified || cached?.size != values?.fileSize
+            if fileChanged {
+                cached = CachedFile(modified: modified, size: values?.fileSize)
+                if name.count == 36 {
+                    cached?.text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                } else if name.hasSuffix(".json") {
+                    cached?.json = Self.json(file).map(normalize)
+                }
+                changed.insert(id)
+            }
             var details = all[id] ?? AgentDetails()
             if name.count == 36 {
-                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                details.state = AgentState(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines))
-            } else if name.hasSuffix(".json"), let json = Self.json(file) {
+                details.state = AgentState(rawValue: (cached?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            } else if name.hasSuffix(".json"), let json = cached?.json {
                 if let path = json["transcript_path"] as? String {
                     let newest = transcriptDates[id].map { (modified ?? .distantPast) >= $0 } ?? true
                     if newest {
@@ -200,19 +276,33 @@ public struct AgentStateFiles {
                         transcriptDates[id] = modified ?? .distantPast
                     }
                 }
-                switch name.dropFirst(37).dropLast(5) {
+                let event = name.dropFirst(37).dropLast(5)
+                if event.hasPrefix("ask-") {
+                    if let questions = Self.questions(in: json) {
+                        asks[id, default: []].append((modified ?? .distantPast, questions))
+                    }
+                }
+                switch event {
                 case "prompt":
                     details.prompt = (json["prompt"] as? String).map(Self.oneLine)
                     details.promptAt = modified
                 case "tool":
-                    Self.trimToolFile(file, json: json)
+                    if cached?.tool == nil {
+                        // Only a changed file is trimmed; a trimmed one reads back once.
+                        Self.trimToolFile(file, json: json)
+                        let tool = json["tool_name"] as? String ?? "", input = json["tool_input"] as? [String: Any] ?? [:]
+                        cached?.tool = ToolWords(
+                            action: ToolWording.literal(tool: tool, input: input),
+                            plainAction: ToolWording.describe(tool: tool, input: input),
+                            command: ToolKind(name: tool) == .shell ? (input["command"] as? String).map { String($0.prefix(Self.commandLimit)) } : nil,
+                            questions: Self.questions(in: json))
+                    }
                     details.toolName = json["tool_name"] as? String
                     details.toolAt = modified
-                    details.askedQuestions = Self.questions(in: json)
-                    let tool = json["tool_name"] as? String ?? "", input = json["tool_input"] as? [String: Any] ?? [:]
-                    details.action = ToolWording.literal(tool: tool, input: input)
-                    details.command = ToolKind(name: tool) == .shell ? (input["command"] as? String).map { String($0.prefix(Self.commandLimit)) } : nil
-                    details.plainAction = ToolWording.describe(tool: tool, input: input)
+                    details.askedQuestions = cached?.tool?.questions
+                    details.action = cached?.tool?.action
+                    details.command = cached?.tool?.command
+                    details.plainAction = cached?.tool?.plainAction
                 case "question":
                     // An agent that asks through a permission event of its
                     // own says what it wants in the tool's description.
@@ -231,26 +321,49 @@ public struct AgentStateFiles {
                     details.compactAt = modified
                 case "compacted":
                     details.compactedAt = modified
+                    if fileChanged { compacted.insert(id) }
                 case "start":
                     details.startModel = json["model"] as? String
                     details.startedAt = modified
                 case "model":
                     details.switchedModel = json["to_model"] as? String
+                    details.switchedEffort = json["effort"] as? String
+                    details.switchedAt = modified
                 case "stop":
                     details.stoppedAt = modified
                     if let path = json["transcript_path"] as? String {
                         let key = "\(path)@\(modified?.timeIntervalSince1970 ?? 0)"
-                        if summaryCache[key] == nil { summaryCache[key] = summary(path) ?? "" }
+                        if summaryCache[key] == nil {
+                            let message = message(path) ?? ""
+                            summaryCache[key] = (MarkdownPlain.line(message, limit: 220), Self.closing(of: message))
+                        }
                         // A recap of the whole turn when there is one, or
                         // else how Claude's final message starts.
-                        details.summary = fresh(path, modified)
-                            ?? summaryCache[key].flatMap { $0.isEmpty ? nil : $0 }
+                        if let recap = fresh(path, modified) {
+                            details.summary = recap
+                        } else if let said = summaryCache[key], !said.start.isEmpty {
+                            details.summary = said.start
+                            details.closing = said.closing
+                        }
                     }
                 default:
                     break
                 }
             }
             all[id] = details
+            cache[name] = cached
+        }
+        // Tabs whose files went away changed too.
+        for name in cache.keys where !seen.contains(name) {
+            cache[name] = nil
+            if let id = UUID(uuidString: String(name.prefix(36))) { changed.insert(id) }
+        }
+        // The terminal shows Claude's questions in the order it asked them.
+        // One saved before your latest prompt is left over from a turn
+        // that ended without answering it.
+        for (id, list) in asks {
+            let promptAt = all[id]?.promptAt ?? .distantPast
+            all[id]?.pendingQuestions = list.filter { $0.at >= promptAt }.min { $0.at < $1.at }?.questions
         }
         // Pickers don't send a Notification with words of their own (a
         // generic "needs your permission" can follow a few seconds later).
@@ -267,7 +380,7 @@ public struct AgentStateFiles {
                 all[id]?.question = CompanionQuestion.planApprovalText
             }
         }
-        return all
+        return Reading(details: all, changed: changed, compacted: compacted)
     }
 
     private static func json(_ file: URL) -> [String: Any]? {
@@ -294,5 +407,12 @@ public struct AgentStateFiles {
 
     public static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The opening of a message with its Markdown whole: more than the few
+    /// lines anything shows, so what's drawn is cut by the view instead.
+    public static func closing(of message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count > 1200 ? String(trimmed.prefix(1199)) + "…" : trimmed
     }
 }

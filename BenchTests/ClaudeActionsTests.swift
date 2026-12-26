@@ -20,9 +20,9 @@ struct ClaudeActionsTests {
         return defaults
     }
 
-    @Test func shipsCommitPushPullRequestAndMerge() {
+    @Test func shipsCommitPushPullPullRequestAndMerge() {
         let actions = ClaudeActions(file: temporaryFile(), defaults: scratchDefaults())
-        #expect(actions.all.map(\.role) == [.commit, .push, .pullRequest, .merge])
+        #expect(actions.all.map(\.role) == [.commit, .push, .pull, .pullRequest, .merge])
         #expect(actions.isDefault)
     }
 
@@ -42,11 +42,31 @@ struct ClaudeActionsTests {
         """.write(to: file, atomically: true, encoding: .utf8)
 
         let actions = ClaudeActions(file: file, defaults: defaults)
-        #expect(actions.all.map(\.name) == ["Commit", "Open PR", "Merge", "Tidy"])
+        #expect(actions.all.map(\.name) == ["Commit", "Open PR", "Merge", "Tidy", "Pull"])
 
         // Deleting it sticks.
         actions.delete(actions.all[2].id)
-        #expect(ClaudeActions(file: file, defaults: defaults).all.map(\.name) == ["Commit", "Open PR", "Tidy"])
+        #expect(ClaudeActions(file: file, defaults: defaults).all.map(\.name) == ["Commit", "Open PR", "Tidy", "Pull"])
+    }
+
+    /// Someone who already has Merge gets Pull after Push, once, unless
+    /// they wrote a Pull of their own.
+    @Test func addsPullOnceToAListSavedBeforeIt() throws {
+        let file = temporaryFile()
+        let defaults = scratchDefaults()
+        defaults.set(true, forKey: ClaudeActions.offeredMergeKey)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try """
+        [{"name": "Commit", "prompt": "c", "role": "commit"}, {"name": "Push", "prompt": "p", "role": "push"},
+         {"name": "Tidy", "prompt": "t"}]
+        """.write(to: file, atomically: true, encoding: .utf8)
+
+        let actions = ClaudeActions(file: file, defaults: defaults)
+        #expect(actions.all.map(\.name) == ["Commit", "Push", "Pull", "Tidy"])
+        actions.delete(actions.all[2].id)
+        #expect(ClaudeActions(file: file, defaults: defaults).all.map(\.name) == ["Commit", "Push", "Tidy"])
+
+        #expect(ClaudeActions.addingPull(to: [ClaudeAction(name: "pull", prompt: "Mine")]) == nil)
     }
 
     @Test func aNewListDoesNotGetMergeBackAfterDeletingIt() {
@@ -69,11 +89,11 @@ struct ClaudeActionsTests {
         let actions = ClaudeActions(file: file, defaults: defaults)
         actions.save(ClaudeAction(name: "Rebase", prompt: "Rebase {branch} on {base}.", symbol: "arrow.clockwise"))
         actions.delete(actions.all[0].id)
-        actions.move(from: IndexSet(integer: 3), to: 0)
+        actions.move(from: IndexSet(integer: 4), to: 0)
         #expect(!actions.isDefault)
 
         let again = ClaudeActions(file: file, defaults: defaults)
-        #expect(again.all.map(\.name) == ["Rebase", "Push", "Open PR", "Merge"])
+        #expect(again.all.map(\.name) == ["Rebase", "Push", "Pull", "Open PR", "Merge"])
         #expect(again.all[0].role == .custom)
         #expect(again.all[1].role == .push)
 
@@ -91,6 +111,7 @@ struct ClaudeActionsTests {
         """.write(to: file, atomically: true, encoding: .utf8)
         let defaults = scratchDefaults()
         defaults.set(true, forKey: ClaudeActions.offeredMergeKey)
+        defaults.set(true, forKey: ClaudeActions.offeredPullKey)
         let actions = ClaudeActions(file: file, defaults: defaults)
         #expect(actions.all.count == 1)
         #expect(actions.all[0].name == "Tidy")

@@ -28,6 +28,14 @@ struct SessionKeeperTests {
         #expect(try Set(FileManager.default.contentsOfDirectory(atPath: folder.path)) == [mine, "keeper.log"])
     }
 
+    /// An agent another program killed starts again. One you quit, or one
+    /// that can't stay up, doesn't.
+    @Test func onlyAKilledAgentStartsAgain() {
+        #expect(TerminalSession.wasKilled(agentSignedOff: false, after: 600))
+        #expect(!TerminalSession.wasKilled(agentSignedOff: false, after: 2))
+        #expect(!TerminalSession.wasKilled(agentSignedOff: true, after: 600))
+    }
+
     /// A keeper from before you logged out and back in has to be replaced,
     /// but one that can't say which login it's from is left alone.
     @Test func onlyAKeeperFromAnotherLoginIsReplaced() {
@@ -37,15 +45,26 @@ struct SessionKeeperTests {
         #expect(!SessionKeeper.outlivedLogin(theirs: 100, mine: nil))
     }
 
-    /// A real keeper says which login it's in, and a quit ends it and frees
-    /// its socket for a new one.
+    /// A keeper whose Workbench has moved or been deleted has to be
+    /// replaced, since macOS no longer gives its tabs that app's
+    /// permissions. One that can't say which app started it is left alone.
+    @Test func onlyAKeeperWhoseAppIsGoneIsReplaced() {
+        let here: (String) -> Bool = { $0 == "/Applications/Workbench.app/Contents/MacOS/Workbench" }
+        #expect(SessionKeeper.lostItsApp("/Volumes/Workbench/Workbench.app/Contents/MacOS/Workbench", exists: here))
+        #expect(!SessionKeeper.lostItsApp("/Applications/Workbench.app/Contents/MacOS/Workbench", exists: here))
+        #expect(!SessionKeeper.lostItsApp(nil, exists: here))
+        #expect(!SessionKeeper.lostItsApp("", exists: here))
+    }
+
+    /// A real keeper says which login it's in and which app started it, and
+    /// a quit ends it and frees its socket for a new one.
     @Test func aKeeperReportsItsLoginAndQuitsWhenAsked() throws {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/bench-session").path
         guard FileManager.default.isExecutableFile(atPath: helper) else { return }
         let socket = (NSTemporaryDirectory() as NSString).appendingPathComponent("bk-\(UUID().uuidString.prefix(8)).sock")
         let keeper = Process()
         keeper.executableURL = URL(fileURLWithPath: helper)
-        keeper.arguments = ["serve", "--socket", socket]
+        keeper.arguments = ["serve", "--socket", socket, "--app", "/Somewhere/Workbench"]
         keeper.standardError = FileHandle.nullDevice
         try keeper.run()
         defer { if keeper.isRunning { keeper.terminate() }; unlink(socket + ".lock") }
@@ -58,6 +77,7 @@ struct SessionKeeperTests {
         #expect(reply?.ok == true)
         #expect(reply?.loginSession != nil)
         #expect(reply?.loginSession == KeeperWire.loginSession())
+        #expect(reply?.app == "/Somewhere/Workbench")
 
         #expect(KeeperWire.ask(socket, .init(op: .quit), timeout: 1)?.ok == true)
         for _ in 0..<40 where keeper.isRunning { usleep(50_000) }

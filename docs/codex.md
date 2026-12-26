@@ -12,7 +12,17 @@ Workbench runs OpenAI's Codex in the same tabs it runs Claude Code in, with the 
 
 ## What works
 
-Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands. The folder trust and hook review prompts as cards. Model and effort switching (for the session only). Compact and Clear. Side questions. Recaps and task splitting through `codex exec` when Codex is your default agent. Agents on a branch, and `bench agent --with codex`. Token totals in spend.
+Starting, resuming and past sessions. Working, waiting and done states. The chat with commands, file changes and diffs. Allow and deny for commands. The folder trust and hook review prompts as cards. Model and effort switching (for the session only). Compact and Clear. Side questions. Recaps and task splitting through `codex exec` when Codex is your default agent. Agents on a branch, and `bench agent --with codex`. Token totals in spend. Plan limits in the sidebar's rings while a Codex tab is in front.
+
+## Moving a chat between agents
+
+The model list in the chat ends with "Continue in", which has a button for each other agent you have turned on. `/handoff codex` does the same. Workbench writes the conversation to `.bench/handoffs/` in the project (everything said, plus a line for each command run and file changed; it's ignored by git) and opens a new tab beside the old one. That tab's first message tells the new agent to read the file and say where things stand. It doesn't need anything from the old agent, so it works when that agent is out of its usage limit. The old tab stays as it was.
+
+## Artifacts
+
+Codex has no artifacts of its own, so its bench note tells it to make pages with `bench artifact new` when you ask for a mockup, explainer, report or plan. The page is an HTML file in `.bench/artifacts/` that opens in a Workbench tab, reloads each time Codex saves it, and shows in the Artifacts tab marked "by Codex". The iPhone app has the same tab, updates it on each save, and opens the page by itself when you're in the chat that made it.
+
+In the default `workspace-write` sandbox, `bench` itself needs your approval, since it hands requests to Workbench through a folder outside the project. That's true of every `bench` command. Codex asks to run it outside the sandbox, and the chat shows that as a card. Writing the page afterward needs no approval, because the file is inside the project.
 
 ## What doesn't yet
 
@@ -22,7 +32,6 @@ Starting, resuming and past sessions. Working, waiting and done states. The chat
 - Pictures attached to a message.
 - Subagents as a list.
 - Costs. Spend shows tokens only.
-- Plan limits are read (`CodexPlanLimits`) but not shown.
 - Picking the agent when starting a session from the phone. It uses the Mac's default.
 
 ## Testing

@@ -1,0 +1,28 @@
+
+     ▄▀▀▄
+    ▀▀▀▀▀▀
+   ▀▀▀▀▀▀▀▀
+  ▄▀▀    ▀▀▄
+ ▄▀▀      ▀▀▄
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Plan)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+> Run this exact shell command and nothing else: sleep 12 && echo one
+
+○ Running (sleep 12 && echo one) (ctrl+o to expand)
+⣽  Running command... 5s
+└ Tip: Use /btw to ask a question without breaking context.
+▸ and then say hi (alt+m to send immediately)
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                      accept-edits · Gemini 4 Hydrogen · low

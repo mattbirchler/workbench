@@ -18,7 +18,7 @@ struct RemoteFilesPanel: View {
     var body: some View {
         Group {
             if let client, client.status == .connected, !client.canBrowseFiles {
-                ContentUnavailableView("Update Workbench There", systemImage: "arrow.triangle.2.circlepath",
+                ContentUnavailableView("Update Workbench There", benchSymbol: "arrow.triangle.2.circlepath",
                                        description: Text("Workbench on \(macs.name(for: host)) is too old to share its files. Update it and relaunch it."))
             } else {
                 FileTreeList(

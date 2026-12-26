@@ -1,0 +1,12 @@
+user      Use your ask_question tool (not plain text) to ask me two qu
+steps
+  AskUserQuestion | Asking you a question | result: 1. Teal, obviously 2. Apple, Cherry
+assistant You prefer Teal (obviously) and like Apple and Cherry.
+user      Use ask_question to ask me exactly one single-choice questio
+steps
+  AskUserQuestion | Asking you a question | result: Dog
+assistant Your answer is Dog.
+user      Use ask_question to ask me two questions in one call. First,
+steps
+  AskUserQuestion | Asking you a question | result: 1. Tea, Juice 2. Skipped
+assistant A1: Tea, Juice A2: User Skipped

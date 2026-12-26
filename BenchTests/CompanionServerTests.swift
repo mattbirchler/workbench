@@ -171,6 +171,22 @@ struct CompanionServerTests {
         #expect(saveProblem == nil)
         #expect(try String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8) == "edited\n")
 
+        // The same file a part at a time, and only from inside the project.
+        #expect(features.contains(CompanionFeature.fileParts))
+        try await send(.readFilePart(projectID: projectID, path: "README.md", offset: 2, length: 3), over: task)
+        let part = try await wait(on: task, for: "part of the file") { message -> FilePart? in
+            if case .filePart(_, "README.md", 2, 3, let part, _) = message { return part }
+            return nil
+        }
+        #expect(part.data == Data("ite".utf8))
+        #expect(part.total == 7)
+        try await send(.readFilePart(projectID: projectID, path: "../\(state.lastPathComponent)", offset: 0, length: 10), over: task)
+        let refused = try await wait(on: task, for: "the refused part") { message -> Bool? in
+            if case .filePart(_, _, 0, 10, let part, let problem) = message { return part == nil && problem != nil }
+            return nil
+        }
+        #expect(refused)
+
         // A path that climbs out of the project is refused and nothing is written.
         try await send(.writeFile(projectID: projectID, path: "../escaped.txt", text: "no\n"), over: task)
         let escapeProblem = try await wait(on: task, for: "the refusal") { message -> String?? in

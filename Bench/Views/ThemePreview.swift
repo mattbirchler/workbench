@@ -13,6 +13,9 @@ enum ThemePreview {
         let store = AppStore()
         let terminals = TerminalManager(store: store)
         guard let parent = store.projects.first(where: { !$0.isWorktree }) else { return }
+        let icons = ProjectIcons()
+        icons.reload(parent)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
         let theme = TerminalTheme.shared
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let dark = appearance == .darkAqua
@@ -25,10 +28,17 @@ enum ThemePreview {
             }
             let suffix = theme.activeBuiltInTheme(dark: dark)?.id ?? "system-\(name)"
             let sheet = NewAgentSheet(parent: parent)
-                .environment(store).environment(terminals)
+                .environment(store).environment(terminals).environment(icons)
                 .background(theme.sheetBackground)
-            draw(sheet, size: NSSize(width: 480, height: 420), appearance: appearance,
+            draw(sheet, size: NSSize(width: 500, height: 400), appearance: appearance,
                  to: folder.appendingPathComponent("new-agent-\(suffix).png"))
+            // Filled in: a prompt, and pictures going with it.
+            let filled = NewAgentSheet(parent: parent, prompt: "The sidebar flickers when the Mac wakes. Screenshots attached, before and after.",
+                                       attachments: samplePictures())
+                .environment(store).environment(terminals).environment(icons)
+                .background(theme.sheetBackground)
+            draw(filled, size: NSSize(width: 500, height: 470), appearance: appearance,
+                 to: folder.appendingPathComponent("new-agent-filled-\(suffix).png"))
 
             let started = Date().addingTimeInterval(-59)
             let items = [
@@ -44,6 +54,20 @@ enum ThemePreview {
                 .background(theme.panel ?? Color(nsColor: .windowBackgroundColor))
             draw(checklist, size: NSSize(width: 320, height: 200), appearance: appearance,
                  to: folder.appendingPathComponent("checklist-\(suffix).png"))
+        }
+    }
+
+    /// Two flat-colored pictures to stand in for screenshots.
+    private static func samplePictures() -> [RemoteAttachment] {
+        [NSColor.systemTeal, NSColor.systemIndigo].enumerated().compactMap { index, color in
+            let image = NSImage(size: NSSize(width: 120, height: 90), flipped: false) { rect in
+                color.setFill()
+                rect.fill()
+                return true
+            }
+            guard let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return nil }
+            return RemoteAttachment(name: "Screenshot \(index + 1).png", data: png)
         }
     }
 

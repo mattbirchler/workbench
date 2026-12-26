@@ -17,10 +17,10 @@ struct CompanionSnapshots {
     let ports: PortScanner
     /// Each project's dev command, read from disk at most every 10 seconds
     /// rather than on every snapshot.
-    private let devCommands = DevCommandCache()
     /// Which projects were working at the last snapshot, to read a repo
     /// again when its agent stops.
     private let finishes = FinishTracker()
+    private let artifacts = ArtifactTabs()
 
     func build() -> ProjectsSnapshot {
         let projects = store.projects.map { project -> CompanionProject in
@@ -58,11 +58,15 @@ struct CompanionSnapshots {
                 hasHiddenWorktrees: project.isWorktree ? nil : project.hiddenWorktrees?.isEmpty == false,
                 notifiesPhone: store.notifiesPhone(project.id),
                 claudeAccountID: store.claudeAccountID(for: project.id),
-                uncommittedAdditions: uncommitted?.reduce(0) { $0 + $1.additions },
-                uncommittedDeletions: uncommitted?.reduce(0) { $0 + $1.deletions })
+                uncommittedAdditions: uncommitted?.headline.additions,
+                uncommittedDeletions: uncommitted?.headline.deletions,
+                ticket: project.linear.map { CompanionTicket(identifier: $0.identifier, url: $0.url) },
+                servers: ports.servers(for: project).map { CompanionDevServer(port: $0.port.port, tabTitle: $0.tabTitle) },
+                artifactTabs: artifacts.open(in: project))
         }
         return ProjectsSnapshot(projects: projects, selectedProjectID: store.selectedProjectID, groups: groups,
-                                claudeAccounts: claudeAccounts, inactiveAfter: store.sidebarTimes.inactiveAfter)
+                                claudeAccounts: claudeAccounts, inactiveAfter: store.sidebarTimes.inactiveAfter,
+                                agents: Self.agentOptions)
     }
 
     /// Remembers which projects had an agent working, between snapshots.
@@ -114,19 +118,22 @@ struct CompanionSnapshots {
         let problem = terminals.companionReplyProblem(tabID: tab.id, here: here)
         let trust = terminals.startupPrompt(tabID: tab.id)?.question
         let plan = trust == nil && details?.questions == nil ? terminals.planApproval(tabID: tab.id) : nil
+        // Before the first message, some agents' hooks haven't said which
+        // model it is, but their screen has.
+        let shown = session.model == nil || session.effort == nil ? terminals.screenModel(tabID: tab.id) : nil
         var snapshot = CompanionSession(
             id: tab.id,
-            title: tab.customTitle ?? session.terminalTitle ?? tab.title,
+            title: tab.customTitle ?? session.terminalTitle.map(AgentTitle.withoutMark) ?? tab.title,
             activity: trust == nil ? Self.kind(session.activity) : .waiting,
             prompt: details?.prompt,
             action: details?.action,
             question: trust?.question ?? details?.question,
-            isAllowOrDeny: details?.isAllowOrDeny ?? false,
+            isAllowOrDeny: trust == nil && details?.isAllowOrDeny == true,
             summary: details?.summary,
             stoppedAt: details?.stoppedAt,
             contextTokens: session.usage?.contextTokens,
             contextWindow: session.usage?.window,
-            model: session.model,
+            model: session.model ?? shown?.model,
             remoteHost: session.remoteHost,
             canReply: problem == nil,
             replyProblem: problem,
@@ -140,10 +147,11 @@ struct CompanionSnapshots {
             note: session.note,
             noteAt: session.noteAt,
             promptAt: details?.promptAt,
-            effort: session.effort,
+            effort: session.effort ?? shown?.effort,
             command: details?.command,
             permissionMode: terminals.permissionMode(tabID: tab.id)?.rawValue,
             isStarting: terminals.isStartingClaude(tabID: tab.id))
+        snapshot.closing = details?.closing
         // Claude's sessions say nothing, as they always have, so phones
         // and Macs that predate other agents read them the same.
         if let agent = session.agent, agent.id != AgentID.standard {
@@ -164,14 +172,16 @@ struct CompanionSnapshots {
                                place: (info.state == .failed ? info.failing : info.environments).first, url: info.url)
     }
 
-    /// The transcript behind a Claude tab: what its hooks reported last,
-    /// or its session record before any hook has run.
+    /// The transcript behind an agent tab: what its hooks reported last,
+    /// or its session record, or before any hook has run, the past
+    /// session it was opened to resume.
     func transcriptPath(tabID: UUID) -> String? {
         Self.transcriptPath(tabID: tabID, terminals: terminals)
     }
 
     static func transcriptPath(tabID: UUID, terminals: TerminalManager) -> String? {
-        terminals.existingSession(tabID)?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID)
+        let session = terminals.existingSession(tabID)
+        return session?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID) ?? session?.resumedTranscript
     }
 
     func reply(_ text: String, tabID: UUID) -> String? {
@@ -250,10 +260,22 @@ struct CompanionSnapshots {
         return newClaudeTab(projectID: projectID, prompt: nil, resuming: sessionID, title: title)
     }
 
-    /// Opens a Claude tab and starts it right away, since nobody is going
-    /// to click it on the Mac.
-    func newClaudeTab(projectID: UUID, prompt: String?, resuming sessionID: String? = nil, title: String? = nil) -> UUID? {
-        guard let tab = store.addTab(.agent, to: projectID, prompt: prompt?.nilIfEmpty, resuming: sessionID, title: title, fromPhone: true),
+    /// The agents a new tab can run, your default first, as the New Tab
+    /// page offers them.
+    static var agentOptions: [CompanionAgentOption] {
+        let standard = Agents.standard
+        return ([standard] + Agents.offered.filter { $0.id != standard.id })
+            .map { CompanionAgentOption(id: $0.id, name: $0.name, symbol: $0.symbol, catalog: $0.catalog) }
+    }
+
+    /// Opens an agent tab and starts it right away, since nobody is going
+    /// to click it on the Mac. An agent that isn't offered (any more)
+    /// gives way to the default.
+    func newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil,
+                      resuming sessionID: String? = nil, title: String? = nil) -> UUID? {
+        let chosen = agent.flatMap { id in Agents.offered.first { $0.id == id }?.id }
+        guard let tab = store.addTab(.agent, to: projectID, prompt: prompt?.nilIfEmpty, resuming: sessionID, title: title,
+                                     agent: chosen, fromPhone: true),
               let project = store.project(projectID) else { return nil }
         _ = terminals.session(for: tab, in: project)
         return tab.id
@@ -270,7 +292,7 @@ struct CompanionSnapshots {
     /// server first, then your own.
     func companionShortcuts(for project: Project) -> [CompanionShortcut] {
         var found: [(id: String, name: String, symbol: String, command: String, inTabBar: Bool)] = []
-        if shortcuts.showsDevButton, let dev = devCommands.command(in: project.url) {
+        if shortcuts.showsDevButton, let dev = PackageManager.cachedDevCommand(in: project.url) {
             found.append(("dev", dev, "play.fill", dev, true))
         }
         for shortcut in shortcuts.shortcuts(for: project) {
@@ -292,7 +314,7 @@ struct CompanionSnapshots {
     /// it reuses a running tab.
     private func shortcut(_ id: String, in project: Project) -> (command: String, reuses: Bool)? {
         if id == "dev" {
-            return shortcuts.showsDevButton ? PackageManager.devCommand(in: project.url).map { ($0, true) } : nil
+            return shortcuts.showsDevButton ? PackageManager.cachedDevCommand(in: project.url).map { ($0, true) } : nil
         }
         return shortcuts.shortcuts(for: project).first { $0.id.uuidString == id }.map { ($0.command, $0.reusesRunningTab) }
     }
@@ -330,10 +352,29 @@ struct CompanionSnapshots {
     /// Agent sheet here would: from the branch it would pick (usually
     /// main) unless one was chosen, with the project's saved setup or the
     /// files the sheet would suggest. This Mac's window stays where it is.
-    func newAgent(parentID: UUID, prompt: String, branch: String, base: String?) async throws -> (project: UUID, tab: UUID)? {
+    func newAgent(parentID: UUID, prompt: String, branch: String, base: String?, ticket: String? = nil) async throws -> (project: UUID, tab: UUID)? {
+        if let ticket { return try await newAgent(parentID: parentID, ticket: ticket, more: prompt, branch: branch, base: base) }
         guard let started = try await startAgent(parentID: parentID, prompt: prompt, branch: branch, base: base),
               let tab = started.tab else { return nil }
         return (started.project, tab)
+    }
+
+    /// Starts an agent on one of your Linear tickets, as the New Agent
+    /// sheet does: the ticket is read from Linear and handed to the agent,
+    /// on Linear's branch unless another is given. `more` is anything
+    /// typed besides the ticket.
+    private func newAgent(parentID: UUID, ticket: String, more: String, branch: String, base: String?) async throws -> (project: UUID, tab: UUID)? {
+        guard let parent = store.project(store.rootID(of: parentID)) else { return nil }
+        let prepared = try await LinearAgent.prepare(ticket)
+        var start = base?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        if start == nil { start = await AgentLauncher.preferredBase(repo: parent.url) }
+        let id = try await LinearAgent.start(prepared, parent: parent, branch: branch.trimmingCharacters(in: .whitespaces),
+                                             base: start, prompt: LinearTask.prompt(for: prepared.issue, adding: more),
+                                             select: false, store: store, terminals: terminals)
+        TicketPickup.remember(prepared.issue, projectID: parent.id)
+        Analytics.capture(.agentStarted, ["kind": "single", "count": 1, "from_phone": true, "from_linear": true])
+        guard let tab = store.project(id)?.tabs.first(where: { $0.kind == .agent })?.id else { return nil }
+        return (id, tab)
     }
 
     /// The same, telling apart a project that's gone (nil) from an agent
@@ -342,7 +383,8 @@ struct CompanionSnapshots {
     func startAgent(parentID: UUID, prompt: String, branch: String, base: String?,
                     fromQueue: Bool = false) async throws -> (project: UUID, tab: UUID?)? {
         guard let parent = store.project(store.rootID(of: parentID)) else { return nil }
-        let branch = branch.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? Worktrees.suggestBranch(from: prompt)
+        let typed = branch.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        let branch = if let typed { typed } else { await Worktrees.unusedBranch(BranchNamer.suggest(from: prompt), repo: parent.url) }
         var start = base?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         if start == nil { start = await AgentLauncher.preferredBase(repo: parent.url) }
         let id = try await AgentLauncher.start(parent: parent, branch: branch, base: start, prompt: prompt,
@@ -375,13 +417,11 @@ struct CompanionSnapshots {
         monitors.monitor(for: project).baseOverride = ref
     }
 
-    /// Re-reads a project's repo and branches now, as the Changes panel's
-    /// refresh button does.
+    /// Fetches, then re-reads a project's repo and branches, as the Changes
+    /// panel's refresh button does.
     func refreshNow(projectID: UUID) {
         guard let project = store.project(projectID) else { return }
-        let monitor = monitors.monitor(for: project)
-        monitor.refresh()
-        monitor.loadBranches()
+        monitors.monitor(for: project).fetch()
     }
 
     /// Reads a project's branches, for picking a base on another device.
@@ -474,7 +514,7 @@ struct CompanionSnapshots {
         }
     }
 
-    private static func pullRequest(_ pr: PullRequestInfo) -> CompanionPullRequest {
+    static func pullRequest(_ pr: PullRequestInfo) -> CompanionPullRequest {
         let state: CompanionPullRequest.State = switch pr.state {
         case .open: .open
         case .draft: .draft
@@ -510,17 +550,5 @@ struct CompanionSnapshots {
         guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
         pngCache[id] = (ObjectIdentifier(image), data)
         return data
-    }
-}
-
-/// `PackageManager.devCommand`, remembered for a few seconds per folder.
-private final class DevCommandCache {
-    private var cache: [URL: (read: Date, command: String?)] = [:]
-
-    func command(in folder: URL) -> String? {
-        if let hit = cache[folder], Date().timeIntervalSince(hit.read) < 10 { return hit.command }
-        let command = PackageManager.devCommand(in: folder)
-        cache[folder] = (Date(), command)
-        return command
     }
 }

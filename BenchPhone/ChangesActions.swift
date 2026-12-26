@@ -2,7 +2,7 @@ import BenchKit
 import Observation
 import SwiftUI
 
-/// The Commit, Push and Open PR sent from here, by project. Kept while the
+/// The Commit, Push, Merge and other steps sent from here, by project. Kept while the
 /// app runs, so leaving Changes and coming back still says how the last
 /// one went.
 @MainActor
@@ -10,31 +10,67 @@ import SwiftUI
 final class ChangesActionRuns {
     static let shared = ChangesActionRuns()
     var byProject: [UUID: ChangesActionRun] = [:]
+
+    /// What can be done in a project now. Nothing while one is under way,
+    /// or while the list is an old one with no Mac to send to.
+    func actions(in projectID: UUID, client: CompanionClient) -> [ChangesAction] {
+        guard let changes = client.changes[projectID], !client.isShowingSaved, byProject[projectID]?.isOver != false,
+              let project = client.snapshot?.projects.first(where: { $0.id == projectID }) else { return [] }
+        return ChangesAction.available(in: changes, pullRequest: project.pullRequest)
+    }
+
+    /// Sends the action's words to an agent in the project: the session
+    /// that's open here, or else its newest that can take a message, or a
+    /// new tab when it has none.
+    func start(_ action: ChangesAction, in projectID: UUID, client: CompanionClient, navigator: Navigator) {
+        guard let project = client.snapshot?.projects.first(where: { $0.id == projectID }),
+              let changes = client.changes[projectID] else { return }
+        guard client.status == .connected else {
+            byProject[projectID] = ChangesActionRun(action: action, problem: "Not connected to \(client.macName ?? "your Mac").")
+            return
+        }
+        let prompt = action.filledPrompt(for: changes, pullRequest: project.pullRequest)
+        let sessions = project.sessions
+        guard let target = sessions.first(where: { $0.id == navigator.selectedSession && $0.canReply })
+                ?? sessions.last(where: \.canReply) ?? sessions.last else {
+            client.newClaudeTab(projectID: projectID, prompt: prompt)
+            byProject[projectID] = ChangesActionRun(action: action, sessionID: nil, project: project, changes: changes)
+            return
+        }
+        guard target.canReply else {
+            byProject[projectID] = ChangesActionRun(
+                action: action, problem: target.replyProblem ?? "\(target.agentTitle) can't take a message right now.")
+            return
+        }
+        client.reply(sessionID: target.id, text: prompt)
+        byProject[projectID] = ChangesActionRun(action: action, sessionID: target.id, project: project, changes: changes)
+    }
 }
 
 /// Under the Changes list: what to do with the work next. One main button
-/// for the next step (Commit, then Push, then Open PR) with the others
+/// for the next step (Commit, then Push, then Open PR, then Pull) with the others
 /// beside it, and above them how the last one is going or went. The agent
 /// on the Mac does the git work, as the Mac's own buttons have it do.
 struct ChangesActionBar: View {
     @Environment(CompanionClient.self) private var client
     @Environment(Navigator.self) private var navigator
     let projectID: UUID
+    /// False in Summary, whose steps are the buttons and which links to the
+    /// pull request itself. Then this only says how the last one is going.
+    var showsActions = true
+    /// The pull request Merge is about to merge, while it asks.
+    @State private var merging: CompanionPullRequest?
 
     private var project: CompanionProject? { client.snapshot?.projects.first { $0.id == projectID } }
     private var changes: ChangesSnapshot? { client.changes[projectID] }
     private var run: ChangesActionRun? { ChangesActionRuns.shared.byProject[projectID] }
     private var session: CompanionSession? { project?.sessions.first { $0.id == run?.sessionID } }
 
-    /// What can be done now. Nothing while one is under way, or while the
-    /// list is an old one with no Mac to send to.
-    private var actions: [ChangesAction] {
-        guard let changes, let project, run?.isOver != false, !client.isShowingSaved else { return [] }
-        return ChangesAction.available(in: changes, pullRequest: project.pullRequest)
-    }
+    private var actions: [ChangesAction] { ChangesActionRuns.shared.actions(in: projectID, client: client) }
 
     /// The project's pull request, shown while no run has more to say.
     private var pullRequest: CompanionPullRequest? {
+        guard showsActions else { return nil }
         if case .succeeded(.pullRequest)? = run?.phase { return nil }
         return project?.pullRequest
     }
@@ -53,17 +89,23 @@ struct ChangesActionBar: View {
             }
             if run?.phase == .needsYou, let session {
                 Button { navigator.open(projectID: projectID, sessionID: session.id) } label: {
-                    Label("Answer \(session.agentTitle)", systemImage: "arrow.turn.down.right")
+                    Label("Answer \(session.agentTitle)", benchSymbol: "arrow.turn.down.right")
                 }
                 .buttonStyle(.phonePrimary)
-            } else if !actions.isEmpty {
-                HStack(spacing: 8) {
+            } else if showsActions, !actions.isEmpty {
+                // The Mac's grid: two to a row so they line up, the next
+                // step marked in the accent color.
+                // A lone action takes the whole row.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: min(2, actions.count)), spacing: 8) {
                     ForEach(Array(actions.enumerated()), id: \.element) { index, action in
-                        ChangesActionButton(action: action, isMain: index == 0) { start(action) }
+                        ChangesActionButton(action: action, isMain: index == 0) {
+                            if action == .merge { merging = project?.pullRequest } else { start(action) }
+                        }
                     }
                 }
             }
         }
+        .mergeConfirmation($merging, base: changes?.shortBase) { start(.merge) }
         .animation(.snappy, value: run?.phase)
         .padding(.horizontal, 16)
         .padding(.top, isEmpty(actions) ? 0 : 10)
@@ -99,7 +141,7 @@ struct ChangesActionBar: View {
             refresh()
         }
         #if DEBUG
-        // For screenshots: BENCH_CHANGES_TAP=commit|push|pullRequest taps
+        // For screenshots: BENCH_CHANGES_TAP=commit|push|pullRequest|merge|pull taps
         // that button once the list is in, and "commit,push" taps the
         // second when the first has gone through.
         .task(id: actions) {
@@ -118,7 +160,11 @@ struct ChangesActionBar: View {
     #endif
 
     private func isEmpty(_ actions: [ChangesAction]) -> Bool {
-        run == nil && pullRequest == nil && actions.isEmpty
+        run == nil && pullRequest == nil && (actions.isEmpty || !showsActions)
+    }
+
+    private func start(_ action: ChangesAction) {
+        ChangesActionRuns.shared.start(action, in: projectID, client: client, navigator: navigator)
     }
 
     /// "3 of 3 checks passed", for the pull request's card.
@@ -137,33 +183,6 @@ struct ChangesActionBar: View {
         }
     }
 
-    /// Sends the action's words to an agent in the project: the session
-    /// that's open here, or else its newest that can take a message, or a
-    /// new tab when it has none.
-    private func start(_ action: ChangesAction) {
-        guard let project, let changes else { return }
-        let runs = ChangesActionRuns.shared
-        guard client.status == .connected else {
-            runs.byProject[projectID] = ChangesActionRun(action: action, problem: "Not connected to \(client.macName ?? "your Mac").")
-            return
-        }
-        let prompt = action.filledPrompt(for: changes)
-        let sessions = project.sessions
-        guard let target = sessions.first(where: { $0.id == navigator.selectedSession && $0.canReply })
-                ?? sessions.last(where: \.canReply) ?? sessions.last else {
-            client.newClaudeTab(projectID: projectID, prompt: prompt)
-            runs.byProject[projectID] = ChangesActionRun(action: action, sessionID: nil, project: project, changes: changes)
-            return
-        }
-        guard target.canReply else {
-            runs.byProject[projectID] = ChangesActionRun(
-                action: action, problem: target.replyProblem ?? "\(target.agentTitle) can't take a message right now.")
-            return
-        }
-        client.reply(sessionID: target.id, text: prompt)
-        runs.byProject[projectID] = ChangesActionRun(action: action, sessionID: target.id, project: project, changes: changes)
-    }
-
     /// Reads how the run stands from what the Mac last sent.
     private func refresh() {
         guard var run, !run.isOver else { return }
@@ -174,32 +193,32 @@ struct ChangesActionBar: View {
     }
 }
 
-/// One of the bar's buttons: the next step filled and as wide as there's
-/// room for, the others quiet at the size of their words.
+/// One of the grid's buttons: a plated tile, the next step's tinted.
 private struct ChangesActionButton: View {
     let action: ChangesAction
     let isMain: Bool
     let tap: () -> Void
 
     var body: some View {
-        if isMain {
-            Button(action: tap) { Label(action.name, systemImage: action.symbol) }
-                .buttonStyle(.phonePrimary)
-                .accessibilityHint(hint)
-        } else {
-            Button(action: tap) {
-                Text(action.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PhoneTheme.ink)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 50)
-                    .background(PhoneTheme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(PhoneTheme.hairline))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityHint(hint)
+        Button(action: tap) {
+            Label(action.name, benchSymbol: action.symbol)
+                .labelStyle(.titleAndIcon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isMain ? PhoneTheme.accent : PhoneTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background {
+                    if isMain {
+                        RoundedRectangle(cornerRadius: PhoneTheme.Radius.control, style: .continuous)
+                            .fill(PhoneTheme.accent.opacity(0.12))
+                    }
+                }
+                .phonePlate(in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.control, style: .continuous), level: .mark)
+                .contentShape(RoundedRectangle(cornerRadius: PhoneTheme.Radius.control, style: .continuous))
         }
+        .buttonStyle(.pressable)
+        .accessibilityHint(hint)
     }
 
     private var hint: String {
@@ -207,11 +226,14 @@ private struct ChangesActionButton: View {
         case .commit: "Asks the agent on your Mac to commit these changes"
         case .push: "Asks the agent on your Mac to push this branch"
         case .pullRequest: "Asks the agent on your Mac to open a pull request"
+        case .pull: "Asks the agent on your Mac to pull the latest commits"
+        case .fixChecks: "Asks the agent on your Mac to fix the failing checks"
+        case .merge: "Asks the agent on your Mac to merge the pull request"
         }
     }
 }
 
-/// How a Commit, Push or Open PR is going, or how it went.
+/// How a Commit, Push, Open PR or Pull is going, or how it went.
 private struct ChangesRunCard: View {
     let run: ChangesActionRun
     let session: CompanionSession?
@@ -243,7 +265,7 @@ private struct ChangesRunCard: View {
                         Button(action: openSession) {
                             HStack(spacing: 3) {
                                 Text(run.isOver ? "See What \(session.agentTitle) Said" : "Watch \(session.agentTitle) Work")
-                                Image(systemName: "chevron.right").imageScale(.small)
+                                Image(benchSymbol: "chevron.right").imageScale(.small)
                             }
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(PhoneTheme.accent)
@@ -274,9 +296,9 @@ private struct ChangesRunCard: View {
         case .running: ActivityMark(activity: .working, size: 18)
         case .needsYou: ActivityMark(activity: .waiting, size: 16)
         case .succeeded:
-            Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(PhoneTheme.done)
+            Image(benchSymbol: "checkmark.circle.fill").font(.title3).foregroundStyle(PhoneTheme.done)
         case .failed:
-            Image(systemName: "exclamationmark.triangle.fill").font(.body).foregroundStyle(PhoneTheme.error)
+            Image(benchSymbol: "exclamationmark.triangle.fill").font(.body).foregroundStyle(PhoneTheme.error)
         }
     }
 
@@ -286,14 +308,22 @@ private struct ChangesRunCard: View {
         case (.running, .commit): return "Committing"
         case (.running, .push): return "Pushing"
         case (.running, .pullRequest): return "Opening a pull request"
+        case (.running, .pull): return "Pulling"
+        case (.running, .fixChecks): return "Fixing the checks"
+        case (.running, .merge): return "Merging"
         case (.needsYou, _): return "\(agent) needs you"
         case (.succeeded(.committed), _): return "Committed"
         case (.succeeded(.pushed), _): return "Pushed"
+        case (.succeeded(.pulled), _): return "Pulled"
         case (.succeeded(.pullRequest), _): return "Pull request opened"
+        case (.succeeded(.merged(let number)), _): return "Merged #\(number)"
         case (.succeeded(.finished), _): return "\(agent) finished"
         case (.failed, .commit): return "Couldn't commit"
         case (.failed, .push): return "Couldn't push"
         case (.failed, .pullRequest): return "Couldn't open a pull request"
+        case (.failed, .pull): return "Couldn't pull"
+        case (.failed, .fixChecks): return "Couldn't fix the checks"
+        case (.failed, .merge): return "Couldn't merge"
         }
     }
 
@@ -307,8 +337,9 @@ private struct ChangesRunCard: View {
             return session?.question ?? "It stopped to ask you something."
         case .succeeded(.committed(let subject)): return subject
         case .succeeded(.pushed(let upstream)): return upstream.map { "To \($0)" }
+        case .succeeded(.pulled(let commits)): return "\(commits) new \(commits == 1 ? "commit" : "commits")"
         case .succeeded(.finished(let summary)): return summary
-        case .succeeded(.pullRequest): return nil
+        case .succeeded(.pullRequest), .succeeded(.merged): return nil
         case .failed(let why): return why
         }
     }
@@ -330,7 +361,7 @@ private struct PullRequestCard: View {
         HStack(spacing: 12) {
             Button { openURL(url) } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: isNew ? "checkmark.circle.fill" : "arrow.triangle.pull")
+                    Image(benchSymbol: isNew ? "checkmark.circle.fill" : "arrow.triangle.pull")
                         .font(isNew ? .title3 : .body.weight(.semibold))
                         .foregroundStyle(PhoneTheme.done)
                         .frame(width: 24, height: 24)
@@ -351,7 +382,7 @@ private struct PullRequestCard: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.right")
+                    Image(benchSymbol: "arrow.up.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(PhoneTheme.inkMuted)
                 }
@@ -374,7 +405,7 @@ private struct CardDismissButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark")
+            Image(benchSymbol: "xmark")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(PhoneTheme.inkMuted)
                 .frame(width: 24, height: 24)
@@ -382,5 +413,18 @@ private struct CardDismissButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss")
+    }
+}
+
+extension View {
+    /// Asks before merging: from a phone it's one tap away from anywhere.
+    func mergeConfirmation(_ pullRequest: Binding<CompanionPullRequest?>, base: String?, merge: @escaping () -> Void) -> some View {
+        confirmationDialog(pullRequest.wrappedValue.map { "Merge #\($0.number) into \(base ?? "the base branch")?" } ?? "",
+                           isPresented: Binding(get: { pullRequest.wrappedValue != nil }, set: { if !$0 { pullRequest.wrappedValue = nil } }),
+                           titleVisibility: .visible) {
+            Button("Merge", action: merge)
+        } message: {
+            if let title = pullRequest.wrappedValue?.title { Text(title) }
+        }
     }
 }

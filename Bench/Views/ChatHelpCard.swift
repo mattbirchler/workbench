@@ -40,7 +40,7 @@ struct ChatHelpCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "questionmark.circle")
+                Image(benchSymbol: "questionmark.circle")
                     .foregroundStyle(palette.accent)
                 Text("Commands")
                     .font(style.title)
@@ -50,7 +50,7 @@ struct ChatHelpCard: View {
                     .foregroundStyle(palette.inkMuted)
                 Spacer(minLength: 8)
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(style.caption.weight(.bold))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
@@ -130,7 +130,7 @@ private struct HelpRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4.5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(hovering ? palette.accent.opacity(0.16) : .clear))
             .contentShape(Rectangle())
         }

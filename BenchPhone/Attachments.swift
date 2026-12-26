@@ -61,14 +61,14 @@ struct AttachmentControls: View {
 
     var body: some View {
         Menu {
-            Button("Photo Library", systemImage: "photo.on.rectangle") { showsPhotos = true }
-            Button("Choose File", systemImage: "folder") { showsFiles = true }
+            Button("Photo Library", benchSymbol: "photo.on.rectangle") { showsPhotos = true }
+            Button("Choose File", benchSymbol: "folder") { showsFiles = true }
         } label: {
-            Image(systemName: "plus")
+            Image(benchSymbol: "plus")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(PhoneTheme.ink)
                 .frame(width: 42, height: 42)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .phonePlate(in: Circle())
         }
         .photosPicker(isPresented: $showsPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
@@ -108,7 +108,7 @@ struct AttachmentStrip: View {
                             Button {
                                 attachments.removeAll { $0.id == attachment.id }
                             } label: {
-                                Image(systemName: "xmark")
+                                Image(benchSymbol: "xmark")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 20, height: 20)
@@ -153,7 +153,7 @@ private struct ImageDrop: ViewModifier {
                         .strokeBorder(PhoneTheme.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                         .background(PhoneTheme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay {
-                            Label("Drop to attach", systemImage: "photo.badge.plus")
+                            Label("Drop to attach", benchSymbol: "photo.badge.plus")
                                 .font(.headline)
                                 .foregroundStyle(PhoneTheme.accent)
                         }

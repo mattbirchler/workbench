@@ -92,9 +92,12 @@ final class TerminalTheme {
         darkThemeID = defaults.string(forKey: Self.darkThemeKey) ?? BuiltInTheme.defaultDarkID
         // A built-in theme's colors are known without asking Ghostty, so
         // the first thing drawn (the welcome, for a new user) is already
-        // in the theme and not the plain look until a terminal loads.
+        // in the theme and not the plain look until a terminal loads. It
+        // goes by Workbench's own Light or Dark choice, as Ghostty does
+        // once it loads: starting in the Mac's look and then switching
+        // left parts of the window in the old one.
         if source == .builtIn {
-            let dark = defaults.string(forKey: "AppleInterfaceStyle") == "Dark"
+            let dark = AppAppearance.startsDark { defaults.string(forKey: $0) }
             let theme = dark ? darkTheme : lightTheme
             func color(_ rgb: TerminalColors.RGB) -> NSColor { NSColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1) }
             background = color(theme.background)
@@ -318,45 +321,22 @@ private struct TerminalPanelBackground: ViewModifier {
     }
 }
 
-/// Sets the appearance of the window it's in, and only that window. Unlike
-/// preferredColorScheme, this leaves the app's own appearance alone (the
-/// Mac's, or the one picked in Settings), which is what tells Ghostty to
-/// switch light and dark themes.
-struct WindowAppearance: NSViewRepresentable {
-    let scheme: ColorScheme?
-
-    func makeNSView(context: Context) -> Probe { Probe() }
-
-    func updateNSView(_ view: Probe, context: Context) {
-        view.appearanceName = scheme.map { $0 == .dark ? .darkAqua : .aqua }
-    }
-
-    final class Probe: NSView {
-        var appearanceName: NSAppearance.Name? {
-            didSet { apply() }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            apply()
-        }
-
-        private func apply() {
-            guard let window else { return }
-            let wanted = appearanceName.flatMap(NSAppearance.init(named:))
-            if window.appearance?.name != wanted?.name { window.appearance = wanted }
-        }
-    }
-}
-
+/// Light or dark to match the terminal theme, through the one route SwiftUI
+/// keeps to: the preferred color scheme, which SwiftUI turns into the
+/// appearance of this window (and only this window). The app's own
+/// appearance is left alone (the Mac's, or the one picked in Settings),
+/// and that is what tells Ghostty to switch light and dark themes.
+///
+/// Nothing else may set the look. This used to override the color scheme
+/// on the views and set the window's appearance by hand as well. SwiftUI
+/// puts the window's appearance back to its own choice every time the
+/// window updates, so the hand-set one didn't last, and the two disagreed
+/// whenever the theme changed while the window was first being drawn. The
+/// sidebar and Settings then kept the old look for good: dark text on a
+/// dark background (BIR-588, BIR-629).
 private struct TerminalColorScheme: ViewModifier {
-    @Environment(\.colorScheme) private var system
-
     func body(content: Content) -> some View {
-        let scheme = TerminalTheme.shared.colorScheme
-        content
-            .environment(\.colorScheme, scheme ?? system)
-            .background(WindowAppearance(scheme: scheme))
+        content.preferredColorScheme(TerminalTheme.shared.colorScheme)
     }
 }
 

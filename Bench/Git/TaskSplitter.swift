@@ -53,13 +53,15 @@ enum TaskSplitter {
             return .failure(Failure(message: "The agent took too long to answer. Try again."))
         case .failure(.couldNotStart), .failure(.failed):
             return .failure(Failure(message: "The agent couldn't split your message. Try again, or run it in a terminal to check you're signed in."))
-        case .failure(.emptyReply):
+        case .failure(.emptyReply), .failure(.stopped):
             return .failure(Failure(message: "The agent's answer couldn't be read. Try again."))
         }
-        let tasks: [DraftTask]
+        var tasks: [DraftTask]
         do { tasks = try TaskSplit.parse(text, projects: projects) } catch {
             return .failure(Failure(message: "The agent's answer couldn't be read. Try again."))
         }
+        // A request that names one of your Linear tickets starts from it.
+        tasks = await TicketPickup.attachTickets(to: tasks, projects: Set(projects.map(\.id)))
         // Branch names already taken in each project the tasks landed in.
         var existing: [UUID: Set<String>] = [:]
         for id in Set(tasks.compactMap(\.projectID)) {

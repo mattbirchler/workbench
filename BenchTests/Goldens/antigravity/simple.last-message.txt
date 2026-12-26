@@ -1,0 +1,1 @@
+`format_greeting` — clarifies it returns a string rather than printing it.

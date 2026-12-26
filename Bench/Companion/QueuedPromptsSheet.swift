@@ -13,7 +13,7 @@ struct QueuedPromptsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Queued Prompts That Couldn't Start")
-                .font(.headline)
+                .font(.ui(size: 13, weight: .bold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(queue.failed) { item in
@@ -31,11 +31,12 @@ struct QueuedPromptsSheet: View {
             .frame(maxHeight: 420)
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Close") { dismiss() }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)
         .frame(width: 560)
+        .showsSheetToasts()
         .onAppear { closeIfDone() }
         .onChange(of: queue.failed.isEmpty) { closeIfDone() }
         .onChange(of: retrying) { closeIfDone() }
@@ -64,19 +65,18 @@ private struct QueuedPromptRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if hasText {
-                Text(item.prompt.projectName).font(.subheadline.weight(.semibold))
+                Text(item.prompt.projectName).font(.ui(size: 11, weight: .semibold))
                 Text(item.prompt.prompt)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(item.reason)
-                .font(.callout)
+                .font(.ui(size: 12))
                 .foregroundStyle(.secondary)
             HStack {
                 if hasText {
                     Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(item.prompt.prompt, forType: .string)
+                        Toasts.shared.copy(item.prompt.prompt, saying: "Prompt copied")
                     }
                     if gitProjects.isEmpty {
                         Text("No git projects to start it in.").foregroundStyle(.secondary)

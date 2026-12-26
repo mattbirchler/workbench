@@ -4,8 +4,10 @@ import Foundation
 /// It answers the same messages a Mac would, from sample projects, and moves
 /// one session along on a timer so the list looks alive.
 @MainActor
-final class DemoServer {
-    var output: (ServerMessage) -> Void = { _ in }
+public final class DemoServer {
+    public var output: (ServerMessage) -> Void = { _ in }
+
+    public init() {}
 
     private var projects: [CompanionProject] = []
     private var transcripts: [UUID: [TranscriptMessage]] = [:]
@@ -26,17 +28,34 @@ final class DemoServer {
     private let agentSession = UUID(uuidString: "D3E00000-0000-4000-8000-000000000012")!
     private let websiteSession = UUID(uuidString: "D3E00000-0000-4000-8000-000000000013")!
     private let notesSession = UUID(uuidString: "D3E00000-0000-4000-8000-000000000014")!
+    private let startingSession = UUID(uuidString: "D3E00000-0000-4000-8000-000000000015")!
     private let blog = UUID(uuidString: "D3E00000-0000-4000-8000-000000000005")!
 
-    func start() {
+    public func start() {
         build()
+        if startingSeconds != nil, let index = projects.firstIndex(where: { $0.id == blog }) {
+            projects[index].sessions = [CompanionSession(
+                id: startingSession, title: "Claude Code", activity: .idle,
+                replyProblem: "Claude is starting, or waiting on a question in its terminal (like whether to trust a new folder). Open the tab on that Mac to answer it.",
+                isStarting: true)]
+        }
         output(.welcome(macName: "Demo Mac", protocolVersion: companionProtocolVersion,
                         features: [CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.placement,
-                                   CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.day,
+                                   CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.artifactPages, CompanionFeature.day,
                                    CompanionFeature.slashCommands, CompanionFeature.notificationPrefs,
-                                   CompanionFeature.usage, CompanionFeature.codeReview, CompanionFeature.sideQuestions],
+                                   CompanionFeature.usage, CompanionFeature.codeReview, CompanionFeature.sideQuestions,
+                                   CompanionFeature.automations, CompanionFeature.pages],
                         appVersion: "0.7.3"))
         sendProjects()
+        output(.automations(automations))
+        // BENCH_DEMO_PAGE=ask, askweb or use puts an agent in a browser tab,
+        // for looking at its card in the website's conversation.
+        if let kind = ProcessInfo.processInfo.environment["BENCH_DEMO_PAGE"] {
+            pages = [PageActivity(id: UUID(), agentTab: websiteSession, agent: "Claude", site: kind == "askweb" ? "example.com" : "localhost:5173",
+                                  projectName: "Website", step: kind == "use" ? "Clicking “Add to shopping list”" : nil,
+                                  asks: kind != "use", offersAlways: kind == "ask")]
+            output(.pages(pages))
+        }
         let now = Date()
         output(.planUsage(PlanUsage(limits: [
             PlanLimit(id: "five_hour", name: "5 hours", shortName: "5h", percent: 34,
@@ -47,6 +66,11 @@ final class DemoServer {
                       resetsAt: now.addingTimeInterval(3 * 86400 + 4 * 3600), window: PlanLimit.week, isPerModel: true),
         ], updated: now)))
         output(.usage(Self.sampleUsage(now: now)))
+        #if DEBUG
+        // BENCH_DEMO_WORKTREES=1: a new agent starts, and the merged one is
+        // cleaned up, over and over, for looking at how the rows move.
+        if ProcessInfo.processInfo.environment["BENCH_DEMO_WORKTREES"] != nil { moveWorktrees() }
+        #endif
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
@@ -56,16 +80,47 @@ final class DemoServer {
         }
     }
 
-    func stop() {
+    #if DEBUG
+    private func moveWorktrees() {
+        guard let agent = projects.first(where: { $0.id == shoppingAgent }) else { return }
+        let quiet = UUID()
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, let index = projects.firstIndex(where: { $0.id == self.recipes }) else { return }
+                var new = agent
+                new.id = quiet
+                new.branch = "agent/search"
+                new.pullRequest = nil
+                new.sessions = [CompanionSession(id: UUID(), title: "Search recipes", activity: .working, prompt: "Add search",
+                                                 action: "Reading RecipeStore.swift", canReply: true, since: .now)]
+                projects.insert(new, at: index + 1)
+                sendProjects()
+                try? await Task.sleep(for: .seconds(5))
+                if let index = projects.firstIndex(where: { $0.id == quiet }) {
+                    projects[index].sessions = []
+                    projects[index].cleanup = .ready
+                    sendProjects()
+                }
+                try? await Task.sleep(for: .seconds(3))
+                projects.removeAll { $0.id == quiet }
+                sendProjects()
+            }
+        }
+    }
+    #endif
+
+    public func stop() {
         timer?.cancel()
         timer = nil
     }
 
-    func receive(_ message: ClientMessage) {
+    public func receive(_ message: ClientMessage) {
         switch message {
         case .watchTranscript(let id):
             watching.insert(id)
             output(.transcript(sessionID: id, messages: transcripts[id] ?? [], replaces: true))
+            if id == startingSession, let seconds = startingSeconds { finishStarting(after: seconds) }
         case .unwatchTranscript(let id):
             watching.remove(id)
         case .reply(let id, let text), .replyWithAttachments(let id, let text, _):
@@ -104,8 +159,14 @@ final class DemoServer {
                              updated: .now.addingTimeInterval(-600), version: 3, icon: "list", sessionTitle: "Add a shopping list"),
                 ArtifactLink(url: "https://claude.ai/artifact/demo-colors", title: "Dark mode color audit",
                              updated: .now.addingTimeInterval(-90_000), icon: "palette", sessionTitle: "Support dark mode"),
+            ] : id == website ? [
+                ArtifactLink(url: Self.demoArtifact, title: "Pricing page mockup", updated: .now.addingTimeInterval(-300), agentName: "Codex"),
             ] : []))
-        case .resumeSession, .newClaudeTab, .newAgent, .splitTasks, .startTasks:
+        case .artifactPage(let id, let url):
+            output(.artifactPage(projectID: id, page: url == Self.demoArtifact
+                ? ArtifactPage(url: url, revision: "1", html: Self.demoArtifactPage)
+                : ArtifactPage(url: url, revision: "", problem: "It's no longer on your Mac.")))
+        case .resumeSession, .newClaudeTab, .newAgent, .splitTasks, .startTasks, .linearTickets, .matchTickets, .startTickets:
             output(.problem("This is a demo, so it can't start sessions. Pair with Workbench on your Mac to do that for real."))
         case .reorderProjects(let ids):
             projects.sort { (ids.firstIndex(of: $0.id) ?? .max) < (ids.firstIndex(of: $1.id) ?? .max) }
@@ -127,11 +188,82 @@ final class DemoServer {
             place(id) { $0.section = pinned ? .pinned : .active }
         case .setProjectActive(let id, let active):
             place(id) { $0.section = active ? .active : .inactive }
+        case .answerPage(let tab, _), .stopPage(let tab):
+            pages.removeAll { $0.id == tab }
+            output(.pages(pages))
+        case .automations:
+            output(.automations(automations))
+        case .setAutomationPaused(let id, let paused):
+            changeAutomation(id) { $0.setPaused(paused) }
+        case .runAutomation(let id):
+            guard let automation = automations.automations.first(where: { $0.id == id }) else { break }
+            let now = Date()
+            automations.runs.insert(AutomationRun(automationID: id, due: now, started: now, projectID: automation.projectID), at: 0)
+            output(.automations(automations))
+        case .saveAutomation(let automation):
+            if automations.automations.contains(where: { $0.id == automation.id }) {
+                changeAutomation(automation.id) { $0 = automation }
+            } else {
+                automations.automations.append(automation)
+                output(.automations(automations))
+            }
+        case .removeAutomation(let id):
+            automations.automations.removeAll { $0.id == id }
+            output(.automations(automations))
         case .hello, .ping, .unwatchChanges, .unwatchFiles, .registerPush, .notificationPrefs, .registerActivity, .registerActivityStart, .registerDashboard, .features, .takeBackQueue, .sendQueueNow, .image, .earlierTranscript, .setBaseRef, .refreshChanges, .closeSession, .removeAgent, .runShortcut, .stopShortcut, .dismissSideQuestion,
              .renameProject, .setProjectIcon, .showHiddenWorktrees, .removeProject, .hideExternalWorktree, .setNotifiesPhone,
-             .setClaudeAccount, .setPermissionMode, .writeFile, .browseFolder, .addProject:
+             .setClaudeAccount, .setPermissionMode, .writeFile, .browseFolder, .addProject, .tunnel, .readFilePart:
             break
         }
+    }
+
+    // MARK: Automations
+
+    private lazy var automations = sampleAutomations()
+    private var pages: [PageActivity] = []
+
+    private func changeAutomation(_ id: UUID, _ change: (inout Automation) -> Void) {
+        guard let index = automations.automations.firstIndex(where: { $0.id == id }) else { return }
+        change(&automations.automations[index])
+        output(.automations(automations))
+    }
+
+    private func sampleAutomations() -> AutomationList {
+        let now = Date()
+        let calendar = Calendar.current
+        let morning = calendar.date(bySettingHour: 7, minute: 0, second: 0, of: now) ?? now
+        func id(_ n: Int) -> UUID { UUID(uuidString: "D3E00000-0000-4000-8000-0000000001\(String(format: "%02d", n))")! }
+        let created = now.addingTimeInterval(-20 * 86400)
+        let summary = Automation(id: id(1), name: "Morning pull request summary",
+                                 prompt: "Summarize the open pull requests and what needs me.", projectID: recipes,
+                                 schedule: AutomationSchedule(every: .weekday, hour: 7), place: .folder, created: created)
+        let updates = Automation(id: id(2), name: "Update dependencies",
+                                 prompt: "Update the dependencies, run the tests, and open a pull request if they pass.",
+                                 projectID: notes, schedule: AutomationSchedule(every: .week(weekday: 2), hour: 3), created: created)
+        let flaky = Automation(id: id(3), name: "Flaky test hunt",
+                               prompt: "Run the test suite 5 times and report any test that fails only sometimes.",
+                               projectID: website, schedule: AutomationSchedule(every: .week(weekday: 6), hour: 18), place: .folder,
+                               lastDay: CalendarDay(now.addingTimeInterval(30 * 86400)), created: created)
+        let lint = Automation(id: id(4), name: "Nightly lint sweep", prompt: "Fix lint warnings and open a pull request.",
+                              projectID: recipes, schedule: AutomationSchedule(every: .day, hour: 2),
+                              lastDay: CalendarDay(now.addingTimeInterval(-4 * 86400)), isPaused: true, created: created)
+        func run(_ automation: Automation, _ due: Date, _ note: String, late: TimeInterval = 12) -> AutomationRun {
+            AutomationRun(automationID: automation.id, due: due, started: due.addingTimeInterval(late), state: .finished,
+                          projectID: automation.projectID, note: note, ended: due.addingTimeInterval(late + 240))
+        }
+        let runs = [
+            run(summary, morning, "3 pull requests need you. #231 has failing checks, #228 is waiting on your review, and #225 is approved and ready to merge."),
+            run(summary, morning.addingTimeInterval(-86400), "Nothing needs you this morning. 2 pull requests are open and both are waiting on checks."),
+            run(updates, morning.addingTimeInterval(-3 * 86400 - 4 * 3600), "Opened #58 with 6 updated packages. All 214 tests pass."),
+            run(flaky, morning.addingTimeInterval(-6 * 86400 + 11 * 3600), "Nothing flaky this week. 5 runs, 5 passes."),
+        ]
+        // Up to date, so each one's next time is ahead of now.
+        let all = [summary, updates, flaky, lint].map { automation in
+            var automation = automation
+            automation.lastHandled = now
+            return automation
+        }
+        return AutomationList(automations: all, runs: runs)
     }
 
     // MARK: Behavior
@@ -263,6 +395,28 @@ final class DemoServer {
         }
     }
 
+    /// BENCH_DEMO_STARTING=5 gives Blog a tab whose agent takes that many
+    /// seconds to start once it's opened, for looking at the message box
+    /// while it does.
+    private var startingSeconds: Double? {
+        ProcessInfo.processInfo.environment["BENCH_DEMO_STARTING"].flatMap(Double.init)
+    }
+
+    private func finishStarting(after seconds: Double) {
+        later(seconds) { [weak self] in
+            guard let self else { return }
+            update(startingSession) {
+                $0.isStarting = false
+                $0.canReply = true
+                $0.replyProblem = nil
+                $0.model = "Opus 5.5"
+                $0.contextTokens = 21_000
+                $0.contextWindow = 200_000
+                $0.permissionMode = PermissionMode.acceptEdits.rawValue
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func later(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
@@ -318,8 +472,29 @@ final class DemoServer {
     }
 
     private func sendProjects() {
-        output(.projects(ProjectsSnapshot(projects: projects)))
+        var shown = projects
+        #if DEBUG
+        // BENCH_DEMO_NO_BRANDS=1: no agent or model is named, for the App
+        // Store's screenshots, which can't show another company's brand.
+        if ProcessInfo.processInfo.environment["BENCH_DEMO_NO_BRANDS"] != nil { shown = shown.map(Self.unbranded) }
+        #endif
+        output(.projects(ProjectsSnapshot(projects: shown)))
     }
+
+    #if DEBUG
+    private static func unbranded(_ project: CompanionProject) -> CompanionProject {
+        var project = project
+        project.sessions = project.sessions.map { session in
+            var session = session
+            session.agentName = "your agent"
+            session.model = nil
+            session.question = session.question?.replacingOccurrences(of: "Claude", with: "Your agent")
+            session.replyProblem = session.replyProblem?.replacingOccurrences(of: "Claude", with: "Your agent")
+            return session
+        }
+        return project
+    }
+    #endif
 
     // MARK: Sample data
 
@@ -376,6 +551,27 @@ final class DemoServer {
         return CompanionDay(daysBack: daysBack, start: start, readAt: end, rows: rows, cost: daysBack == 0 ? 18.4 : nil)
     }
 
+    /// A page an agent made on the demo Mac, open in the website's tabs.
+    private static let demoArtifact = "file:///Users/demo/Code/website/.bench/artifacts/pricing-page-mockup.html"
+    private static let demoArtifactPage: String = {
+        let page = LocalArtifacts.template(.init(title: "Pricing page mockup", agent: "codex"))
+        // On its own line: the comment in the head mentions the tag too.
+        let head = page.components(separatedBy: "\n<body>")[0]
+        return head + """
+
+            <body><main>
+            <p class="eyebrow">Mockup</p><h1>Pricing</h1>
+            <p class="lede">Three plans, with Team picked out as the one most people want.</p>
+            <div class="grid">
+            <div class="card"><h3>Solo</h3><p class="stat">$8</p><p>One site, one person.</p></div>
+            <div class="card"><span class="pill">Most popular</span><h3>Team</h3><p class="stat">$24</p><p>Five sites, shared drafts.</p></div>
+            <div class="card"><h3>Studio</h3><p class="stat">$60</p><p>Every site, with roles and an audit log.</p></div>
+            </div>
+            <div class="callout">The nav link goes between Features and Docs.</div>
+            </main></body></html>
+            """
+    }()
+
     private func build() {
         let minute: TimeInterval = 60
         projects = [
@@ -419,7 +615,9 @@ final class DemoServer {
                     prompt: "Add a pricing page with the three plans, and link it from the nav.",
                     question: "Claude wants to run: npm run build", isAllowOrDeny: true, canReply: true,
                     since: .now.addingTimeInterval(-2 * minute), command: "npm run build")],
-                uncommittedAdditions: 1, uncommittedDeletions: 0),
+                uncommittedAdditions: 1, uncommittedDeletions: 0,
+                artifactTabs: [CompanionArtifactTab(id: UUID(uuidString: "D3E00000-0000-4000-8000-000000000021")!,
+                                                    url: Self.demoArtifact, title: "Pricing page mockup", revision: "1")]),
             CompanionProject(
                 id: notes, name: "Field Notes", repoName: "field-notes", path: "~/Code/field-notes", branch: "main",
                 activity: .waiting,
@@ -528,7 +726,7 @@ final class DemoServer {
         }
     }
 
-    /// Acts out a Commit, Push or Open PR from the Changes screen: the
+    /// Acts out a Commit, Push, Open PR or Pull from the Changes screen: the
     /// session works for a moment, then the project's changes, counts and
     /// pull request move on as they would on a Mac.
     private func act(_ action: ChangesAction, in sessionID: UUID) {
@@ -537,6 +735,9 @@ final class DemoServer {
         case .commit: "git commit"
         case .push: "git push"
         case .pullRequest: "gh pr create"
+        case .pull: "git pull"
+        case .fixChecks: "gh run view --log-failed"
+        case .merge: "gh pr merge"
         }
         update(sessionID) {
             $0.activity = .working
@@ -551,7 +752,7 @@ final class DemoServer {
             let branch = state.branch ?? "main"
             var said = ""
             // Open PR commits what's uncommitted and pushes first.
-            if action != .push, !(state.staged + state.unstaged).isEmpty {
+            if action == .commit || action == .pullRequest, !(state.staged + state.unstaged).isEmpty {
                 let files = state.staged + state.unstaged
                 let subject = id == website ? "Link the pricing page from the nav" : "Polish the shopping list in dark mode"
                 state.commits.insert(Commit(hash: "9b3e7d1\(nextID)", shortHash: "9b3e7d1", subject: subject, body: "", author: "Claude",
@@ -566,14 +767,24 @@ final class DemoServer {
                 state.unpushed = (state.unpushed ?? 0) + 1
                 said = "Committed as 9b3e7d1: \(subject). Nothing is pushed yet."
             }
-            if action != .commit {
+            if action == .pull {
+                let count = state.unpulled ?? 0
+                state.unpulled = 0
+                said = "Pulled \(count) commits into \(branch)."
+            }
+            if action == .push || action == .pullRequest {
                 state.upstream = "origin/\(branch)"
                 state.unpushed = 0
                 said = "Pushed \(branch) to origin."
             }
+            if action == .fixChecks { said = "Fixed the failing test and pushed. The checks are running again." }
+            if action == .merge, let index = projects.firstIndex(where: { $0.id == id }), let pr = projects[index].pullRequest {
+                projects[index].pullRequest?.state = .merged
+                said = "Merged #\(pr.number) into main."
+            }
             git[id] = state
             output(.changes(projectID: id, snapshot: state))
-            if let index = projects.firstIndex(where: { $0.id == id }) {
+            if ![.pull, .merge, .fixChecks].contains(action), let index = projects.firstIndex(where: { $0.id == id }) {
                 projects[index].uncommittedAdditions = 0
                 projects[index].uncommittedDeletions = 0
                 if action == .pullRequest {
@@ -661,7 +872,7 @@ final class DemoServer {
         +            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
                      Spacer()
                      if isFavorite {
-                         Image(systemName: "heart.fill")
+                         Image(benchSymbol: "heart.fill")
                              .foregroundStyle(.pink)
                      }
                  }
@@ -780,7 +991,7 @@ final class DemoServer {
 
             var body: some View {
                 List(store.shoppingList.items) { item in
-                    Label(item.name, systemImage: item.isChecked ? "checkmark.circle.fill" : "circle")
+                    Label(item.name, benchSymbol: item.isChecked ? "checkmark.circle.fill" : "circle")
                 }
                 .navigationTitle("Shopping List")
             }

@@ -1,0 +1,7 @@
+used tools: false
+
+What the user asked:
+Just say the word pineapple, no tools.
+
+Antigravity's final reply:
+pineapple

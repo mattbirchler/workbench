@@ -1,9 +1,9 @@
 model: Haiku 5.5
 model id: claude-haiku-5-5
-context tokens: 65553
+context tokens: 18929
 output tokens: 1181
 peak tokens: 65553
-effort: (none)
+effort: medium
 interrupted: false
 note: The background `sleep 40` finished with exit code 0.
 checklist:

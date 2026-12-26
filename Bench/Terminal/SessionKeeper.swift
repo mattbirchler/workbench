@@ -14,7 +14,7 @@ import Foundation
 /// tab starts again with Claude resuming its conversation, rather than
 /// closing.
 ///
-/// Off unless turned on as Keep Working in Settings › General, which sets
+/// Off unless turned on as Keep Working in Settings › Agents, which sets
 /// `keepsClaudeSessionsAlive`.
 enum SessionKeeper {
     static let enabledKey = "keepsClaudeSessionsAlive"
@@ -70,7 +70,7 @@ enum SessionKeeper {
         }
         helper = copied
         endOlderKeepers()
-        retireKeeperFromEndedLogin()
+        retireStrandedKeeper()
         if let tabs = start() {
             if atLaunch {
                 runningAtLaunch = tabs
@@ -99,6 +99,14 @@ enum SessionKeeper {
     /// launch: that tab joins its session instead of starting Claude.
     static func takeRunning(_ tabID: UUID) -> Bool {
         runningAtLaunch.remove(tabID) != nil
+    }
+
+    /// Has a tab whose relay was cut off join its session again when its
+    /// terminal starts over. False if the session itself has ended.
+    static func rejoin(_ tabID: UUID) -> Bool {
+        guard liveTabs()?.contains(tabID) == true else { return false }
+        runningAtLaunch.insert(tabID)
+        return true
     }
 
     /// Ends sessions left running for tabs that no longer exist, like one
@@ -220,16 +228,40 @@ enum SessionKeeper {
         return theirs != mine
     }
 
-    /// A keeper still running from before you logged out and back in can't
+    /// True if the Workbench that started a keeper, at `path`, is no longer
+    /// there: it was moved, renamed or deleted since. Unknown counts as
+    /// still there, since keepers from before the field can't say.
+    ///
+    /// macOS decides what a tool in a kept tab may do (Full Disk Access,
+    /// the microphone) by the app it holds responsible for the keeper. Once
+    /// the Workbench that started it has quit, macOS finds that app by
+    /// where it was, so one updated in place still counts. With nothing
+    /// there, the keeper answers for itself and has no permissions at all.
+    static func lostItsApp(_ path: String?, exists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        return !exists(path)
+    }
+
+    /// Retires a keeper that can no longer do its job, for one of two
+    /// reasons. Ends its sessions, noting busy ones for Restart Recovery,
+    /// and has it quit so a fresh keeper starts under this Workbench. Each
+    /// tab then resumes its conversation.
+    ///
+    /// One still running from before you logged out and back in can't
     /// start new shells: `login` there can't look up your account, so a new
-    /// tab shows "Login incorrect" and a `login:` prompt. Ends its sessions,
-    /// noting busy ones for Restart Recovery, and has it quit so a fresh
-    /// keeper starts in this login session. Each tab then resumes its
-    /// conversation.
-    private static func retireKeeperFromEndedLogin() {
-        guard let reply = KeeperWire.ask(socketPath, .init(op: .list), timeout: 1), reply.ok,
-              outlivedLogin(theirs: reply.loginSession, mine: KeeperWire.loginSession()) else { return }
-        NSLog("Workbench: the session keeper is from an earlier login, so starting a new one")
+    /// tab shows "Login incorrect" and a `login:` prompt.
+    ///
+    /// One whose Workbench has since moved or been deleted has lost that
+    /// app's macOS permissions (see `lostItsApp`).
+    private static func retireStrandedKeeper() {
+        guard let reply = KeeperWire.ask(socketPath, .init(op: .list), timeout: 1), reply.ok else { return }
+        if outlivedLogin(theirs: reply.loginSession, mine: KeeperWire.loginSession()) {
+            NSLog("Workbench: the session keeper is from an earlier login, so starting a new one")
+        } else if lostItsApp(reply.app) {
+            NSLog("Workbench: the app that started the session keeper is gone, so starting a new one")
+        } else {
+            return
+        }
         endSessions(at: socketPath)
         _ = KeeperWire.ask(socketPath, .init(op: .quit), timeout: 1)
         // A new keeper can't start until the old one lets go of its lock.
@@ -340,7 +372,9 @@ enum SessionKeeper {
         let environment = ProcessInfo.processInfo.environment
         let env = ["HOME", "USER", "LOGNAME", "TMPDIR"].compactMap { key in environment[key].map { "\(key)=\($0)" } }
             + ["PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
-        let argv = [path, "serve", "--socket", socketPath]
+        // Its own executable, so a later Workbench can tell whether the
+        // app this keeper answers to is still there (see `lostItsApp`).
+        let argv = [path, "serve", "--socket", socketPath] + (Bundle.main.executablePath.map { ["--app", $0] } ?? [])
         var cArgv = argv.map { strdup($0) } + [nil]
         var cEnv = env.map { strdup($0) } + [nil]
         defer { (cArgv + cEnv).forEach { free($0) } }

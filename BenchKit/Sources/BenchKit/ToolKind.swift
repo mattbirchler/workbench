@@ -31,6 +31,8 @@ public enum ToolKind: Sendable, Hashable, CaseIterable {
     case question
     /// Asking you to approve its plan.
     case planApproval
+    /// Loading a skill you've installed.
+    case skill
 
     /// The names a transcript reader may use for this kind. The first is
     /// the one to write.
@@ -49,6 +51,7 @@ public enum ToolKind: Sendable, Hashable, CaseIterable {
         case .checklist: ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]
         case .question: ["AskUserQuestion"]
         case .planApproval: ["ExitPlanMode"]
+        case .skill: ["Skill"]
         }
     }
 

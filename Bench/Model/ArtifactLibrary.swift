@@ -1,8 +1,9 @@
 import BenchKit
 import Foundation
 
-/// The pages Claude has published for each project, found in the project's
-/// Claude Code transcripts, newest update first.
+/// The pages made for each project, newest update first: the ones Claude
+/// published, found in the project's Claude Code transcripts, and the
+/// ones any agent made on this Mac with `bench artifact new`.
 @Observable
 final class ArtifactLibrary {
     static let shared = ArtifactLibrary()
@@ -20,7 +21,7 @@ final class ArtifactLibrary {
         guard !loading.contains(path), Date().timeIntervalSince(loaded[path] ?? .distantPast) > 3 else { return }
         loading.insert(path)
         Task {
-            let found = await Self.load(path: path)
+            let found = await Self.load(path: path, agentNames: agentNames)
             loading.remove(path)
             loaded[path] = .now
             if links[path] != found { links[path] = found }
@@ -29,13 +30,13 @@ final class ArtifactLibrary {
 
     /// The project's artifacts, read now.
     func load(path: String) async -> [ArtifactLink] {
-        let found = await Self.load(path: path)
+        let found = await Self.load(path: path, agentNames: agentNames)
         loaded[path] = .now
         if links[path] != found { links[path] = found }
         return found
     }
 
-    nonisolated private static func load(path: String) async -> [ArtifactLink] {
+    nonisolated private static func load(path: String, agentNames: [String: String]) async -> [ArtifactLink] {
         let titles = Dictionary(await SessionHistory.load(projectPath: path).map { session in
             (session.id, session.title ?? session.firstPrompt.map { $0.count > 60 ? String($0.prefix(59)) + "…" : $0 })
         }, uniquingKeysWith: { first, _ in first })
@@ -71,7 +72,13 @@ final class ArtifactLibrary {
                 }
             }
             for (url, best) in bestTitles { byURL[url]?.title = best.title }
-            return byURL.values
+            let local = LocalArtifacts.links(inProject: URL(fileURLWithPath: path), agentName: { agentNames[$0] })
+                .map { link in
+                    var link = link
+                    link.sessionTitle = link.sessionID.flatMap { titles[$0] ?? nil }
+                    return link
+                }
+            return (Array(byURL.values) + local)
                 .map { link in
                     var link = link
                     if link.title.isEmpty { link.title = "Untitled page" }
@@ -79,6 +86,11 @@ final class ArtifactLibrary {
                 }
                 .sorted { $0.updated > $1.updated }
         }.value
+    }
+
+    /// Agents' names by id, for pages made on this Mac.
+    private var agentNames: [String: String] {
+        Dictionary(Agents.all.map { ($0.id.rawValue, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     nonisolated private static let scanner = Scanner()

@@ -16,6 +16,13 @@ private var continueButton: (fill: Color, ink: Color) {
 /// The welcome a new user sees, filling the window: what Bench is, a check
 /// of the tools it uses, how you like to see Claude, your theme, your first
 /// projects, and your iPhone. Ends on your first project's start page.
+///
+/// It looks like the website: one of its night scenes fills the window (the
+/// Sunset, then the forest, then the lake), with the site's display face
+/// and cream button (`Brand`, `NightScene`). The first and last pages sit
+/// right on the artwork. The pages in between sit on a card in your theme,
+/// like the app's window over the sky on the site, since one of them is
+/// where you pick the theme and they're full of the system's own controls.
 struct OnboardingView: View {
     enum Step: Int, CaseIterable {
         case welcome, setup, style, theme, projects, iPhone, done
@@ -38,26 +45,25 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            palette.canvas
-            ClaudeGlow(color: palette.accent, center: UnitPoint(x: 0.5, y: step == .welcome ? 0.38 : 0.0),
-                       reach: step == .welcome ? 0.5 : 0.65)
-                .animation(.smooth(duration: 0.8), value: step)
-            VStack(spacing: 0) {
-                ZStack {
-                    page
-                        .id(step)
-                        // With keyboard navigation on, AppKit drew a focus
-                        // ring where a control sat before its page slid in,
-                        // so it floated over the wrong thing. Return and
-                        // Escape still work through the footer's shortcuts.
-                        .focusEffectDisabled()
-                        .transition(pageTransition)
+            Brand.night
+            NightScene(art: scene)
+                .id(scene)
+                .transition(.opacity)
+            if isBookend {
+                page
+                    .id(step)
+                    .transition(pageTransition)
+            } else {
+                // Clear of the window's close, minimize and zoom buttons,
+                // and tighter in a small window, where the room is the
+                // page's.
+                GeometryReader { proxy in
+                    let edge: CGFloat = proxy.size.height < 720 || proxy.size.width < 860 ? 10 : 26
+                    card
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(EdgeInsets(top: 40, leading: edge, bottom: edge, trailing: edge))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if step != .welcome && step != .done {
-                    footer
-                        .transition(.opacity)
-                }
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .foregroundStyle(palette.ink)
@@ -76,10 +82,63 @@ struct OnboardingView: View {
         }
     }
 
+    /// The artwork behind this page: the walk the website takes as you
+    /// scroll, from the Sunset through the forest to the lake.
+    private var scene: NightScene.Art {
+        switch step {
+        case .welcome: .sunset
+        case .done: .lake
+        default: .forest
+        }
+    }
+
+    /// The first and last pages, which sit on the artwork with no card.
+    private var isBookend: Bool { step == .welcome || step == .done }
+
+    /// The pages in between, on a card in your theme with a rim of glass
+    /// around it, the way the site frames the app's window.
+    private var card: some View {
+        let inner = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let outer = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return VStack(spacing: 0) {
+            // A page taller than the card scrolls inside it, and a shorter
+            // one sits in the middle.
+            GeometryReader { proxy in
+                ScrollView {
+                    ZStack {
+                        page
+                            .id(step)
+                            // With keyboard navigation on, AppKit drew a focus
+                            // ring where a control sat before its page slid in,
+                            // so it floated over the wrong thing. Return and
+                            // Escape still work through the footer's shortcuts.
+                            .focusEffectDisabled()
+                            .transition(pageTransition)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            footer
+        }
+        .background {
+            ZStack {
+                palette.canvas
+                ClaudeGlow(color: palette.accent, center: UnitPoint(x: 0.5, y: 0), reach: 0.65)
+            }
+        }
+        .clipShape(inner)
+        .padding(6)
+        .background(outer.fill(Color.white.opacity(0.12)))
+        .overlay(outer.strokeBorder(Color.white.opacity(0.22)))
+        .shadow(color: .black.opacity(0.5), radius: 40, y: 24)
+        .frame(maxWidth: 900, maxHeight: 820)
+    }
+
     /// What's missing, in words, for the Continue warning.
     private var setupWarning: (title: String, message: String) {
         let check = SetupCheck.shared
-        let later = "You can finish setting it up later in Settings > Setup."
+        let later = "You can finish later in Settings > Setup & Updates."
         let gitMissing = check.toolItems.contains { item in item.id == "git" && { if case .missing = item.status { true } else { false } }() }
         let noAgent = check.readyAgents.isEmpty
         if noAgent, gitMissing {
@@ -90,10 +149,10 @@ struct OnboardingView: View {
             let signedOut = check.agents.filter { $0.state == .signedOut }
             if let agent = signedOut.first {
                 return ("\(agent.product) isn't signed in",
-                        "Agent tabs won't be able to start until you sign in. \(later)")
+                        "Agent tabs can't start until you sign in. \(later)")
             }
             return ("Claude Code isn't installed",
-                    "Workbench runs Claude Code in its agent tabs (or Codex, in beta), so they won't work until one is installed. \(later)")
+                    "Agent tabs run Claude Code (or Codex or Antigravity, in beta), so they won't work until one is installed. \(later)")
         }
         return ("git isn't installed",
                 "Workbench uses git to show changes, branches, and agents. Those won't work until Apple's command line tools are installed. \(later)")
@@ -116,37 +175,30 @@ struct OnboardingView: View {
 
     @ViewBuilder private var page: some View {
         switch step {
-        case .welcome: WelcomeStep(palette: palette) { go(to: .setup) }
+        case .welcome: WelcomeStep { go(to: .setup) }
         case .setup: SetupStep(palette: palette)
         case .style: StyleStep(palette: palette)
         case .theme: ThemeStep()
         case .projects: ProjectsStep(palette: palette, picked: $picked)
         case .iPhone: PhoneStep(palette: palette)
-        case .done: DoneStep(palette: palette, projectName: firstProjectName, finish: complete)
+        case .done: DoneStep(projectName: firstProjectName, finish: complete)
         }
     }
 
     private var footer: some View {
         HStack {
             Button("Back") { go(to: Step(rawValue: step.rawValue - 1) ?? .welcome) }
-                .buttonStyle(.pressable)
-                .foregroundStyle(palette.inkMuted)
+                .buttonStyle(.quiet(.large))
                 .keyboardShortcut(.cancelAction)
             Spacer()
             dots
             Spacer()
-            Button(action: next) {
-                Text(continueTitle)
-                    .font(.ui(size: 13, weight: .semibold))
-                    .foregroundStyle(continueButton.ink)
-                    .padding(.horizontal, 18)
-                    .frame(height: 32)
-                    .background(Capsule().fill(continueButton.fill))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(PressButtonStyle())
-            .keyboardShortcut(.defaultAction)
+            Button(continueTitle, action: next)
+                .buttonStyle(.bench(.primary, .large, fill: continueButton.fill, ink: continueButton.ink,
+                                    scale: InterfaceText.shared.scale))
+                .keyboardShortcut(.defaultAction)
         }
+        .environment(\.companionPalette, palette)
         .font(.ui(size: 13, weight: .medium))
         .padding(.horizontal, 32)
         .padding(.vertical, 22)
@@ -248,7 +300,8 @@ private struct StepHeader: View {
     var body: some View {
         VStack(spacing: 10) {
             Text(title)
-                .font(.ui(size: 30, weight: .bold))
+                .font(Brand.display(size: 34, weight: 600))
+                .tracking(Brand.displayTracking(size: 34))
                 .multilineTextAlignment(.center)
             Text(detail)
                 .font(.ui(size: 14))
@@ -260,6 +313,27 @@ private struct StepHeader: View {
     }
 }
 
+/// The big button on the first and last pages: the website's, cream on the
+/// night sky with the horizon's glow under it.
+private struct BrandButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.ui(size: 16, weight: .semibold))
+                .foregroundStyle(Brand.onButton)
+                .padding(.horizontal, 32)
+                .frame(height: 48)
+                .background(Capsule().fill(Brand.button).shadow(color: Brand.ember.opacity(0.45), radius: 18, y: 8))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressButtonStyle())
+        .keyboardShortcut(.defaultAction)
+    }
+}
+
 /// A rounded panel that sits on the canvas.
 private struct Panel<Content: View>: View {
     let palette: CompanionPalette
@@ -268,8 +342,8 @@ private struct Panel<Content: View>: View {
 
     var body: some View {
         content
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface.opacity(0.8)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).fill(palette.surface.opacity(0.8)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .strokeBorder(selected ? palette.accent : palette.hairline, lineWidth: selected ? 2 : 1))
     }
 }
@@ -306,7 +380,6 @@ private extension View {
 // MARK: - Welcome
 
 private struct WelcomeStep: View {
-    let palette: CompanionPalette
     let start: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var floating = false
@@ -315,46 +388,44 @@ private struct WelcomeStep: View {
         VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 148, height: 148)
-                .shadow(color: .black.opacity(0.35), radius: 30, y: 16)
+                .frame(width: 132, height: 132)
+                .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
                 .offset(y: floating ? -5 : 5)
                 .staggered(0, unhurried: true)
             Text("Welcome to Workbench")
-                .font(.ui(size: 44, weight: .bold))
-                .padding(.top, 26)
+                .font(Brand.display(size: 58))
+                .tracking(Brand.displayTracking(size: 58))
+                .foregroundStyle(Brand.ink)
+                .padding(.top, 22)
                 .staggered(1, unhurried: true)
-            Text("A home for your coding agents. Run them in real terminals or a chat view, with your git changes beside them and your iPhone within reach.")
-                .font(.ui(size: 16))
-                .foregroundStyle(palette.inkMuted)
+            Text("One place for your coding agents. Run them in a real terminal or as a chat, review their changes, and keep up from your iPhone.")
+                .font(.ui(size: 17))
+                .foregroundStyle(Brand.inkSoft)
+                .lineSpacing(2)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 460)
-                .padding(.top, 12)
+                .frame(maxWidth: 540)
+                .shadow(color: Brand.textShadow, radius: 5, y: 1)
+                .padding(.top, 14)
                 .staggered(2, unhurried: true)
             // The agents it works with, the one it's built for first.
             HStack(spacing: 10) {
                 Text("Works with")
                     .font(.ui(size: 12, weight: .medium))
-                    .foregroundStyle(palette.inkMuted)
+                    .foregroundStyle(Brand.inkSoft)
+                    .shadow(color: Brand.textShadow, radius: 5, y: 1)
                 ForEach(AgentSetup.all) { agent in
-                    Feature(symbol: agent.symbol, text: agent.product, tag: agent.isBeta ? "Beta" : nil, palette: palette)
+                    Feature(symbol: agent.symbol, text: agent.product, tag: agent.isBeta ? "Beta" : nil)
                 }
             }
+            // Three names are wider than the text above, and the column
+            // is only as wide as that, so the row keeps its own width.
+            .fixedSize()
             .accessibilityElement(children: .combine)
-            .padding(.top, 30)
+            .padding(.top, 28)
             .staggered(3, unhurried: true)
-            Button(action: start) {
-                Text("Get Started")
-                    .font(.ui(size: 15, weight: .semibold))
-                    .foregroundStyle(continueButton.ink)
-                    .padding(.horizontal, 30)
-                    .frame(height: 44)
-                    .background(Capsule().fill(continueButton.fill).shadow(color: palette.accent.opacity(0.4), radius: 16, y: 6))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(PressButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .padding(.top, 38)
-            .staggered(4, unhurried: true)
+            BrandButton(title: "Get Started", action: start)
+                .padding(.top, 36)
+                .staggered(4, unhurried: true)
         }
         .padding(40)
         .onAppear {
@@ -368,30 +439,29 @@ private struct WelcomeStep: View {
         let text: String
         /// A small label after the name, like "Beta".
         var tag: String?
-        let palette: CompanionPalette
 
         var body: some View {
             HStack(spacing: 7) {
-                Image(systemName: symbol)
+                Image(benchSymbol: symbol)
                     .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.accent)
+                    .foregroundStyle(Brand.ember)
                 Text(text)
                     .font(.ui(size: 12, weight: .medium))
-                    .foregroundStyle(palette.ink.opacity(0.85))
+                    .foregroundStyle(Brand.ink)
                 if let tag {
                     Text(tag)
                         .font(.ui(size: 10, weight: .semibold))
-                        .foregroundStyle(palette.inkMuted)
+                        .foregroundStyle(Brand.inkSoft)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(palette.ink.opacity(0.08)))
+                        .background(Capsule().fill(Brand.ink.opacity(0.12)))
                 }
             }
             .padding(.leading, 12)
             .padding(.trailing, tag == nil ? 12 : 7)
             .frame(height: 30)
-            .background(Capsule().fill(palette.ink.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(palette.hairline))
+            .background(Capsule().fill(Brand.glass))
+            .overlay(Capsule().strokeBorder(Brand.glassEdge))
         }
     }
 }
@@ -399,24 +469,32 @@ private struct WelcomeStep: View {
 // MARK: - Setup check
 
 private struct SetupStep: View {
+    /// "Claude Code and Codex", "Claude Code, Codex and Antigravity CLI".
+    static func list(_ names: [String]) -> String {
+        names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] : names.first ?? ""
+    }
+
     let palette: CompanionPalette
     var check = SetupCheck.shared
     @AppStorage(Agents.defaultAgentKey) private var defaultAgent = AgentID.claude.rawValue
 
     /// What the page says, once it knows which agents are here. Workbench
-    /// is built for Claude Code; Codex works too, and is in beta.
+    /// is built for Claude Code; Codex and Antigravity work too, in beta.
     private var detail: String {
-        guard check.hasChecked else { return "Workbench runs the tools you already have. Looking for them now." }
+        guard check.hasChecked else { return "Workbench runs the tools you already have. Checking for them now." }
         let ready = check.readyAgents
         guard let first = ready.first else {
-            return "Workbench is built for Claude Code, and you can install it right here. It also works with Codex, which is in beta."
+            return "Workbench is built for Claude Code, which you can install right here. Codex and Antigravity work too, in beta."
         }
         if ready.count > 1 {
-            return "Claude Code and Codex are both set up. Workbench is built for Claude Code, and Codex support is in beta. Use either, tab by tab."
+            let beta = Self.list(ready.filter(\.isBeta).map(\.product))
+            let two = ready.count == 2
+            let builtFor = beta.isEmpty ? "" : " Workbench is built for Claude Code, and \(beta) support is in beta."
+            return "\(Self.list(ready.map(\.product))) are \(two ? "both" : "all") ready.\(builtFor) Each tab can use \(two ? "either one" : "any of them")."
         }
         return first.isBeta
-            ? "\(first.product) is set up, so you're ready to go. \(first.product) support is in beta. Workbench is built for Claude Code, which you can add here any time."
-            : "\(first.product) is already set up, so you're ready to go. Workbench also works with Codex, in beta, if you ever want to add it."
+            ? "\(first.product) is ready. Its support is in beta, and Workbench is built for Claude Code, which you can add here any time."
+            : "\(first.product) is ready, so you're good to go. Codex and Antigravity work too, in beta, if you want to add one later."
     }
 
     var body: some View {
@@ -425,9 +503,11 @@ private struct SetupStep: View {
                 .staggered(0)
                 .animation(Theme.Motion.state, value: check.hasChecked)
             VStack(spacing: 14) {
-                HStack(alignment: .top, spacing: 14) {
+                // One to a row: three side by side left no room for a
+                // name and its badge, let alone an install command.
+                VStack(spacing: 8) {
                     ForEach(Array(check.agentItems.enumerated()), id: \.element.id) { index, item in
-                        ToolCard(item: item, palette: palette)
+                        AgentCard(item: item, palette: palette)
                             .staggered(index + 1)
                     }
                 }
@@ -436,7 +516,7 @@ private struct SetupStep: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("New tabs start with").font(.ui(size: 13, weight: .semibold))
-                                Text("You can open a tab with the other one any time, and change this in Settings.")
+                                Text("You can still open a tab with \(check.readyAgents.count > 2 ? "any of them" : "the other one"). Change this any time in Settings.")
                                     .font(.ui(size: 11))
                                     .foregroundStyle(palette.inkMuted)
                             }
@@ -455,19 +535,22 @@ private struct SetupStep: View {
                 }
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(Array(check.toolItems.enumerated()), id: \.element.id) { index, item in
-                        ToolCard(item: item, palette: palette, compact: true)
-                            .staggered(index + 3)
+                        ToolCard(item: item, palette: palette)
+                            .staggered(index + 4)
                     }
                 }
             }
             .frame(maxWidth: 700)
             .animation(Theme.Motion.state, value: check.readyAgents.count)
+            // Each badge settles as its answer comes in, whether or not
+            // any agent turned out to be ready.
+            .animation(Theme.Motion.state, value: check.items.map(\.status))
             Button("Check Again") { Task { await check.run(rescan: true) } }
                 .buttonStyle(.pressable)
                 .font(.ui(size: 12, weight: .medium))
                 .foregroundStyle(palette.inkMuted)
                 .disabled(check.isChecking)
-                .staggered(6)
+                .staggered(7)
         }
         .padding(40)
         .task { await check.run() }
@@ -477,56 +560,130 @@ private struct SetupStep: View {
         }
     }
 
-    private struct ToolCard: View {
+    /// Whether it's there, as a word and a mark.
+    private struct Badge: View {
+        let status: SetupCheck.Status
+        let palette: CompanionPalette
+
+        var body: some View {
+            Group {
+                switch status {
+                case .checking:
+                    ProgressView().controlSize(.small)
+                case .ok:
+                    Label("Ready", benchSymbol: "checkmark.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(Theme.Status.done)
+                        .transition(.scale.combined(with: .opacity))
+                case .missing:
+                    Label("Needed", benchSymbol: "exclamationmark.circle.fill")
+                        .foregroundStyle(Theme.Status.failed)
+                case .skipped:
+                    Text("Optional")
+                        .foregroundStyle(palette.inkMuted)
+                }
+            }
+            .font(.ui(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+
+    /// A coding agent, across the page's whole width: its name and whether
+    /// it's ready, and under that how to install it when it isn't here.
+    private struct AgentCard: View {
         let item: SetupCheck.Item
         let palette: CompanionPalette
-        /// A smaller card, for the tools under the agents.
-        var compact = false
 
-        /// An install command needs the card's whole width to fit on a line.
-        private var showsFixBelow: Bool { if case .installAgent = item.fix { true } else { false } }
+        private var symbol: String { AgentSetup.all.first { $0.id.rawValue == item.id }?.symbol ?? "sparkle" }
 
         var body: some View {
             Panel(palette: palette) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: compact ? 10 : 14) {
-                        Image(systemName: symbol)
-                            .font(.ui(size: compact ? 14 : 17, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .frame(width: compact ? 30 : 40, height: compact ? 30 : 40)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.14)))
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(item.name).font(.ui(size: 14, weight: .semibold))
-                                if item.isBeta {
-                                    Text("Beta")
-                                        .font(.ui(size: 10, weight: .semibold))
-                                        .foregroundStyle(palette.inkMuted)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(palette.ink.opacity(0.07)))
-                                }
-                                Spacer(minLength: 4)
-                                badge
-                            }
-                            Text(item.purpose.replacingOccurrences(of: "Optional. ", with: ""))
-                                .font(.ui(size: 12))
+                    HStack(spacing: 12) {
+                        Image(benchSymbol: symbol)
+                            .font(.ui(size: 15, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .frame(width: 34, height: 34)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.accent.opacity(0.14)))
+                        Text(item.name)
+                            .font(.ui(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                        if item.isBeta {
+                            Text("Beta")
+                                .font(.ui(size: 10, weight: .semibold))
                                 .foregroundStyle(palette.inkMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !showsFixBelow { fix }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.ink.opacity(0.07)))
+                                .fixedSize()
+                        }
+                        Spacer(minLength: 8)
+                        if case .signInToAgent(let agent) = item.fix {
+                            AgentSetupButton(agent: agent, action: .signIn, title: "Sign In to \(agent.product) ›")
+                                .buttonStyle(.pressable)
+                                .font(.ui(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                        }
+                        Badge(status: item.status, palette: palette)
+                    }
+                    if case .installAgent(let agent) = item.fix {
+                        CopyableCommand(command: agent.installCommand)
+                        if let needs = agent.installNeeds {
+                            Text(needs).font(.ui(size: 11)).foregroundStyle(palette.inkMuted)
+                        }
+                        HStack(spacing: 12) {
+                            AgentSetupButton(agent: agent, action: .install, title: "Install Here ›")
+                                .buttonStyle(.pressable)
+                                .font(.ui(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                            Link(destination: agent.page) {
+                                Text("Learn More").font(.ui(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(palette.inkMuted)
                         }
                     }
-                    if showsFixBelow { fix }
                 }
-                .padding(compact ? 13 : 16)
-                .frame(maxWidth: .infinity, minHeight: compact ? 104 : 112, alignment: .topLeading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// One of the other tools Workbench uses, three to a row.
+    private struct ToolCard: View {
+        let item: SetupCheck.Item
+        let palette: CompanionPalette
+
+        var body: some View {
+            Panel(palette: palette) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(benchSymbol: symbol)
+                        .font(.ui(size: 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(tint.opacity(0.14)))
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(item.name).font(.ui(size: 14, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Badge(status: item.status, palette: palette)
+                        }
+                        Text(item.purpose.replacingOccurrences(of: "Optional. ", with: ""))
+                            .font(.ui(size: 12))
+                            .foregroundStyle(palette.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        fix
+                    }
+                }
+                .padding(13)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
             }
         }
 
         private var symbol: String {
             switch item.id {
-            case "claude": "sparkle"
-            case "codex": "hexagon"
             case "git": "arrow.triangle.branch"
             case "gh": "arrow.triangle.pull"
             default: "network"
@@ -535,31 +692,9 @@ private struct SetupStep: View {
 
         private var tint: Color {
             switch item.id {
-            case "claude", "codex": palette.accent
             case "git": .orange
             case "gh": .purple
             default: .blue
-            }
-        }
-
-        @ViewBuilder private var badge: some View {
-            switch item.status {
-            case .checking:
-                ProgressView().controlSize(.small)
-            case .ok:
-                Label("Ready", systemImage: "checkmark.circle.fill")
-                    .labelStyle(.titleAndIcon)
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.Status.done)
-                    .transition(.scale.combined(with: .opacity))
-            case .missing:
-                Label("Needed", systemImage: "exclamationmark.circle.fill")
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.Status.failed)
-            case .skipped:
-                Text("Optional")
-                    .font(.ui(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.inkMuted)
             }
         }
 
@@ -579,35 +714,13 @@ private struct SetupStep: View {
                 .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(palette.accent)
                 .padding(.top, 2)
-            case .installAgent(let agent):
-                VStack(alignment: .leading, spacing: 6) {
-                    CopyableCommand(command: agent.installCommand)
-                    if let needs = agent.installNeeds {
-                        Text(needs).font(.ui(size: 11)).foregroundStyle(palette.inkMuted)
-                    }
-                    HStack(spacing: 12) {
-                        AgentSetupButton(agent: agent, action: .install, title: "Install Here ›")
-                            .buttonStyle(.pressable)
-                            .font(.ui(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.accent)
-                        Link(destination: agent.page) {
-                            Text("Learn More").font(.ui(size: 12, weight: .medium))
-                        }
-                        .foregroundStyle(palette.inkMuted)
-                    }
-                }
-            case .signInToAgent(let agent):
-                AgentSetupButton(agent: agent, action: .signIn, title: "Sign In to \(agent.product) ›")
-                    .buttonStyle(.pressable)
-                    .font(.ui(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                    .padding(.top, 2)
             case .note(let text):
                 Text(text)
                     .font(.ui(size: 11))
                     .foregroundStyle(palette.inkMuted)
                     .padding(.top, 2)
-            case nil:
+            // Agents have a card of their own.
+            case .installAgent, .signInToAgent, nil:
                 EmptyView()
             }
         }
@@ -623,7 +736,7 @@ private struct StyleStep: View {
     var body: some View {
         VStack(spacing: 30) {
             StepHeader(title: "How do you like to see \(agentName)?",
-                       detail: "Your agent always runs in a real terminal. You can watch it there, or read the same session as a conversation. Pick what new agent tabs show.",
+                       detail: "Your agent always runs in a real terminal. Watch it there, or read the same session as a chat. Pick what new agent tabs open with.",
                        palette: palette)
                 .staggered(0)
             HStack(spacing: 18) {
@@ -631,7 +744,7 @@ private struct StyleStep: View {
                     TerminalPreview()
                 }
                 .staggered(1)
-                option(chat: true, title: "Chat", detail: "The same session as a conversation, with cards for edits and questions.") {
+                option(chat: true, title: "Chat", detail: "The same session as a chat, with cards for edits and questions.") {
                     ChatPreview(palette: palette)
                 }
                 .staggered(2)
@@ -654,14 +767,14 @@ private struct StyleStep: View {
                 VStack(alignment: .leading, spacing: 12) {
                     preview()
                         .frame(height: 150)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                     HStack(alignment: .firstTextBaseline) {
                         Text(title).font(.ui(size: 15, weight: .semibold))
                         if !chat {
                             Chip("Default", tint: palette.inkMuted)
                         }
                         Spacer()
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        Image(benchSymbol: selected ? "checkmark.circle.fill" : "circle")
                             .font(.ui(size: 17))
                             .foregroundStyle(selected ? palette.accent : palette.inkMuted.opacity(0.5))
                     }
@@ -673,7 +786,7 @@ private struct StyleStep: View {
                 .padding(14)
             }
             .scaleEffect(selected ? 1 : 0.98)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -718,26 +831,26 @@ private struct ChatPreview: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accent))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.accent))
             }
             Text("I'll add a ShoppingList model and a button on each recipe.")
                 .font(.ui(size: 10))
                 .foregroundStyle(palette.ink.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                Image(systemName: "pencil").font(.ui(size: 8, weight: .bold))
+                Image(benchSymbol: "pencil").font(.ui(size: 8, weight: .bold))
                 Text("ShoppingList.swift").font(.ui(size: 9, weight: .medium, design: .monospaced))
                 Text("+24").font(.ui(size: 9, weight: .semibold)).foregroundStyle(StepColors.added)
                 Spacer()
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.raised))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.raised))
             Spacer(minLength: 0)
             HStack {
                 Text("Message \(agentName)").font(.ui(size: 9)).foregroundStyle(palette.inkMuted)
                 Spacer()
-                Image(systemName: "arrow.up.circle.fill").font(.ui(size: 12)).foregroundStyle(palette.accent)
+                Image(benchSymbol: "arrow.up.circle.fill").font(.ui(size: 12)).foregroundStyle(palette.accent)
             }
             .padding(.horizontal, 9)
             .frame(height: 24)
@@ -757,7 +870,7 @@ private struct ThemeStep: View {
         let palette = theme.chatPalette
         VStack(spacing: 22) {
             StepHeader(title: "Make it yours",
-                       detail: "Use your Ghostty theme, so the sidebars, chat, and diffs look like part of your terminal, or pick one of Workbench's own themes for a light and a dark look.",
+                       detail: "Match your Ghostty theme so the sidebars, chat, and diffs look like your terminal. Or pick a Workbench theme for light mode and one for dark.",
                        palette: palette)
                 .staggered(0)
             WindowPreview(palette: palette, panel: theme.panel)
@@ -819,11 +932,11 @@ private struct WindowPreview: View {
                 .padding(.bottom, 8)
                 ForEach(0..<5) { row in
                     HStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 4).fill(rowColor(row)).frame(width: 16, height: 16)
-                        RoundedRectangle(cornerRadius: 2).fill(palette.ink.opacity(row == 1 ? 0.7 : 0.3)).frame(width: CGFloat(54 - row * 6), height: 5)
+                        RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(rowColor(row)).frame(width: 16, height: 16)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(palette.ink.opacity(row == 1 ? 0.7 : 0.3)).frame(width: CGFloat(54 - row * 6), height: 5)
                     }
                     .padding(5)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(row == 1 ? palette.ink.opacity(0.1) : .clear))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(row == 1 ? palette.ink.opacity(0.1) : .clear))
                 }
                 Spacer()
             }
@@ -832,12 +945,12 @@ private struct WindowPreview: View {
             .frame(maxHeight: .infinity)
             .background(panel ?? Color(nsColor: .windowBackgroundColor))
             ChatPreview(palette: palette)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
                 .padding(8)
                 .background(panel ?? Color(nsColor: .windowBackgroundColor))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.hairline))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(palette.hairline))
         .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
     }
 
@@ -864,7 +977,7 @@ private struct ProjectsStep: View {
         VStack(spacing: 26) {
             StepHeader(title: "Add your projects",
                        detail: suggestions?.isEmpty == false
-                           ? "These are folders you've already used a coding agent in, newest first. Pick the ones you want in your sidebar."
+                           ? "Folders you've already used a coding agent in, newest first. Pick the ones you want in your sidebar."
                            : "Choose the folders you work in. Each one gets its own agent tabs, terminals, and changes.",
                        palette: palette)
                 .staggered(0)
@@ -905,7 +1018,7 @@ private struct ProjectsStep: View {
     private var dropZone: some View {
         Button(action: choose) {
             HStack(spacing: 10) {
-                Image(systemName: "folder.badge.plus")
+                BenchIcon("folder.badge.plus")
                     .font(.ui(size: 16, weight: .medium))
                     .foregroundStyle(palette.accent)
                 Text(isTargeted ? "Drop to add" : "Drop folders here, or choose them…")
@@ -914,13 +1027,14 @@ private struct ProjectsStep: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .fill(isTargeted ? palette.accent.opacity(0.12) : palette.ink.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous)
                 .strokeBorder(isTargeted ? palette.accent : palette.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         }
         .buttonStyle(.pressable)
+        .playsIcons()
         .dropDestination(for: URL.self) { urls, _ in
             add(urls)
             return true
@@ -987,7 +1101,7 @@ private struct SuggestionRow: View {
                 Text(suggestion.lastUsed, format: .relative(presentation: .named))
                     .font(.ui(size: 11))
                     .foregroundStyle(palette.inkMuted)
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                Image(benchSymbol: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.ui(size: 18))
                     .foregroundStyle(isOn ? palette.accent : palette.inkMuted.opacity(0.45))
                     .contentTransition(.symbolEffect(.replace))
@@ -1003,7 +1117,7 @@ private struct SuggestionRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         if let url = suggestion.icon, let image = NSImage(contentsOf: url) {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                 .frame(width: 32, height: 32).clipShape(shape)
@@ -1036,13 +1150,14 @@ private struct PhoneStep: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Take \(agentName) with you")
-                        .font(.ui(size: 30, weight: .bold))
-                    Text("Workbench for iPhone shows every session as a chat. Answer your agent's questions, allow a command, or send a follow-up from the couch, and get a notification when it needs you.")
+                        .font(Brand.display(size: 34, weight: 600))
+                        .tracking(Brand.displayTracking(size: 34))
+                    Text("Workbench for iPhone shows every session as a chat. Answer questions, allow commands, and send follow-ups from the couch. You'll get a notification when your agent needs you.")
                         .font(.ui(size: 14))
                         .foregroundStyle(palette.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     Link(destination: Companion.appStoreURL) {
-                        Label("Get the iPhone app on the App Store", systemImage: "arrow.up.right.square")
+                        Label("Get the iPhone app on the App Store", benchSymbol: "arrow.up.right.square")
                             .font(.ui(size: 13, weight: .medium))
                     }
                     .tint(palette.accent)
@@ -1056,6 +1171,9 @@ private struct PhoneStep: View {
                     .staggered(3)
             }
             .frame(width: 340)
+            // The code grows in as the switch goes on and once it's ready.
+            .animation(Theme.Motion.layout, value: companion.isEnabled)
+            .animation(Theme.Motion.layout, value: companion.pairing?.url)
         }
         .padding(40)
         .task { if companion.isEnabled { await companion.publish() } }
@@ -1070,7 +1188,7 @@ private struct PhoneStep: View {
 
     @ViewBuilder private var pairing: some View {
         if !companion.isEnabled {
-            Text("At home it connects over your Wi-Fi, and away from home over Tailscale. Both are just your own devices talking to each other. If you'd rather not set up Tailscale, the optional Workbench relay reaches your Mac from anywhere, encrypted so the relay can't read it. You can do this later in Settings > Remote Access.")
+            Text("At home your iPhone connects over Wi-Fi, and away from home over Tailscale. Either way, it's only your own devices talking to each other. If you'd rather not set up Tailscale, the optional Workbench relay reaches your Mac from anywhere, encrypted so the relay can't read it. You can set this up later in Settings > Remote Access.")
                 .font(.ui(size: 12))
                 .foregroundStyle(palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1082,7 +1200,7 @@ private struct PhoneStep: View {
                         .resizable()
                         .frame(width: 128, height: 128)
                         .padding(7)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                         .transition(.scale.combined(with: .opacity))
                     Text("Open Workbench on your iPhone and scan this code. Keep it to yourself: it lets a device see your sessions.")
                         .font(.ui(size: 12))
@@ -1092,7 +1210,7 @@ private struct PhoneStep: View {
                 paths
                 if let error = companion.tailscaleError {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                        Label(error, benchSymbol: "exclamationmark.triangle.fill")
                             .font(.ui(size: 12))
                             .foregroundStyle(palette.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1143,7 +1261,7 @@ private struct PhoneStep: View {
 
     private func path(_ symbol: String, _ name: String, _ note: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.system(size: 11))
                 .foregroundStyle(palette.inkMuted)
                 .frame(width: 16)
@@ -1163,8 +1281,8 @@ private struct PhoneDrawing: View {
         VStack(alignment: .leading, spacing: 9) {
             Capsule().fill(.black).frame(width: 52, height: 15).frame(maxWidth: .infinity).padding(.top, 8)
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 5).fill(palette.accent.gradient).frame(width: 20, height: 20)
-                    .overlay(Image(systemName: "sparkle").font(.ui(size: 9, weight: .bold)).foregroundStyle(.white))
+                RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(palette.accent.gradient).frame(width: 20, height: 20)
+                    .overlay(Image(benchSymbol: "sparkle").font(.ui(size: 9, weight: .bold)).foregroundStyle(.white))
                 Text("Recipes").font(.ui(size: 11, weight: .semibold))
             }
             .padding(.top, 6)
@@ -1174,14 +1292,14 @@ private struct PhoneDrawing: View {
                     .font(.ui(size: 9.5, weight: .medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accent))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(palette.accent))
             }
             Text("Done. Every recipe has an Add to List button now.")
                 .font(.ui(size: 9.5))
                 .foregroundStyle(palette.ink.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
-                Label("\(agentName) wants to run", systemImage: "hand.raised.fill")
+                Label("\(agentName) wants to run", benchSymbol: "hand.raised.fill")
                     .font(.ui(size: 9, weight: .semibold))
                     .foregroundStyle(palette.waitingInk)
                 Text("swift test").font(.ui(size: 9, design: .monospaced))
@@ -1194,13 +1312,13 @@ private struct PhoneDrawing: View {
                 .font(.ui(size: 9, weight: .semibold))
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.raised))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.waiting.opacity(0.5)))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.raised))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(palette.waiting.opacity(0.5)))
             Spacer(minLength: 0)
             HStack {
                 Text("Message \(agentName)").font(.ui(size: 9)).foregroundStyle(palette.inkMuted)
                 Spacer()
-                Image(systemName: "arrow.up.circle.fill").font(.ui(size: 13)).foregroundStyle(palette.accent)
+                Image(benchSymbol: "arrow.up.circle.fill").font(.ui(size: 13)).foregroundStyle(palette.accent)
             }
             .padding(.horizontal, 9)
             .frame(height: 26)
@@ -1222,7 +1340,6 @@ private struct PhoneDrawing: View {
 // MARK: - Done
 
 private struct DoneStep: View {
-    let palette: CompanionPalette
     let projectName: String?
     let finish: () -> Void
     @State private var checked = false
@@ -1230,56 +1347,54 @@ private struct DoneStep: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Circle().fill(palette.accent.opacity(0.15)).frame(width: 96, height: 96)
+                Circle().fill(Brand.glass).frame(width: 96, height: 96)
+                    .overlay(Circle().strokeBorder(Brand.glassEdge))
                     .scaleEffect(checked ? 1 : 0.6)
-                Image(systemName: "checkmark")
+                Image(benchSymbol: "checkmark")
                     .font(.ui(size: 40, weight: .bold))
-                    .foregroundStyle(palette.accent)
+                    .foregroundStyle(Brand.moon)
                     .symbolEffect(.bounce, value: checked)
                     .scaleEffect(checked ? 1 : 0.3)
                     .opacity(checked ? 1 : 0)
             }
             Text("You're all set")
-                .font(.ui(size: 38, weight: .bold))
-                .padding(.top, 24)
+                .font(Brand.display(size: 50))
+                .tracking(Brand.displayTracking(size: 50))
+                .foregroundStyle(Brand.ink)
+                .shadow(color: Brand.textShadow.opacity(0.8), radius: 8, y: 1)
+                .padding(.top, 22)
                 .staggered(1, unhurried: true)
-            Text("A few keys worth knowing:")
-                .font(.ui(size: 14))
-                .foregroundStyle(palette.inkMuted)
+            Text("A few shortcuts worth knowing:")
+                .font(.ui(size: 15))
+                .foregroundStyle(Brand.inkSoft)
+                .shadow(color: Brand.textShadow, radius: 5, y: 1)
                 .padding(.top, 8)
                 .staggered(2, unhurried: true)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 tip("⌘T", "New tab. Press it again to start \(agentName)")
                 tip("⌥⌘T", "Switch a tab between terminal and chat")
                 tip("⇧⌘N", "Start an agent on its own branch")
-                tip("⌘1 – ⌘9", "Jump to an Active project")
+                tip("⌘1 – ⌘9", "Jump to a project in the sidebar")
+                tip("⌘K", "Go to any project or action by name")
+                tip("⌘/", "See every keyboard shortcut")
             }
             .padding(20)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface.opacity(0.7)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.hairline))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).fill(Brand.glass))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous).strokeBorder(Brand.glassEdge))
             .padding(.top, 22)
             .staggered(3, unhurried: true)
             Text("Workbench shares anonymous counts of what you use to help improve it. Never your code, prompts, or project names. You can turn this off in Settings > General.")
                 .font(.ui(size: 11))
-                .foregroundStyle(palette.inkMuted)
+                .foregroundStyle(Brand.inkSoft)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
                 .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: Brand.textShadow, radius: 5, y: 1)
                 .padding(.top, 18)
                 .staggered(4, unhurried: true)
-            Button(action: finish) {
-                Text(projectName.map { "Open \($0)" } ?? "Start Using Workbench")
-                    .font(.ui(size: 15, weight: .semibold))
-                    .foregroundStyle(continueButton.ink)
-                    .padding(.horizontal, 30)
-                    .frame(height: 44)
-                    .background(Capsule().fill(continueButton.fill).shadow(color: palette.accent.opacity(0.4), radius: 16, y: 6))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(PressButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .padding(.top, 32)
-            .staggered(5, unhurried: true)
+            BrandButton(title: projectName.map { "Open \($0)" } ?? "Start Using Workbench", action: finish)
+                .padding(.top, 30)
+                .staggered(5, unhurried: true)
         }
         .padding(40)
         .onAppear {
@@ -1291,13 +1406,14 @@ private struct DoneStep: View {
         GridRow {
             Text(keys)
                 .font(.ui(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Brand.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(palette.ink.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Brand.ink.opacity(0.14)))
                 .gridColumnAlignment(.trailing)
             Text(text)
                 .font(.ui(size: 13))
-                .foregroundStyle(palette.ink.opacity(0.85))
+                .foregroundStyle(Brand.ink.opacity(0.9))
         }
     }
 }

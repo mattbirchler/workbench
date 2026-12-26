@@ -30,13 +30,17 @@ public struct TurnChangesCard: View {
     @Environment(\.chatTurnStyle) private var style
     @Environment(\.turnReview) private var actions
     public let changes: TurnChanges
+    /// False to leave out the files and keep the totals, where Review
+    /// opens them.
+    let listsFiles: Bool
     @State private var showsAll = false
 
     /// Files shown before the rest fold away.
     static let foldsAfter = 6
 
-    public init(changes: TurnChanges) {
+    public init(changes: TurnChanges, listsFiles: Bool = true) {
         self.changes = changes
+        self.listsFiles = listsFiles
     }
 
     private var shown: [TurnChanges.File] {
@@ -48,23 +52,26 @@ public struct TurnChangesCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Rectangle().fill(palette.hairline).frame(height: 1)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(shown) { file in
-                    TurnFileRow(changes: changes, file: file)
-                }
-                if shown.count < changes.files.count {
-                    Button("Show all \(changes.files.count) files") {
-                        withAnimation(.snappy(duration: 0.2)) { showsAll = true }
+            // Without a Review button, the files are the only way in.
+            if listsFiles || actions?.reviewAll == nil {
+                Rectangle().fill(palette.hairline).frame(height: 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(shown) { file in
+                        TurnFileRow(changes: changes, file: file)
                     }
-                    .buttonStyle(.pressable)
-                    .font(fonts.text)
-                    .foregroundStyle(StepColors.link)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
+                    if shown.count < changes.files.count {
+                        Button("Show all \(changes.files.count) files") {
+                            withAnimation(.snappy(duration: 0.2)) { showsAll = true }
+                        }
+                        .buttonStyle(.pressable)
+                        .font(fonts.text)
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                    }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
             if let note = changes.incompleteNote {
                 Text(note)
                     .font(fonts.caption)
@@ -82,7 +89,7 @@ public struct TurnChangesCard: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "plusminus")
+            Image(benchSymbol: "plusminus")
                 .font(.system(size: 11 * fonts.scale, weight: .semibold))
                 .foregroundStyle(palette.ink.opacity(0.75))
                 .frame(width: 14)
@@ -153,14 +160,14 @@ private struct TurnFileRow: View {
             actions?.openFile(changes, file)
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: file.isNewFile ? "doc.badge.plus" : "pencil")
+                Image(benchSymbol: file.isNewFile ? "doc.badge.plus" : "pencil")
                     .font(.system(size: 11 * fonts.scale, weight: .medium))
                     .foregroundStyle(palette.ink.opacity(0.75))
                     .frame(width: 14)
                     .accessibilityHidden(true)
                 Text(file.fileName)
                     .font(fonts.mono)
-                    .foregroundStyle(StepColors.link)
+                    .foregroundStyle(palette.code)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)

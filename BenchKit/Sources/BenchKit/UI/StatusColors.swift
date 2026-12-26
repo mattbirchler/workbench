@@ -62,9 +62,11 @@ public enum StatusColors {
     public static let modified = Pair(light: 0xA06A00, dark: 0xE5B740)
     /// Work on another Mac, or a renamed file.
     public static let remote = Pair(light: 0x2F6FB5, dark: 0x7DB4F0)
+    /// A merged pull request or branch.
+    public static let merged = Pair(light: 0x8250DF, dark: 0xB392F0)
 
     public static let all: [(name: String, pair: Pair)] = [
-        ("waiting", waiting), ("working", working), ("done", done), ("failed", failed), ("modified", modified), ("remote", remote),
+        ("waiting", waiting), ("working", working), ("done", done), ("failed", failed), ("modified", modified), ("remote", remote), ("merged", merged),
     ]
 
     /// The WCAG contrast ratio between two colors, from 1 to 21.

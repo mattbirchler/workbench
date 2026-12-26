@@ -263,7 +263,7 @@ nonisolated enum FileReader {
     /// Text past this is too slow to show and rarely worth reading here.
     static let textLimit = 2 << 20
     static let imageLimit = 16 << 20
-    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "tif", "bmp", "ico", "icns"]
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "heif", "avif", "webp", "tiff", "tif", "bmp", "ico", "icns"]
 
     static func read(_ url: URL, imageLimit: Int = imageLimit) -> FileContent {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return .missing }

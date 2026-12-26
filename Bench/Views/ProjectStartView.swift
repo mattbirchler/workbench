@@ -23,6 +23,8 @@ struct ProjectStartView<Icon: View>: View {
         var shortcut: String?
         var tint: Color?
         var monospaced = false
+        /// What the tile's tooltip says, when the title is shortened.
+        var help: String?
         var run: () -> Void
     }
 
@@ -60,26 +62,33 @@ struct ProjectStartView<Icon: View>: View {
         ZStack {
             palette.canvas
             glow
+            ForestHint(palette: palette, tint: tint ?? palette.accent)
             GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     header
-                    startButton
-                        .padding(.top, 28)
-                    if !actions.isEmpty {
-                        // Room for the chips on one line where the pane has
-                        // it, wider than the column the rest keeps to.
-                        actionRow
-                            .frame(width: max(200, min(620, proxy.size.width - 64)))
-                            .padding(.top, 14)
+                    // One column: the big button, the other ways to start
+                    // as a grid of equal tiles, then the recent list, all
+                    // the same width.
+                    // The buttons draw in the page's own palette.
+                    Group {
+                        startButton
+                            .padding(.top, 28)
+                        if !actions.isEmpty || !shortcuts.isEmpty {
+                            actionGrid
+                                .padding(.top, 12)
+                        }
                     }
-                    if !shortcuts.isEmpty || editsShortcuts {
-                        shortcutRow
-                            .padding(.top, 8)
-                    }
+                    .environment(\.companionPalette, palette)
                     if let recents, !recents.isEmpty {
                         recentList(recents)
-                            .padding(.top, 44)
+                            .padding(.top, 40)
+                    } else if editsShortcuts {
+                        HStack {
+                            Spacer()
+                            editShortcutsButton
+                        }
+                        .padding(.top, 8)
                     }
                 }
                 .frame(maxWidth: 460)
@@ -118,7 +127,7 @@ struct ProjectStartView<Icon: View>: View {
             if branch != nil || place != nil {
                 HStack(spacing: 10) {
                     if let branch {
-                        Label(branch, systemImage: "arrow.triangle.branch")
+                        Label(branch, benchSymbol: "arrow.triangle.branch")
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -136,7 +145,7 @@ struct ProjectStartView<Icon: View>: View {
     private var startButton: some View {
         Button(action: start) {
             HStack(spacing: 8) {
-                Image(systemName: agentSymbol)
+                BenchIcon(agentSymbol)
                     .font(.ui(size: 13, weight: .semibold))
                 Text("Start \(agentName)")
                     .font(.ui(size: 14, weight: .semibold))
@@ -146,76 +155,77 @@ struct ProjectStartView<Icon: View>: View {
                         .opacity(0.65)
                 }
             }
-            .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, 22)
-            .frame(height: 40)
-            .background(Capsule().fill(Theme.accent.gradient).shadow(color: .black.opacity(0.22), radius: 12, y: 5))
-            .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle())
+        .buttonStyle(.prominent(.hero, fullWidth: true))
     }
 
-    /// Wraps onto a second line when the chips don't fit side by side.
-    private var actionRow: some View {
-        FlowLayout(spacing: 8) {
+    /// Two equal columns, so the tiles line up whatever their labels say.
+    private var actionGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             ForEach(actions) { action in
-                Button(action: action.run) { chip(action) }
-                    .buttonStyle(PressButtonStyle())
+                Button(action: action.run) { tile(action) }
+                    .buttonStyle(tileStyle)
+                    .help(action.help ?? action.title)
+                    .accessibilityLabel(action.help ?? action.title)
             }
-        }
-    }
-
-    private var shortcutRow: some View {
-        FlowLayout(spacing: 8) {
             ForEach(shortcuts) { action in
-                Button(action: action.run) { chip(action) }
-                    .buttonStyle(PressButtonStyle())
+                Button(action: action.run) { tile(action) }
+                    .buttonStyle(tileStyle)
                     .help("New tab running \(action.title)")
             }
-            if editsShortcuts {
-                Button {
-                    store.settingsSection = .shortcuts
-                } label: {
-                    Text("Edit Shortcuts…")
-                        .font(.ui(size: 12, weight: .medium))
-                        .foregroundStyle(palette.inkMuted)
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-            }
         }
     }
 
-    private func chip(_ action: Action) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: action.symbol)
+    private var editShortcutsButton: some View {
+        Button {
+            store.settingsSection = .shortcuts
+        } label: {
+            Text("Edit Shortcuts…")
+                .font(.ui(size: 11, weight: .medium))
+                .foregroundStyle(palette.inkMuted)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+    }
+
+    /// A start option: its icon and name on the left, its keyboard
+    /// shortcut on the right edge, where every tile keeps it.
+    private func tile(_ action: Action) -> some View {
+        HStack(spacing: 8) {
+            BenchIcon(action.symbol)
                 .font(.ui(size: 11, weight: .semibold))
                 .foregroundStyle(action.tint ?? palette.ink.opacity(0.85))
+                .frame(width: 16)
             Text(action.title)
                 .font(.ui(size: 12, weight: .medium, design: action.monospaced ? .monospaced : .default))
                 .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
             if let shortcut = action.shortcut {
                 Text(shortcut)
                     .font(.ui(size: 11))
                     .foregroundStyle(palette.inkMuted.opacity(0.8))
+                    .fixedSize()
             }
         }
         .foregroundStyle(palette.ink.opacity(0.85))
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-        .background(Capsule().fill(palette.ink.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(palette.hairline))
-        .contentShape(Capsule())
+    }
+
+    /// The tiles are the start button's quieter partners, a size down.
+    private var tileStyle: BenchButtonStyle {
+        .secondary(.large, fullWidth: true)
     }
 
     private func recentList(_ recents: [Recent]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Pick up where you left off")
-                .font(.ui(size: 11, weight: .semibold))
-                .foregroundStyle(palette.inkMuted)
-                .padding(.leading, 4)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Pick up where you left off")
+                    .font(.ui(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.inkMuted)
+                Spacer()
+                if editsShortcuts { editShortcutsButton }
+            }
+            .padding(.horizontal, 4)
             VStack(spacing: 0) {
                 ForEach(Array(recents.prefix(4).enumerated()), id: \.element.id) { index, recent in
                     if index > 0 {
@@ -224,9 +234,9 @@ struct ProjectStartView<Icon: View>: View {
                     RecentRow(recent: recent, palette: palette) { resume(recent) }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surface.opacity(0.7)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(palette.surface.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(palette.hairline))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         }
     }
 }
@@ -294,54 +304,6 @@ private struct TightLabel: LabelStyle {
             configuration.icon.font(.ui(size: 10, weight: .semibold))
             configuration.title
         }
-    }
-}
-
-/// Lays its views out in centered rows, wrapping when a row is full.
-private struct FlowLayout: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(for: subviews, width: proposal.width ?? .infinity)
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
-        return CGSize(width: rows.map(\.width).max() ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(for: subviews, width: bounds.width) {
-            var x = bounds.midX - row.width / 2
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: .unspecified)
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private struct Row {
-        var indices: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func rows(for subviews: Subviews, width: CGFloat) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            if needed > width, !row.indices.isEmpty {
-                rows.append(row)
-                row = Row()
-            }
-            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            row.height = max(row.height, size.height)
-            row.indices.append(index)
-        }
-        if !row.indices.isEmpty { rows.append(row) }
-        return rows
     }
 }
 

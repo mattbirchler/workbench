@@ -63,8 +63,9 @@ final class PullRequests {
     /// with the project's id and the prompt to send Claude.
     @ObservationIgnored var onReadyToMerge: ((UUID, String) -> Void)?
     /// Called once a PR is seen merged, with the repo's own project (a
-    /// worktree's parent) and its name.
-    @ObservationIgnored var onMerged: ((UUID, String, PullRequestInfo) -> Void)?
+    /// worktree's parent) and its name. `justNow` is true when it was
+    /// open a moment ago, and false for a merge found already done at launch.
+    @ObservationIgnored var onMerged: ((UUID, String, PullRequestInfo, _ justNow: Bool) -> Void)?
 
     private struct Entry {
         var root: URL
@@ -81,16 +82,21 @@ final class PullRequests {
     }
     @ObservationIgnored private var entries: [UUID: Entry] = [:]
     @ObservationIgnored private var inFlight: Set<UUID> = []
+    /// Waiting for a free slot, oldest first.
+    @ObservationIgnored private var queued: [UUID] = []
+    /// How many `gh` calls run at once. Coming back to the app with dozens
+    /// of branches used to start one per branch, all together.
+    private static let maxInFlight = 3
     @ObservationIgnored private var timer: Timer?
 
-    nonisolated static var ghPath: String? { Tools.path("gh") }
+    nonisolated static var ghPath: String? { GitHubCLI.path }
 
     init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 15) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshStale() }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshStale(force: true) }
+            MainActor.assumeIsolated { self?.refreshStale(comingBack: true) }
         }
     }
 
@@ -116,8 +122,11 @@ final class PullRequests {
         guard let branch, branch != baseRef?.split(separator: "/").last.map(String.init) else {
             leaveBranch(project.id)
             entries[project.id] = nil
-            info[project.id] = nil
-            mergeWhenReady[project.id] = nil
+            // Writing nil over nil still tells every view that reads these
+            // to redraw, and this runs for each project on its base branch
+            // whenever its git status refreshes.
+            if info[project.id] != nil { info[project.id] = nil }
+            if mergeWhenReady[project.id] != nil { mergeWhenReady[project.id] = nil }
             return
         }
         if entries[project.id]?.branch == branch { return }
@@ -157,22 +166,29 @@ final class PullRequests {
         // On launch every merged branch shows up as new. Only recent merges
         // can still be deploying.
         if old == nil, new.mergedAt.map({ Date.now.timeIntervalSince($0) > 30 * 60 }) ?? true { return }
-        onMerged?(entry.homeID, entry.repoName, new)
+        onMerged?(entry.homeID, entry.repoName, new, old != nil)
     }
 
     /// Re-checks every minute, or every 15 seconds while checks are running
     /// or a new PR's checks haven't shown up yet. In the background, only
     /// those are followed, so Bench can say when checks finish (and merge
     /// one that's waiting).
-    private func refreshStale(force: Bool = false) {
+    /// Coming back to the app checks anything older than half a minute,
+    /// so a quick switch away and back doesn't ask GitHub about every
+    /// branch again.
+    private func refreshStale(comingBack: Bool = false) {
         let active = NSApp.isActive
-        for (id, entry) in entries {
+        // Running checks first, since they're the ones likely to change.
+        let order = entries.sorted { a, b in
+            (info[a.key]?.checks == .pending ? 0 : 1) < (info[b.key]?.checks == .pending ? 0 : 1)
+        }
+        for (id, entry) in order {
             let awaited = info[id].map { $0.state == .open && $0.checks == .none } ?? true
             let running = info[id]?.checks == .pending
                 || (awaited && Date.now.timeIntervalSince(entry.changed) < 3 * 60)
             guard active || running else { continue }
-            let interval: TimeInterval = running ? 15 : 60
-            if force || entry.checked.map({ Date.now.timeIntervalSince($0) >= interval }) ?? true {
+            let interval: TimeInterval = comingBack ? 30 : running ? 15 : 60
+            if entry.checked.map({ Date.now.timeIntervalSince($0) >= interval }) ?? true {
                 fetch(id)
             }
         }
@@ -180,12 +196,18 @@ final class PullRequests {
 
     private func fetch(_ id: UUID) {
         guard let entry = entries[id], !inFlight.contains(id), let gh = Self.ghPath else { return }
+        guard inFlight.count < Self.maxInFlight else {
+            if !queued.contains(id) { queued.append(id) }
+            return
+        }
+        queued.removeAll { $0 == id }
         inFlight.insert(id)
         Task.detached(priority: .utility) {
             let result = Self.load(gh: gh, root: entry.root, branch: entry.branch)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 inFlight.remove(id)
+                while inFlight.count < Self.maxInFlight, !queued.isEmpty { fetch(queued.removeFirst()) }
                 // Ignore answers for a branch we've since moved off.
                 guard entries[id]?.branch == entry.branch else { return }
                 entries[id]?.checked = .now

@@ -25,11 +25,12 @@ struct KeyboardShortcutsView: View {
                 Key(action: "Overview", keys: "⇧⌘O"),
                 Key(action: "Add a project", keys: "⌘O"),
                 Key(action: "Open the project in your editor", keys: "⇧⌘E"),
+                Key(action: "Open the project in its own window, or move it back", keys: "⌃⌘N"),
                 Key(action: "New tab", keys: "⌘T"),
                 Key(action: "New agent tab", keys: "⌘T twice"),
                 Key(action: "New shell tab", keys: "⇧⌘T"),
                 Key(action: "New browser tab", keys: "⌃⌘T"),
-                Key(action: "Close tab", keys: "⌘W"),
+                Key(action: "Close tab, or the window if it has none", keys: "⌘W"),
                 Key(action: "Save a file you've edited", keys: "⌘S"),
                 Key(action: "Next and previous tab", keys: "⇧⌘] and ⇧⌘["),
                 Key(action: "Step through tabs", keys: "⌃⇥ and ⌃⇧⇥"),
@@ -40,6 +41,7 @@ struct KeyboardShortcutsView: View {
                 Key(action: "Past sessions", keys: "⌘Y"),
             ]),
             Group(title: "Talking to your agent", keys: [
+                Key(action: "Type to your agent", keys: "⌘I"),
                 Key(action: "Send", keys: "Return"),
                 Key(action: "New line", keys: "⇧Return"),
                 Key(action: "Send now, even while the agent is busy", keys: "⌃Return"),
@@ -85,11 +87,7 @@ struct KeyboardShortcutsView: View {
             VStack(alignment: .leading, spacing: 22) {
                 ForEach(Self.groups) { group in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(group.title)
-                            .font(.ui(size: Theme.TypeScale.meta, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                            .accessibilityAddTraits(.isHeader)
+                        SectionHeader(group.title)
                         VStack(spacing: 0) {
                             ForEach(group.keys) { key in
                                 HStack(alignment: .firstTextBaseline, spacing: 16) {

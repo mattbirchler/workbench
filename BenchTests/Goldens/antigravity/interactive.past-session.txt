@@ -1,0 +1,4 @@
+id: interactive
+agent: antigravity
+first prompt: Run the shell command: echo one
+last prompt: Never mind, just say done.

@@ -39,3 +39,8 @@ private let folders = ["/Users/me/.claude/projects", "/Users/me/.claude-work/pro
     #expect(TranscriptOwner.index(of: "/a/projects/inner/projects/1.jsonl", amongProjectFolders: nested) == 1)
     #expect(TranscriptOwner.index(of: "/a/projects/2.jsonl", amongProjectFolders: nested) == 0)
 }
+
+@Test func theModelIsTheOneThatDidMostOfTheWork() throws {
+    let output = #"{"type":"result","is_error":false,"result":"Done.","modelUsage":{"claude-haiku-5-5":{"costUSD":0.01},"claude-opus-5-5":{"costUSD":1.2}}}"#
+    #expect(try #require(BackgroundReply.parse(output)).model == "claude-opus-5-5")
+}

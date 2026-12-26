@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import BenchKit
 import WebKit
 
 /// Keeps one web page per browser tab, so switching tabs doesn't reload it
@@ -15,6 +16,16 @@ final class PreviewPages {
 
     private var pages: [UUID: WebPage] = [:]
     private var zooms: [UUID: Double] = [:]
+    /// For tabs on an HTML file on this Mac: the file as the page has it,
+    /// so the tab can reload when the file changes, even while it was out
+    /// of sight.
+    @ObservationIgnored private var edits: [UUID: LocalPageEdits] = [:]
+    @ObservationIgnored private var consoles: [UUID: PageConsole] = [:]
+    /// Which agent is clicking and typing in each tab, for the tab's bar.
+    let driving = PageDriving()
+    /// Whether agents may click and type in each tab, and the question
+    /// asked when that isn't settled.
+    let permissions = PagePermissions()
     private(set) var addressFocus: AddressFocus?
     /// Opens a page a link asked for in a tab of its own, after the tab
     /// the link was in. Set at launch.
@@ -22,7 +33,14 @@ final class PreviewPages {
 
     func page(for tabID: UUID, url: URL?) -> WebPage {
         if let page = pages[tabID] { return page }
-        let page = WebPage(navigationDecider: BrowserNavigation { [weak self] url in
+        // What the page logs and throws is kept, for `bench page console`.
+        var configuration = WebPage.Configuration()
+        let console = PageConsole()
+        console.attach(to: &configuration)
+        consoles[tabID] = console
+        // Clicking or typing in the page yourself takes it back from an agent.
+        PageInputWatcher { [weak self] in self?.driving.takeOver(tabID) }.attach(to: &configuration)
+        let page = WebPage(configuration: configuration, navigationDecider: BrowserNavigation { [weak self] url in
             self?.openInNewTab?(url, tabID)
         })
         // Inspect Element in the page's menu: these are often dev servers.
@@ -32,8 +50,26 @@ final class PreviewPages {
         return page
     }
 
+    /// Which view has each tab's page in it now (see `HeldWebView`).
+    private var holders: [UUID: UUID] = [:]
+
+    func holder(of tabID: UUID) -> UUID? { holders[tabID] }
+
+    /// Takes a tab's page for a view, if no other view has it.
+    func hold(_ tabID: UUID, for view: UUID) {
+        if holders[tabID] == nil { holders[tabID] = view }
+    }
+
+    /// Lets a tab's page go, once the view that had it is gone.
+    func letGo(_ tabID: UUID, from view: UUID) {
+        if holders[tabID] == view { holders[tabID] = nil }
+    }
+
     /// A tab's page, if the tab has been on screen to make one.
     func existing(_ tabID: UUID) -> WebPage? { pages[tabID] }
+
+    /// What a tab's page has logged, once the tab has a page.
+    func console(for tabID: UUID) -> PageConsole? { consoles[tabID] }
 
     /// The address a tab's page is on now, after any links followed.
     func currentURL(for tabID: UUID) -> URL? { pages[tabID]?.url }
@@ -46,8 +82,37 @@ final class PreviewPages {
         for id in pages.keys where !tabIDs.contains(id) {
             pages[id]?.stopLoading()
             pages[id] = nil
+            consoles[id] = nil
+            driving.forget(id)
+            permissions.forget(id)
             zooms[id] = nil
+            holders[id] = nil
+            edits[id] = nil
         }
+    }
+
+    // MARK: Local pages
+
+    /// A tab started loading a page: when it's an HTML file on this Mac,
+    /// the file as it is now is what the page will show.
+    func noteLoading(_ tabID: UUID, url: URL?) {
+        guard let file = LocalPageEdits.file(for: url) else {
+            edits[tabID] = nil
+            return
+        }
+        if edits[tabID]?.file == file {
+            edits[tabID]?.load(FileStamp(file))
+        } else {
+            edits[tabID] = LocalPageEdits(file: file, loaded: FileStamp(file))
+        }
+    }
+
+    /// One look at a tab's file. True when the page should reload now.
+    func lookForEdits(_ tabID: UUID, file: URL) -> Bool {
+        var tracked = edits[tabID].flatMap { $0.file == file ? $0 : nil } ?? LocalPageEdits(file: file, loaded: FileStamp(file))
+        let reload = tracked.look(FileStamp(file))
+        edits[tabID] = tracked
+        return reload
     }
 
     // MARK: Zoom
@@ -156,8 +221,21 @@ struct PreviewView: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            DrivingBar(driving: previews.driving, tabID: tabID)
             content
+                .overlay(alignment: .top) {
+                    if let request = previews.permissions.asking[tabID] {
+                        PagePermissionCard(request: request) { answer in
+                            previews.permissions.answer(tabID, answer, project: store.rootID(of: projectID))
+                        }
+                        .padding(.top, 14)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
         }
+        .animation(Theme.Motion.state, value: previews.permissions.asking[tabID])
+        .animation(Theme.Motion.state, value: previews.driving.drivers[tabID]?.name)
+        .animation(Theme.Motion.state, value: previews.driving.tookOver[tabID])
         .onAppear {
             address = shortAddress
             // An empty tab is waiting for an address.
@@ -177,10 +255,47 @@ struct PreviewView: View {
         }
         .onChange(of: page.title) { noteWhereThePageIs() }
         .onChange(of: page.isLoading) { _, loading in
+            if loading { previews.noteLoading(tabID, url: page.url) }
             // Going anywhere else, by a link or Back, leaves a failure behind.
             if loading, destination == nil { failure = nil }
             if !loading, previews.zoom(of: tabID) != 1 { previews.applyZoom(tabID) }
         }
+        // A page an agent is writing updates as the file changes.
+        .task(id: LocalPageEdits.file(for: page.url)) {
+            guard let file = LocalPageEdits.file(for: page.url) else { return }
+            await followEdits(to: file)
+        }
+    }
+
+    // MARK: Live reload
+
+    /// How often an HTML file on this Mac is looked at while its tab is
+    /// on screen. A change shows after two looks.
+    static let editLookInterval: Duration = .milliseconds(250)
+
+    /// Reloads the page each time its file changes and then holds still,
+    /// for as long as the tab is on screen and on that file.
+    private func followEdits(to file: URL) async {
+        while !Task.isCancelled {
+            await Attention.shared.untilOnScreen()
+            if !page.isLoading, failure == nil, previews.lookForEdits(tabID, file: file) {
+                await reloadKeepingPlace()
+            }
+            try? await Task.sleep(for: Self.editLookInterval)
+        }
+    }
+
+    /// Reloads the page and scrolls back to where it was, so watching a
+    /// long page being written doesn't mean finding your place again.
+    private func reloadKeepingPlace() async {
+        let place = (try? await page.callJavaScript("return [window.scrollX, window.scrollY]")) as? [Double]
+        do {
+            for try await _ in page.reload() {}
+        } catch {
+            return
+        }
+        guard let place, place.count == 2, place != [0, 0] else { return }
+        _ = try? await page.callJavaScript("window.scrollTo(x, y)", arguments: ["x": place[0], "y": place[1]])
     }
 
     // MARK: Page
@@ -194,16 +309,17 @@ struct PreviewView: View {
             message(symbol: "globe", title: "Search or enter an address",
                     detail: "Type a site, a search, or just a port number for a server on this Mac.") { EmptyView() }
         } else {
-            WebView(page)
-                .webViewBackForwardNavigationGestures(.enabled)
-                .findNavigator(isPresented: $finding)
-                .replaceDisabled()
+            HeldWebView(page: page, tabID: tabID) {
+                $0.webViewBackForwardNavigationGestures(.enabled)
+                    .findNavigator(isPresented: $finding)
+                    .replaceDisabled()
+            }
         }
     }
 
     private func message(symbol: String, title: String, detail: String, @ViewBuilder action: () -> some View) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.tertiary)
                 .padding(.bottom, 4)
@@ -227,13 +343,25 @@ struct PreviewView: View {
         HStack(spacing: 4) {
             button("chevron.left", help: "Back (⌘[)", disabled: !page.canGoBack) { page.goBack() }
             button("chevron.right", help: "Forward", disabled: !page.canGoForward) { page.goForward() }
-            if page.isLoading {
-                button("xmark", help: "Stop") { page.stopLoading() }
-            } else {
-                button("arrow.clockwise", help: "Reload (⌘R)", disabled: currentURL == nil) {
-                    if let failure { load(failure.url) } else { page.reload() }
+            // One button that changes its mark, so a quick local page
+            // doesn't make the control blink out and back.
+            button(page.isLoading ? "xmark" : "arrow.clockwise", help: page.isLoading ? "Stop" : "Reload (⌘R)",
+                   disabled: !page.isLoading && currentURL == nil) {
+                if page.isLoading { page.stopLoading() } else { reload() }
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .animation(Theme.Motion.state, value: page.isLoading)
+            // ⌘R only ever reloads, and only once the page has loaded, as
+            // before: it's its own unseen button, so it never means Stop.
+            .background {
+                if !page.isLoading {
+                    Button("Reload", action: reload)
+                        .keyboardShortcut("r")
+                        .disabled(currentURL == nil)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
                 }
-                .keyboardShortcut("r")
             }
 
             addressField
@@ -243,7 +371,7 @@ struct PreviewView: View {
                 button("house", help: "Back to \(BrowserAddress.display(home))", disabled: currentURL == home) { load(home) }
             }
             button("safari", help: "Open in your browser", disabled: currentURL == nil) {
-                if let url = currentURL { NSWorkspace.shared.open(url) }
+                if let url = currentURL { WebLinks.openInBrowser(url) }
             }
         }
         .padding(.horizontal, 8)
@@ -268,7 +396,7 @@ struct PreviewView: View {
                 // The site and its lock; a click turns it into the field.
                 HStack(spacing: 5) {
                     if let mark = securityMark {
-                        Image(systemName: mark.symbol)
+                        Image(benchSymbol: mark.symbol)
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(mark.warns ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
                             .help(mark.help)
@@ -284,10 +412,10 @@ struct PreviewView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 24)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(editingAddress ? 0.04 : 0.06)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Color.primary.opacity(editingAddress ? 0.04 : 0.06)))
         .overlay {
             if editingAddress {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())
@@ -302,7 +430,10 @@ struct PreviewView: View {
             Rectangle()
                 .fill(Theme.accent)
                 .frame(width: proxy.size.width * max(0.08, page.estimatedProgress))
-                .animation(.easeOut(duration: 0.2), value: page.estimatedProgress)
+                // Forward only. A load starts at a tenth, and the line is
+                // put there at once: easing back to it from the last
+                // page's full width made the line run backwards first.
+                .animation(page.estimatedProgress > 0.11 ? .easeOut(duration: 0.2) : nil, value: page.estimatedProgress)
         }
         .frame(height: 2)
         .opacity(page.isLoading ? 1 : 0)
@@ -322,14 +453,18 @@ struct PreviewView: View {
             .accessibilityHidden(true)
     }
 
+    private func reload() {
+        if let failure { load(failure.url) } else { page.reload() }
+    }
+
     private func button(_ symbol: String, help: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            BenchIcon(symbol)
                 .font(.ui(size: 12, weight: .medium))
                 .frame(width: 24, height: 22)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.borderlessIcon)
         .disabled(disabled)
         .help(help)
     }
@@ -419,5 +554,185 @@ struct PreviewView: View {
         guard let url = page.url else { return }
         let title = artifactTitle(url) ?? (page.title.isEmpty ? BrowserAddress.display(url) : page.title)
         store.notePage(url: url, title: title, tab: tabID, in: projectID)
+    }
+}
+
+/// Across the top of a browser tab's page while an agent is clicking and
+/// typing in it: who, what it's doing, and two ways to make it stop. After
+/// you take the tab back, it says so until you give it back.
+struct DrivingBar: View {
+    let driving: PageDriving
+    let tabID: UUID
+
+    var body: some View {
+        if let driver = driving.drivers[tabID] {
+            bar {
+                Circle()
+                    .fill(Theme.Status.working)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text("\(driver.name) is using this tab")
+                    .font(.ui(size: 12, weight: .semibold))
+                Text(driver.step)
+                    .font(.ui(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .contentTransition(.opacity)
+                    .animation(Theme.Motion.state, value: driver.step)
+                Spacer(minLength: 8)
+                Button("Take Over") { driving.takeOver(tabID) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+                    .help("\(driver.name) stops clicking and typing here. The page stays as it is.")
+                Button("Stop") { driving.stop(tabID) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+                    .help("Interrupt \(driver.name), as Escape does")
+            }
+        } else if let name = driving.tookOver[tabID] {
+            bar {
+                Text("You took over this tab")
+                    .font(.ui(size: 12, weight: .semibold))
+                Text("\(name) won't click or type here until you give it back.")
+                    .font(.ui(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Give Back") { driving.giveBack(tabID) }
+                    .buttonStyle(.secondary)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func bar(@ViewBuilder content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) { content() }
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(Theme.Status.working.opacity(0.10))
+            Divider()
+        }
+        .transition(.opacity)
+    }
+}
+
+/// Asks whether an agent may click and type in this browser tab.
+struct PagePermissionCard: View {
+    let request: PagePermissions.Request
+    let answer: (PagePermissions.Answer) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(request.agent) wants to use this browser tab")
+                    .font(.ui(size: 13, weight: .semibold))
+                Text(request.site)
+                    .font(.ui(size: 12).monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Text(request.offersAlways
+                 ? "It can look at the page, click and type. You can take over at any time."
+                 : "It can look at the page, click and type. This isn't a local page, so it may be signed in as you, and a page can hold text written to steer an agent. You can take over at any time.")
+                .font(.ui(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Deny") { answer(.deny) }
+                    .buttonStyle(.secondary)
+                    .keyboardShortcut(.cancelAction)
+                Spacer(minLength: 8)
+                if request.offersAlways {
+                    Button("Always for \(request.projectName)") { answer(.always) }
+                        .buttonStyle(.secondary)
+                }
+                Button("Allow Once") { answer(.once) }
+                    .buttonStyle(.prominent)
+            }
+            .padding(.top, 2)
+        }
+        .padding(14)
+        .frame(width: 400)
+        .background(TerminalTheme.shared.canvas, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Fill.hairline))
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(request.agent) wants to use this browser tab")
+    }
+}
+
+extension PreviewPages {
+    /// What agents are doing in browser tabs, for their own conversations
+    /// and for paired devices: a question first, else who's using the tab.
+    var activity: [PageActivity] {
+        var list = permissions.asking.map { tab, request in
+            PageActivity(id: tab, agentTab: request.agentTab, agent: request.agent, site: request.site,
+                         projectName: request.projectName, asks: true, offersAlways: request.offersAlways)
+        }
+        for (tab, driver) in driving.drivers where permissions.asking[tab] == nil {
+            list.append(PageActivity(id: tab, agentTab: driver.agentTab, agent: driver.name, site: driver.site, projectName: "", step: driver.step))
+        }
+        return list.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    /// An answer from a conversation or a paired device.
+    func answer(_ tab: UUID, _ answer: PageAnswer) {
+        guard let request = permissions.asking[tab] else { return }
+        permissions.answer(tab, answer == .always ? .always : answer == .once ? .once : .deny, project: request.projectID)
+    }
+}
+
+/// A tab's page in a web view, one view at a time.
+///
+/// A page can be in only one web view, and WebKit stops the app when a
+/// second is made for it while the first still stands. That can happen
+/// whenever the tab's place in the window changes: split or unsplit, or
+/// its project moved to another window, where the new window's views are
+/// made before the old one's are taken down. So each view asks for the
+/// page, and waits its turn: the web view is made only once the view
+/// that had the page has really gone, which the marker beside it reports.
+private struct HeldWebView<Content: View>: View {
+    @Environment(PreviewPages.self) private var previews
+    let page: WebPage
+    let tabID: UUID
+    @ViewBuilder let modified: (WebView) -> Content
+    @State private var id = UUID()
+
+    var body: some View {
+        let holder = previews.holder(of: tabID)
+        ZStack {
+            if holder == id { modified(WebView(page)) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // There from the start, so a view taken down between asking for
+        // the page and showing it still lets the page go.
+        .background(GoneMarker { [previews, tabID, id] in previews.letGo(tabID, from: id) })
+        .onAppear { previews.hold(tabID, for: id) }
+        .onChange(of: holder) { _, holder in
+            if holder == nil { previews.hold(tabID, for: id) }
+        }
+    }
+}
+
+/// Says when the views it sits among have been taken down. They go
+/// together, in one pass, so the word is sent after that pass is over.
+private struct GoneMarker: NSViewRepresentable {
+    let gone: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(gone: gone) }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        let gone = coordinator.gone
+        DispatchQueue.main.async { gone() }
+    }
+
+    final class Coordinator {
+        let gone: () -> Void
+        init(gone: @escaping () -> Void) { self.gone = gone }
     }
 }

@@ -1,0 +1,115 @@
+[
+  {
+    "at" : 1796864920000,
+    "id" : "step-0",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Do these steps in order, one tool call at a time: 1) Read hello.py. 2) Edit hello.py so greet returns 'Hi, ' instead of 'Hello, '. 3) Create a new file notes.txt containing two lines: 'first' and 'second'. 4) Run the shell command: python3 hello.py. 5) Run the shell command: ls no-such-file (it will fail, that's expected). 6) Search the project files for the text 'greet'. Then summarize what you did in two sentences."
+  },
+  {
+    "at" : 1796864920000,
+    "detail" : "/Users/me/fixture-app/hello.py",
+    "id" : "step-2/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Reading hello.py",
+    "toolName" : "Read",
+    "toolUseID" : "step-2/call"
+  },
+  {
+    "at" : 1796864922000,
+    "detail" : "/Users/me/fixture-app/hello.py",
+    "edit" : {
+      "added" : [
+        "    return \"Hi, \" + name"
+      ],
+      "addedCount" : 1,
+      "isNewFile" : false,
+      "removed" : [
+        "    return \"Hello, \" + name"
+      ],
+      "removedCount" : 1
+    },
+    "id" : "step-4/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Editing hello.py",
+    "toolName" : "Edit",
+    "toolUseID" : "step-4/call"
+  },
+  {
+    "at" : 1796864923000,
+    "detail" : "/Users/me/fixture-app/notes.txt",
+    "edit" : {
+      "added" : [
+        "first",
+        "second"
+      ],
+      "addedCount" : 2,
+      "isNewFile" : true,
+      "removed" : [
+
+      ],
+      "removedCount" : 0
+    },
+    "id" : "step-6/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Writing notes.txt",
+    "toolName" : "Write",
+    "toolUseID" : "step-6/call"
+  },
+  {
+    "at" : 1796864925000,
+    "detail" : "python3 hello.py",
+    "id" : "step-8/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Running hello.py script",
+    "toolName" : "Bash",
+    "toolUseID" : "step-8/call"
+  },
+  {
+    "at" : 1796864926000,
+    "detail" : "ls no-such-file",
+    "id" : "step-10/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Running ls on nonexistent file",
+    "toolName" : "Bash",
+    "toolUseID" : "step-10/call"
+  },
+  {
+    "at" : 1796864927000,
+    "detail" : "grep -rn \"greet\" .",
+    "id" : "step-12/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Searching project for greet",
+    "toolName" : "Bash",
+    "toolUseID" : "step-12/call"
+  },
+  {
+    "at" : 1796864929000,
+    "id" : "step-13",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "I read [hello.py](file:///Users/me/fixture-app/hello.py), updated `greet` to return `\"Hi, \"` instead of `\"Hello, \"`, and created [notes.txt](file:///Users/me/fixture-app/notes.txt) with the lines `first` and `second`. I then ran `python3 hello.py` (which output `Hi, world`), ran `ls no-such-file` (which failed with exit code 1 as expected), and searched the project for `greet`, finding both occurrences in [hello.py](file:///Users/me/fixture-app/hello.py)."
+  }
+]

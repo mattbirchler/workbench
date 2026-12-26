@@ -9,13 +9,15 @@ struct BenchPhoneApp: App {
     @State private var navigator = Navigator()
     @State private var activities = ActivityManager()
     @State private var queue = QueueStore()
+    /// Opens the Mac's dev servers here (see PreviewProxy).
+    @State private var previews: PreviewProxy
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // First, so a crash anywhere in launch is reported next time.
         Analytics.start()
         let client = CompanionClient(deviceName: UIDevice.current.name,
-                                     features: [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.day, CompanionFeature.slashCommands, CompanionFeature.notificationPrefs, CompanionFeature.usage, CompanionFeature.imagePreviews, CompanionFeature.paging, CompanionFeature.sendTasks, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.branchControls, CompanionFeature.dashboard, CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay])
+                                     features: [CompanionFeature.alerts, CompanionFeature.automations, CompanionFeature.pages, CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.artifactPages, CompanionFeature.day, CompanionFeature.slashCommands, CompanionFeature.notificationPrefs, CompanionFeature.usage, CompanionFeature.imagePreviews, CompanionFeature.paging, CompanionFeature.sendTasks, CompanionFeature.linearTickets, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.branchControls, CompanionFeature.dashboard, CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay, CompanionFeature.previews, CompanionFeature.fileParts])
         // The notification extension opens sealed notifications.
         client.opensSealedNotifications = true
         // Keeps each Mac's last project list, for when it's asleep.
@@ -27,7 +29,9 @@ struct BenchPhoneApp: App {
         // The Mac says where its room on the relay is, so a pairing made
         // before it turned the relay on doesn't need scanning again.
         client.onRelayChange = { host, relay in pairing.setRelay(relay, for: host) }
+        client.willUpdateProjects = { WorktreeFlourishes.shared.note(from: $0, to: $1) }
         _client = State(initialValue: client)
+        _previews = State(initialValue: PreviewProxy(client: client))
         AppDelegate.client = client
         // Here rather than when the first screen appears: a button on a
         // notification can start the app with no screen at all.
@@ -77,9 +81,20 @@ struct BenchPhoneApp: App {
             .environment(navigator)
             .environment(activities)
             .environment(queue)
+            .environment(previews)
             .tint(PhoneTheme.accent)
             .environment(\.companionPalette, PhoneTheme.palette)
             .preferredColorScheme(MacTheme.shared.colorScheme)
+            .background(AppearanceSweep())
+            #if DEBUG
+            // BENCH_FLIP_THEME=<seconds> swaps the Mac's theme for one of
+            // the other kind that long after launch.
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_THEME"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                MacTheme.shared.flipForTesting()
+            }
+            #endif
             // The Mac's terminal colors, when it shares them. A Mac that
             // doesn't (older, or not matching a theme) puts the phone's own
             // colors back.
@@ -100,6 +115,13 @@ struct BenchPhoneApp: App {
             }
             .onChange(of: client.path) { _, path in
                 if let path { Analytics.connectionPath("\(path)") }
+            }
+            // Back where you left off, once the Mac's projects are in.
+            .onChange(of: client.snapshot != nil && !client.isShowingSaved, initial: true) { _, live in
+                guard live, let snapshot = client.snapshot,
+                      ProcessInfo.processInfo.environment["BENCH_OPEN_PROJECT"] == nil,
+                      ProcessInfo.processInfo.environment["BENCH_OPEN_SCREEN"] == nil else { return }
+                navigator.restore(in: snapshot)
             }
             .onChange(of: client.started?.sessionID) { _, _ in
                 if let started = client.started {
@@ -131,18 +153,38 @@ struct BenchPhoneApp: App {
                       let project = client.snapshot?.projects.first(where: { $0.name == name }) else { return }
                 navigator.open(projectID: project.id, sessionID: project.sessions.first?.id)
                 // BENCH_OPEN_SCREEN=changes|diff|commit|agent|files|past goes one screen
-                // further, files:<folder> opens that folder, and file:<path>
-                // opens that file.
+                // further, files:<folder> opens that folder, file:<path>
+                // opens that file, preview:<port> previews that port, and
+                // runpreview:<shortcut> runs a shortcut and previews it.
                 let screen = ProcessInfo.processInfo.environment["BENCH_OPEN_SCREEN"] ?? ""
                 switch screen {
                 case "changes", "diff", "commit": navigator.push(ChangesRoute(projectID: project.id))
                 case "agent": navigator.push(NewAgentRoute(projectID: project.id))
                 case "files": navigator.push(FilesRoute(projectID: project.id))
                 case "past": navigator.push(PastSessionsRoute(projectID: project.id))
+                case "details":
+                    if let session = project.sessions.first { navigator.push(SessionDetailsRoute(projectID: project.id, sessionID: session.id)) }
                 case _ where screen.hasPrefix("files:"):
                     navigator.push(FilesRoute(projectID: project.id, folder: String(screen.dropFirst(6))))
                 case _ where screen.hasPrefix("file:"):
                     navigator.push(FileRoute(projectID: project.id, path: String(screen.dropFirst(5))))
+                case _ where screen.hasPrefix("preview:"):
+                    // preview:<port> or preview:<port>/<path>
+                    let rest = screen.dropFirst(8)
+                    let port = Int(rest.prefix { $0.isNumber })
+                    let path = String(rest.drop { $0.isNumber })
+                    if let port { navigator.push(PreviewRoute(projectID: project.id, port: port, path: path)) }
+                case _ where screen.hasPrefix("runpreview:"):
+                    // Runs that shortcut on the Mac, then previews its port.
+                    let id = String(screen.dropFirst(11))
+                    navigator.push(PreviewRoute(projectID: project.id, port: nil, shortcutID: id))
+                    // Sent once connected: this can run off the saved snapshot.
+                    Task {
+                        while client.status != .connected { try? await Task.sleep(for: .milliseconds(200)) }
+                        if let shortcut = client.snapshot?.projects.first(where: { $0.id == project.id })?.shortcuts?.first(where: { $0.id == id }) {
+                            client.startServer(projectID: project.id, shortcut: shortcut)
+                        }
+                    }
                 default: break
                 }
             }

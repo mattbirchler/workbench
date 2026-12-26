@@ -1,7 +1,8 @@
 import Foundation
 
-/// A web page Claude published to claude.ai, like a dashboard, a mockup,
-/// or a write-up.
+/// A page made for a project, like a dashboard, a mockup, or a write-up:
+/// one Claude published to claude.ai, or an HTML file an agent made on
+/// the Mac with `bench artifact new`, whose `url` is a `file://` address.
 public struct ArtifactLink: Codable, Sendable, Hashable, Identifiable {
     public var id: String { url }
     public var url: String
@@ -15,9 +16,11 @@ public struct ArtifactLink: Codable, Sendable, Hashable, Identifiable {
     /// The conversation that published it, and that conversation's title.
     public var sessionID: String?
     public var sessionTitle: String?
+    /// The agent that made a page on the Mac, by name, like "Codex".
+    public var agentName: String?
 
     public init(url: String, title: String, updated: Date, version: Int? = nil, icon: String? = nil,
-                sessionID: String? = nil, sessionTitle: String? = nil) {
+                sessionID: String? = nil, sessionTitle: String? = nil, agentName: String? = nil) {
         self.url = url
         self.title = title
         self.updated = updated
@@ -25,10 +28,65 @@ public struct ArtifactLink: Codable, Sendable, Hashable, Identifiable {
         self.icon = icon
         self.sessionID = sessionID
         self.sessionTitle = sessionTitle
+        self.agentName = agentName
     }
+
+    /// A file on the Mac that made it, not a page on the web. A phone asks
+    /// the Mac for it (`ClientMessage.artifactPage`).
+    public var isLocal: Bool { url.hasPrefix("file://") }
 
     /// An SF Symbol for its icon word.
     public var symbol: String { ArtifactPublish.symbol(for: icon) }
+}
+
+/// A page an agent made on the Mac that's open in one of a project's tabs
+/// there, so the phone can have the same tab.
+public struct CompanionArtifactTab: Codable, Sendable, Hashable, Identifiable {
+    /// The Mac's tab.
+    public var id: UUID
+    /// The page's `file://` address on the Mac, as its `ArtifactLink` has it.
+    public var url: String
+    public var title: String
+    /// Changes each time the file does, so a phone showing the page knows
+    /// to ask for it again.
+    public var revision: String
+    /// When the page was made, if it says.
+    public var created: Date?
+    /// The tab of the agent that made it, while that's open.
+    public var sessionID: UUID?
+
+    public init(id: UUID, url: String, title: String, revision: String, created: Date? = nil, sessionID: UUID? = nil) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.revision = revision
+        self.created = created
+        self.sessionID = sessionID
+    }
+
+    /// Whether it was made just now, as opposed to an older page someone
+    /// opened again.
+    public func isNew(at now: Date = .now) -> Bool {
+        created.map { abs(now.timeIntervalSince($0)) < 120 } ?? false
+    }
+}
+
+/// A page from the Mac, for showing on the phone.
+public struct ArtifactPage: Codable, Sendable, Hashable {
+    public var url: String
+    /// The file's revision when it was read. See `CompanionArtifactTab`.
+    public var revision: String
+    /// The whole page, or nil when the Mac couldn't send it.
+    public var html: String?
+    /// Why there's no page.
+    public var problem: String?
+
+    public init(url: String, revision: String, html: String? = nil, problem: String? = nil) {
+        self.url = url
+        self.revision = revision
+        self.html = html
+        self.problem = problem
+    }
 }
 
 /// Recognizes Claude publishing an artifact: the built-in Artifact tool,

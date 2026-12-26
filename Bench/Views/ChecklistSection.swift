@@ -56,6 +56,7 @@ struct AgentsSection: View {
 struct LocalInspector: View {
     @Environment(TerminalManager.self) private var terminals
     @Environment(RepoMonitors.self) private var monitors
+    @Environment(PortScanner.self) private var scanner
     @AppStorage("inspectorMode") private var mode = InspectorMode.changes
     let project: Project
 
@@ -63,10 +64,20 @@ struct LocalInspector: View {
 
     private var isRepository: Bool { monitors.monitor(for: project).snapshot?.isRepository ?? true }
 
+    /// Files with uncommitted changes, for the count beside Changes.
+    private var changeCount: Int {
+        guard let snapshot = monitors.monitor(for: project).snapshot else { return 0 }
+        return Set((snapshot.staged + snapshot.unstaged).map(\.path)).count
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             InspectorBand {
-                InspectorModePicker(mode: $mode, artifactCount: library.links(for: project).count, hasChanges: isRepository)
+                // Servers count too, so the switch shows when one is running.
+                InspectorModePicker(mode: $mode,
+                                    artifactCount: library.links(for: project).count + scanner.ports(for: project).count,
+                                    hasChanges: isRepository,
+                                    changeCount: changeCount)
             }
             Divider()
             if let items = terminals.checklist(for: project) {
@@ -82,7 +93,8 @@ struct LocalInspector: View {
             }
             switch mode {
             case .artifacts:
-                ArtifactsPanel(links: library.links[project.path])
+                ArtifactsPanel(links: library.links[project.path], servers: scanner.servers(for: project),
+                               projectID: project.id, stopServers: scanner.stop)
             case .changes where isRepository:
                 ChangesPanel(project: project)
             default:
@@ -92,6 +104,7 @@ struct LocalInspector: View {
         // New pages turn up as Claude publishes them.
         .task(id: project.path) {
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 library.refresh(path: project.path)
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -138,15 +151,21 @@ struct RemoteInspector: View {
 
     private var isRepository: Bool { macs.client(for: host)?.changes[projectID]?.isRepository ?? true }
 
+    private var remoteChangeCount: Int {
+        guard let changes = macs.client(for: host)?.changes[projectID] else { return 0 }
+        return Set((changes.staged + changes.unstaged).map(\.path)).count
+    }
+
     var body: some View {
         let client = macs.client(for: host)
         VStack(spacing: 0) {
             InspectorBand {
                 if client?.canListArtifacts == true {
-                    InspectorModePicker(mode: $mode, artifactCount: client?.artifacts[projectID]?.count ?? 0, hasChanges: isRepository)
+                    InspectorModePicker(mode: $mode, artifactCount: client?.artifacts[projectID]?.count ?? 0, hasChanges: isRepository,
+                                        changeCount: remoteChangeCount)
                 } else if isRepository {
                     InspectorModePicker(mode: Binding(get: { mode == .files ? .files : .changes }, set: { mode = $0 }),
-                                        artifactCount: 0)
+                                        artifactCount: 0, changeCount: remoteChangeCount)
                 }
             }
             Divider()

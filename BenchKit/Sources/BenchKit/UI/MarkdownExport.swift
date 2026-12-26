@@ -39,8 +39,9 @@ public enum MarkdownExport {
                 out.append("<p>\(inline(line))</p>")
             case .heading(let level, let line):
                 out.append("<h\(level)>\(inline(line))</h\(level)>")
-            case .code(let code):
-                out.append("<pre><code>\(escape(code))</code></pre>")
+            case .code(let code, let language):
+                let attribute = language.map { " class=\"language-\(escape($0))\"" } ?? ""
+                out.append("<pre><code\(attribute)>\(escape(code))</code></pre>")
             case .quote(let inner):
                 let blocks = MarkdownText.blocks(in: inner)
                 // Inside a quote even a lone line is a paragraph.
@@ -48,6 +49,8 @@ public enum MarkdownExport {
                 out.append("<blockquote>\(body)</blockquote>")
             case .rule:
                 out.append("<hr>")
+            case .image(let alt, let source):
+                out.append("<p><img src=\"\(escape(source))\" alt=\"\(escape(alt))\"></p>")
             case .table(let header, let rows):
                 let head = header.map { "<th>\(inline($0))</th>" }.joined()
                 let body = rows.map { row in "<tr>" + row.map { "<td>\(inline($0))</td>" }.joined() + "</tr>" }.joined()

@@ -39,14 +39,14 @@ public final class TranscriptStreamer: @unchecked Sendable {
     private let options: TranscriptParser.Options
     /// Makes the pictures in freshly read messages small, where the
     /// platform can. Read with the messages, off the main thread.
-    public typealias Shrink = @Sendable (inout [TranscriptMessage]) -> Void
+    public typealias Shrink = @Sendable (inout [TranscriptMessage], _ path: String) -> Void
     private let shrink: Shrink
     /// Which agent's session file a path is, so it's read the right way.
     private let format: @Sendable (_ path: String) -> any TranscriptFormat
 
     public init(options: TranscriptParser.Options = .init(),
                 format: @escaping @Sendable (_ path: String) -> any TranscriptFormat = { _ in ClaudeTranscriptFormat() },
-                shrink: @escaping Shrink = { _ in }) {
+                shrink: @escaping Shrink = { _, _ in }) {
         self.options = options
         self.format = format
         self.shrink = shrink
@@ -87,9 +87,9 @@ public final class TranscriptStreamer: @unchecked Sendable {
                     DispatchQueue.main.async { MainActor.assumeIsolated { completion([], false) } }
                     return
                 }
-                var read = Self.readBackward(handle, end: at, want: count, format: format(path), options: options, shrink: shrink)
+                var read = Self.readBackward(handle, path: path, end: at, want: count, format: format(path), options: options, shrink: shrink)
                 try? handle.close()
-                shrink(&read.messages)
+                shrink(&read.messages, path)
                 for message in read.messages { state.lineStarts[message.id] = read.parsedFrom }
                 states[tabID] = state
                 DispatchQueue.main.async { MainActor.assumeIsolated { completion(read.messages, read.parsedFrom > 0) } }
@@ -98,9 +98,9 @@ public final class TranscriptStreamer: @unchecked Sendable {
             // What's kept may not reach back far enough: before what was
             // parsed, or before what was let go of. Read on from there.
             if index < count, let from = Self.unreadStart(state), let handle = FileHandle(forReadingAtPath: path) {
-                var read = Self.readBackward(handle, end: from, want: count - index, format: format(path), options: options, shrink: shrink)
+                var read = Self.readBackward(handle, path: path, end: from, want: count - index, format: format(path), options: options, shrink: shrink)
                 try? handle.close()
-                shrink(&read.messages)
+                shrink(&read.messages, path)
                 for message in read.messages { state.lineStarts[message.id] = read.parsedFrom }
                 state.messages.insert(contentsOf: read.messages, at: 0)
                 if state.parsedFrom > 0 { state.parsedFrom = read.parsedFrom }
@@ -197,7 +197,7 @@ public final class TranscriptStreamer: @unchecked Sendable {
         }
         // Previews from here on: a screenshot is a megabyte or two, and a
         // conversation kept for hours held every one of them whole.
-        shrink(&fresh)
+        shrink(&fresh, state.path)
         PlanText.fill(&fresh, lastFile: &state.planFile)
         state.messages.append(contentsOf: fresh)
         return false
@@ -227,7 +227,7 @@ public final class TranscriptStreamer: @unchecked Sendable {
             partial = Data(tail[tail.index(after: lastNewline)...])
             lineEnd = end - UInt64(partial.count)
         }
-        let read = readBackward(handle, end: lineEnd, want: keptLimit(options), format: lookup(state.path), options: options, shrink: shrink)
+        let read = readBackward(handle, path: state.path, end: lineEnd, want: keptLimit(options), format: lookup(state.path), options: options, shrink: shrink)
         state.messages = read.messages
         for message in read.messages { state.lineStarts[message.id] = read.parsedFrom }
         PlanText.fill(&state.messages, lastFile: &state.planFile)
@@ -239,7 +239,7 @@ public final class TranscriptStreamer: @unchecked Sendable {
     /// Parses whole lines backward from `end` (a line boundary) until
     /// there are `want` messages or the file's start. Returns them, oldest
     /// first, and the byte where the oldest parsed line starts.
-    private static func readBackward(_ handle: FileHandle, end: UInt64, want: Int, format: any TranscriptFormat,
+    private static func readBackward(_ handle: FileHandle, path: String, end: UInt64, want: Int, format: any TranscriptFormat,
                                      options: TranscriptParser.Options, shrink: Shrink) -> (messages: [TranscriptMessage], parsedFrom: UInt64) {
         var messages: [TranscriptMessage] = []
         var parsedFrom = end
@@ -260,7 +260,7 @@ public final class TranscriptStreamer: @unchecked Sendable {
             for line in data.split(separator: UInt8(ascii: "\n")) {
                 earlier.append(contentsOf: format.messages(in: Data(line), options: options))
             }
-            shrink(&earlier)
+            shrink(&earlier, path)
             var planFile: String?
             PlanText.fill(&earlier, lastFile: &planFile)
             messages = earlier + messages

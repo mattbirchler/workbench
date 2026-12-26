@@ -21,7 +21,7 @@ struct BenchApp: App {
     @State private var icons: ProjectIcons
     @State private var ports: PortScanner
     @State private var reviewComments = ReviewComments()
-    @State private var previews = PreviewPages()
+    @State private var previews: PreviewPages
     @State private var pullRequests: PullRequests
     @State private var deployments: Deployments
     @State private var cleaner: WorktreeCleaner
@@ -32,12 +32,15 @@ struct BenchApp: App {
     @State private var offlineQueue: OfflineQueue
     @State private var remoteMacs: RemoteMacs
     @State private var whatsNew = WhatsNew()
+    @State private var automations: Automations
 
     init() {
         // Before anything reads its files or settings: an import staged in
         // Settings > General, put in place now so the running app couldn't
         // save over it.
         SettingsTransfer.applyPending()
+        // Before any panel reads it, and after an import that may have set it.
+        CodeChangesStyle.settle()
         // First, so a crash anywhere in launch is reported next time.
         Analytics.start()
         // Before any window or terminal exists, so they start in the right look.
@@ -80,6 +83,10 @@ struct BenchApp: App {
             EmptyStatesPreview.render(to: URL(fileURLWithPath: folder))
             exit(0)
         }
+        if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_PICKUP_SHEET"] {
+            TicketsPagePreview.render(to: URL(fileURLWithPath: folder))
+            exit(0)
+        }
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_SENDTASKS_SHEET"] {
             SendTasksSheetPreview.render(to: URL(fileURLWithPath: folder))
             exit(0)
@@ -105,6 +112,14 @@ struct BenchApp: App {
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_REVIEW"],
            let repo = ProcessInfo.processInfo.environment["BENCH_RENDER_REVIEW_REPO"] {
             ReviewPreview.render(to: URL(fileURLWithPath: folder), repo: repo)
+            exit(0)
+        }
+        if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_PR_BRIEF"] {
+            PullRequestBriefPreview.render(to: URL(fileURLWithPath: folder))
+            exit(0)
+        }
+        if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_ALERTS"] {
+            BenchAlertPreview.render(to: URL(fileURLWithPath: folder))
             exit(0)
         }
         if let folder = ProcessInfo.processInfo.environment["BENCH_RENDER_TABS"] {
@@ -147,11 +162,16 @@ struct BenchApp: App {
         Task.detached(priority: .userInitiated) { Tools.resolveIfNeeded() }
         let store = AppStore()
         ArtifactLinks.store = store
+        WebLinks.store = store
+        ClipboardFeedback.onCopy = { message, symbol in
+            Toasts.shared.show(message, symbol: symbol, tone: .neutral, dedupeKey: "copy")
+        }
         Analytics.launched([
             "projects": store.projects.filter { $0.parentID == nil }.count,
             "agents": store.projects.filter { $0.isWorktree && !$0.isExternalWorktree }.count,
             "welcome_seen": !store.showsWelcome,
             "chat_view_default": AppStore.newClaudeTabsShowChat,
+            "code_changes_style": UserDefaults.standard.string(forKey: CodeChangesStyle.key) ?? "none",
         ])
         SidebarLayout.registerDefault(hasProjects: !store.projects.isEmpty)
         store.startClock()
@@ -159,6 +179,8 @@ struct BenchApp: App {
         // Read the Codex account list before anything reads Codex's
         // sessions. Its sign-ins are checked only once Codex is offered.
         if Agents.isOffered(.codex) { CodexAccounts.shared.start() } else { _ = CodexAccounts.shared }
+        // Hooks you agreed to install, brought up to date with this version.
+        Task.detached(priority: .utility) { Agents.updateInstalledHooks() }
         let terminals = TerminalManager(store: store)
         store.isBusy = { [weak terminals] id in terminals?.isClaudeBusy(inProject: id) ?? false }
         store.tabIsWorking = { [weak terminals] id in terminals?.tabIsWorking(id) ?? false }
@@ -197,8 +219,16 @@ struct BenchApp: App {
             _ = terminals?.sendToClaude(prompt, in: project, send: true)
         }
         let deployments = Deployments()
-        pullRequests.onMerged = { [weak deployments] projectID, name, pr in
+        pullRequests.onMerged = { [weak deployments] projectID, name, pr, justNow in
             deployments?.watch(projectID: projectID, name: name, pr: pr)
+            // A merge you were waiting on gets a word, like checks and deploys do.
+            if justNow {
+                Toasts.shared.show("\(name) #\(pr.number) merged",
+                                   subtitle: pr.title,
+                                   symbol: "arrow.triangle.merge",
+                                   tone: .merged,
+                                   dedupeKey: "pr-merged-\(projectID)-\(pr.number)")
+            }
         }
         deployments.onFinished = { [weak terminals] projectID, project, deploy in
             terminals?.notifier.notifyDeploy(project: project, projectID: projectID, deploy: deploy)
@@ -217,6 +247,8 @@ struct BenchApp: App {
         _files = State(initialValue: files)
         let icons = ProjectIcons()
         _monitors = State(initialValue: monitors)
+        // A project in a window of its own keeps its repo watched.
+        store.onWindowedChanged = { [weak monitors] ids in monitors?.windowed = ids }
         _icons = State(initialValue: icons)
         let shortcuts = TabShortcuts()
         let ports = PortScanner()
@@ -226,8 +258,6 @@ struct BenchApp: App {
             store: store, terminals: terminals, pullRequests: pullRequests, deployments: deployments, monitors: monitors, files: files, icons: icons,
             cleaner: cleaner, shortcuts: shortcuts, ports: ports)
         let companion = Companion(snapshots: snapshots)
-        // Another device sees ports too, while this Mac is in the background.
-        ports.scansInBackground = { [weak companion] in !(companion?.server.connectedDevices.isEmpty ?? true) }
         _companion = State(initialValue: companion)
         let feedbackAgent = FeedbackAgent(store: store, terminals: terminals, cleaner: cleaner)
         feedbackAgent.notifyPhone = { [weak companion] title, body, projectID, tabID in
@@ -256,6 +286,9 @@ struct BenchApp: App {
         companion.onTurnedOn = { [weak offlineQueue] in
             Task { await offlineQueue?.check() }
         }
+        companion.onPhoneConnected = { [weak offlineQueue] in
+            Task { await offlineQueue?.phoneConnected() }
+        }
         offlineQueue.onFailure = { [weak terminals] failures in
             guard let first = failures.first else { return }
             terminals?.notifier.notifyQueuedFailures(count: failures.count, firstReason: first.reason)
@@ -274,14 +307,77 @@ struct BenchApp: App {
             guard let store, let terminals, let companion else { return (false, "Workbench isn't ready.") }
             return Self.notify(request, store: store, terminals: terminals, companion: companion)
         }
+        runner.tailscalePort = { [weak companion] port in
+            guard let companion else { return (false, "Workbench isn't ready.") }
+            guard let port else { return (true, "Tailscale Serve listens on port \(companion.servePort).") }
+            guard companion.isEnabled else {
+                return (false, "Turn on \"Let my iPhone and other Macs connect\" in Workbench's settings first.")
+            }
+            guard Tailscale.isInstalled else { return (false, "Tailscale isn't installed on this Mac.") }
+            guard port != companion.servePort else { return (true, "Tailscale Serve already listens on port \(port). Nothing changed.") }
+            if let problem = await companion.setServePort(port) {
+                return (false, "Still on port \(companion.servePort). Port \(port) didn't work: \(problem)")
+            }
+            if let error = companion.tailscaleError {
+                return (false, "Port \(port) is saved, but Tailscale isn't ready: \(error)")
+            }
+            return (true, "Tailscale Serve now listens on port \(port). Pair your devices again with the new code in Settings › Remote Access.")
+        }
         runner.phones = { [weak companion] in
             guard let companion, companion.isEnabled else { return nil }
             return companion.push.devices.map(\.name)
         }
+        let automations = Automations()
+        automations.start = { [weak store, weak terminals] automation, due in
+            guard let store, let terminals else { throw Automations.Problem(message: "Workbench isn't ready.") }
+            return try await AutomationRunner.start(automation, due: due, store: store, terminals: terminals)
+        }
+        automations.look = { [weak store, weak terminals] run in
+            guard let store, let terminals else { return .working }
+            return AutomationRunner.sight(of: run, store: store, terminals: terminals)
+        }
+        automations.percentUsed = { [weak store] automation in
+            // Only Claude's plan is known well enough to hold a run back.
+            guard let store, (automation.agent ?? Agents.standard.id) == .claude else { return nil }
+            let usage = ClaudeAccounts.shared.monitor(for: store.claudeAccountID(for: automation.projectID)).usage
+            let now = Date()
+            return usage?.limits.filter { !$0.isPerModel && $0.dollars == nil && $0.resetsAt.map { $0 > now } != false }.map(\.percent).max()
+        }
+        automations.tidy = { [weak store, weak terminals] run in
+            guard let store, let terminals else { return false }
+            return await AutomationRunner.tidy(run, store: store, terminals: terminals, snapshots: snapshots)
+        }
+        automations.announce = { [weak store, weak terminals, weak companion] title, message in
+            guard let store, let terminals, let companion, let message = NotifyRequest.trimmed(message) else { return }
+            _ = Self.notify(NotifyRequest(title: title, message: message), store: store, terminals: terminals, companion: companion)
+        }
+        companion.server.automations = automations
+        automations.begin()
+        _automations = State(initialValue: automations)
+        runner.automations = automations
+        let previews = PreviewPages()
+        _previews = State(initialValue: previews)
+        runner.pages = PageControl(store: store, previews: previews)
+        previews.driving.interrupt = { [weak terminals] tabID in _ = terminals?.interrupt(tabID: tabID) }
+        previews.permissions.announce = { [weak store, weak terminals, weak companion] request, tabID, projectID in
+            let title = "\(request.agent) wants to use a browser tab"
+            terminals?.notifier.notifyMessage(title: title, body: "\(request.site) in \(request.projectName). Open the tab to allow or deny it.",
+                                              tabID: tabID, projectID: projectID)
+            // The iPhone hears too, and opens the agent's conversation,
+            // where the same question is waiting.
+            guard let store, let companion, companion.isEnabled, let agentTab = request.agentTab else { return }
+            companion.push.notify(title: title, body: "\(request.site) in \(request.projectName). Open it to allow or deny.",
+                                  projectID: store.projects.first { $0.tabs.contains { $0.id == agentTab } }?.id, sessionID: agentTab, kind: .messages)
+        }
+        // Paired devices hear who's using a tab, and what's being asked, as it happens.
+        companion.server.previews = previews
+        previews.driving.changed = { [weak companion] in companion?.server.sendNow() }
+        previews.permissions.changed = { [weak companion] in companion?.server.sendNow() }
         let requests = ProjectRequests(runner: runner)
         _requests = State(initialValue: requests)
         AppDelegate.terminals = terminals
         AppDelegate.store = store
+        AppDelegate.icons = icons
         _updater = State(initialValue: Updater(terminals: terminals))
         // Before any tab starts, so kept tabs know whether to join a session.
         SessionKeeper.prepare()
@@ -340,54 +436,41 @@ struct BenchApp: App {
         return (true, message)
     }
 
+    /// Lets go of what closed tabs and removed projects had, from
+    /// whichever window is open.
+    private var tidying: Tidying {
+        Tidying(store: store, terminals: terminals, monitors: monitors, files: files, previews: previews, pullRequests: pullRequests)
+    }
+
+    /// Everything the window's views read from the environment.
+    private var shared: SharedEnvironment {
+        SharedEnvironment(store: store, terminals: terminals, monitors: monitors, files: files, icons: icons, ports: ports,
+                          reviewComments: reviewComments, previews: previews, pullRequests: pullRequests,
+                          deployments: deployments, cleaner: cleaner, remoteMacs: remoteMacs, updater: updater,
+                          whatsNew: whatsNew, shortcuts: shortcuts, claudeActions: claudeActions, companion: companion,
+                          feedbackAgent: feedbackAgent, offlineQueue: offlineQueue, automations: automations)
+    }
+
     var body: some Scene {
-        Window("Workbench", id: "main") {
+        Window("Workbench", id: MainWindow.id) {
             ContentView()
                 .showsPicturesOverWindow()
-                .showsToasts()
-                .tint(Theme.accent)
-                .environment(store)
-                .environment(terminals)
-                .environment(monitors)
-                .environment(files)
-                .environment(icons)
-                .environment(ports)
-                .environment(reviewComments)
-                .environment(previews)
-                // A link that asks for a new window gets a tab beside its own.
+                .showsToasts(inWindow: nil)
+                .modifier(shared)
                 .onAppear {
+                    // A link that asks for a new window gets a tab beside its own.
                     previews.openInNewTab = { [store] url, tabID in
                         guard let projectID = store.projectID(ofTab: tabID) else { return }
                         store.openBrowserTab(url, in: projectID, after: tabID)
                     }
+                    // Kept chats are outside this hierarchy, and are given
+                    // the same things by hand.
+                    KeptChats.shared.environment = shared
                 }
-                .environment(pullRequests)
-                .environment(deployments)
-                .environment(cleaner)
-                .environment(remoteMacs)
-                .environment(updater)
-                .environment(whatsNew)
-                .environment(shortcuts)
-                .environment(claudeActions)
-                .environment(companion)
-                .environment(feedbackAgent)
-                .environment(offlineQueue)
-                .environment(\.companionPalette, .mac)
-                // Claude's published pages open the way you chose.
-                .environment(\.openURL, OpenURLAction { ArtifactLinks.handle($0) ? .handled : .systemAction })
-                .followsMotionSetting()
                 // A merged PR is the cue to clean up its agent's worktree.
                 .onChange(of: pullRequests.info) { cleaner.sweep() }
-                .onChange(of: store.projects.map(\.id)) { _, ids in
-                    monitors.prune(keeping: Set(ids))
-                    files.prune(keeping: Set(ids))
-                    pullRequests.forget(keeping: Set(ids))
-                }
-                .frame(minWidth: WindowChrome.minWindowWidth, minHeight: 500)
-                .onChange(of: store.allTabIDs) { _, ids in
-                    terminals.prune(keeping: ids)
-                    previews.prune(keeping: ids)
-                }
+                .modifier(tidying)
+                .windowMinimumSize(fitting: store)
         }
         .defaultSize(width: 1440, height: 900)
         // No toolbar: the columns draw the top band themselves (WindowChrome).
@@ -396,6 +479,24 @@ struct BenchApp: App {
             BenchCommands(store: store, terminals: terminals, macs: remoteMacs, previews: previews, pullRequests: pullRequests)
             UpdateCommands(updater: updater)
         }
+
+        // A project in a window of its own (see ProjectWindows). Not
+        // brought back at the next launch: every project starts in the
+        // main window, where the sidebar can find it.
+        WindowGroup("Project", id: ProjectWindows.id, for: UUID.self) { $projectID in
+            if let projectID {
+                ProjectWindowView(projectID: projectID)
+                    .showsPicturesOverWindow()
+                    .showsToasts(inWindow: projectID)
+                    // Here too: the main window can be closed while these stay.
+                    .modifier(tidying)
+                    .modifier(shared)
+            }
+        }
+        .defaultSize(width: 1100, height: 800)
+        .windowStyle(.hiddenTitleBar)
+        .restorationBehavior(.disabled)
+        .commands { SaveAndCloseCommands(store: store, terminals: terminals) }
 
         Window("What's New", id: "whats-new") {
             WhatsNewView()
@@ -431,7 +532,11 @@ struct BenchApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var terminals: TerminalManager?
     static weak var store: AppStore?
+    static weak var icons: ProjectIcons?
     private var menuBarItem: MenuBarItem?
+    /// A `MenuBarActivity`, on macOS 27.3 and later. Untyped so it can be
+    /// stored on older systems too.
+    private var menuBarActivity: AnyObject?
     /// Set once you've already agreed to a restart, so quitting doesn't ask again.
     static var skipsQuitConfirmation = false
 
@@ -457,12 +562,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.remove()
             menuBarItem = nil
         }
+        #if compiler(>=6.4.4)
+        if #available(macOS 27.3, *) {
+            let wanted = MenuBarActivity.isShown
+            if wanted, menuBarActivity == nil, let store = Self.store, let terminals = Self.terminals {
+                menuBarActivity = MenuBarActivity(store: store, terminals: terminals, icons: Self.icons)
+            } else if !wanted, let activity = menuBarActivity as? MenuBarActivity {
+                activity.remove()
+                menuBarActivity = nil
+            }
+        }
+        #endif
     }
 
     /// Closing the window leaves Workbench running, as Mac apps do. Its
     /// terminals belong to TerminalManager, not the window, so they keep
     /// going; the Dock icon (or the menu bar icon, if it's on) brings the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A click on the Dock icon. With nothing on screen SwiftUI reopens the
+    /// main window by itself, but a smaller window left open (What's New,
+    /// Send Feedback) or a project's own counts as something on screen, and
+    /// then the click did nothing.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !sender.isHidden, MainWindow.open != nil,
+              MainWindow.needsReopening(MainWindow.window, hasVisibleWindows: hasVisibleWindows) else { return true }
+        MainWindow.bringForward()
+        return false
+    }
+
+    /// The Dock icon's menu lists the app's windows by itself, except the
+    /// ones SwiftUI keeps out of that list: the main window and the small
+    /// ones. Without them here, a minimized one had no name to pick.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for window in DockMenu.unlisted(sender.windows) {
+            let item = NSMenuItem(title: DockMenu.title(of: window), action: #selector(showWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = window
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func showWindow(_ item: NSMenuItem) {
+        guard let window = item.representedObject as? NSWindow else { return }
+        NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Unsaved edits in file tabs are asked about however the quit
@@ -474,7 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !Self.skipsQuitConfirmation, let terminals = Self.terminals else { return .terminateNow }
         let kept = terminals.tabsKeptThroughQuit()
         guard terminals.quitInterruptsWork(keeping: kept) else { return .terminateNow }
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Quit Workbench?"
         alert.informativeText = Self.interruptionText(terminals.busyTabNames(skipping: kept), action: "Quitting")
         alert.addButton(withTitle: "Quit")
@@ -492,9 +640,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Self.store?.flushSave()
         if let terminals = Self.terminals { RestartRecovery.shared.recordQuit(terminals: terminals) }
         // Keep Working was turned off while some tabs were kept.
         SessionKeeper.endForQuit()
+        #if compiler(>=6.4.4)
+        if #available(macOS 27.3, *) { (menuBarActivity as? MenuBarActivity)?.endForQuit() }
+        #endif
     }
 
     /// What a quit or restart would stop, by name, and what happens after.
@@ -519,6 +671,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Save and Close Tab. On the project windows' scene and not with the rest
+/// of the menus: a `WindowGroup` brings its own Close (⌘W) and Close All
+/// for this part of the File menu, and they win over a replacement made on
+/// any other scene, taking ⌘S and Close Tab away.
+private struct SaveAndCloseCommands: Commands {
+    let store: AppStore
+    let terminals: TerminalManager
+
+    private var actions: AppActions { AppActions(store: store, terminals: terminals) }
+
+    var body: some Commands {
+        CommandGroup(replacing: .saveItem) {
+            // Never turned off: the menu bar only looks again when it's
+            // opened, so ⌘S after typing would find Save still off and do
+            // nothing. With nothing to save, it does nothing.
+            Button("Save") { actions.saveFile() }
+                .keyboardShortcut("s")
+            Button("Close Tab") { actions.closeTab() }
+                .keyboardShortcut("w")
+        }
+    }
+}
+
 struct BenchCommands: Commands {
     let store: AppStore
     let terminals: TerminalManager
@@ -526,8 +701,10 @@ struct BenchCommands: Commands {
     let previews: PreviewPages
     let pullRequests: PullRequests
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @AppStorage(SidebarLayout.key) private var sidebarLayout = SidebarLayout.standard
     @AppStorage(SessionKeeper.enabledKey) private var keepsWorking = false
+    @AppStorage(LiveActivitySetting.key) private var showsLiveActivity = false
     /// True while a chat is on screen. Otherwise the text size items stay
     /// off, so the terminal gets ⌘+, ⌘− and ⌘0 for its own font.
     @FocusedValue(\.showsChat) private var showsChat
@@ -537,6 +714,8 @@ struct BenchCommands: Commands {
     var body: some Commands {
         // The menu bar panel has no scene of its own to open windows from.
         let _ = MainWindow.open = { [openWindow] in openWindow(id: "main") }
+        let _ = ProjectWindows.open = { [openWindow] id in openWindow(id: ProjectWindows.id, value: id) }
+        let _ = ProjectWindows.dismiss = { [dismissWindow] id in dismissWindow(id: ProjectWindows.id, value: id) }
         // Settings is a page in the main window rather than its own window.
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") {
@@ -571,7 +750,15 @@ struct BenchCommands: Commands {
                 .disabled(!store.hasProjectOnScreen)
             Button("Brain Dump…") { actions.startSendTasks() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+            Button("Linear Tickets") { actions.openLinear() }
+                .disabled(!actions.canOpenLinear)
+            Button("GitHub Issues and Pull Requests") { actions.openGitHub() }
+                .disabled(!actions.canOpenGitHub)
             Divider()
+            // One item whose name follows the window in front.
+            Button(actions.projectWindowTitle) { actions.toggleProjectWindow() }
+                .keyboardShortcut("n", modifiers: [.command, .control])
+                .disabled(!actions.canToggleProjectWindow)
             Button("Add Project…") { ProjectPicker.present(store: store) }
                 .keyboardShortcut("o")
             Button {
@@ -594,17 +781,10 @@ struct BenchCommands: Commands {
             Button("Send Feedback…") { openWindow(id: "feedback") }
             Button("Welcome to Workbench") { store.showsWelcome = true }
         }
-        CommandGroup(replacing: .saveItem) {
-            Button("Save") { actions.saveFile() }
-                .keyboardShortcut("s")
-                .disabled(!actions.canSaveFile)
-            Button("Close Tab") { actions.closeTab() }
-                .keyboardShortcut("w")
-        }
         CommandGroup(after: .sidebar) {
             Button("Go to Project or Action…") {
                 guard !store.showsWelcome else { return }
-                store.showsCommandBar.toggle()
+                store.toggleCommandBar()
             }
             .keyboardShortcut("k")
             Divider()
@@ -618,8 +798,12 @@ struct BenchCommands: Commands {
             Picker("Group Projects", selection: Binding(get: { store.grouping }, set: { store.grouping = $0 })) {
                 ForEach(SidebarGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
             }
+            if LiveActivitySetting.isAvailable {
+                Toggle("Live Activity in Menu Bar", isOn: $showsLiveActivity)
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+            }
             Divider()
-            Button(store.showsChanges ? "Hide Changes" : "Show Changes") { store.showsChanges.toggle() }
+            Button(store.showsChanges(in: store.frontWindowID) ? "Hide Changes" : "Show Changes") { store.toggleChanges() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
             Button(actions.pullRequestTitle(in: pullRequests, macs: macs)) { actions.openPullRequest(in: pullRequests, macs: macs) }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
@@ -631,6 +815,11 @@ struct BenchCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .option])
             .disabled(!actions.canToggleChat)
+            // Works from the terminal too, where it turns the chat on to
+            // take the cursor.
+            Button("Focus Message Box") { actions.focusComposer(macs: macs) }
+                .keyboardShortcut("i")
+                .disabled(!actions.canFocusComposer(macs: macs))
             // Works with a message typed, where Escape belongs to the
             // message box.
             Button("Stop Agent") { actions.stopClaude() }
@@ -652,13 +841,14 @@ struct BenchCommands: Commands {
             Divider()
             Button("Overview") { actions.showOverview(from: .menu) }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Automations") { actions.showAutomations() }
             Button("Usage and Costs") { actions.showUsage() }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
             Button("Next Session Needing You") { actions.jumpToNextNeedingYou() }
                 .keyboardShortcut("j")
             Button("Past Sessions") { actions.showPastSessions() }
                 .keyboardShortcut("y")
-                .disabled(store.selectedProject == nil)
+                .disabled(store.frontProject == nil)
             // Always nine items: SwiftUI doesn't add menu items to Commands
             // when the list grows later, so ones built from the sidebar's
             // rows went missing if it was empty at launch.
@@ -739,7 +929,7 @@ private struct ChatMenuTitle: View {
     let store: AppStore
 
     var body: some View {
-        Text(store.selectedProject?.selectedTab?.showsChat == true ? "Show Terminal" : "Show as Chat")
+        Text(store.frontProject?.selectedTab?.showsChat == true ? "Show Terminal" : "Show as Chat")
     }
 }
 
@@ -762,12 +952,8 @@ private struct SidebarRowTitle: View {
     let index: Int
 
     var body: some View {
-        let targets = SidebarShortcuts.targets(store: store, macs: macs)
-        if targets.indices.contains(index) {
-            Text(SidebarShortcuts.title(of: targets[index], store: store, macs: macs))
-        } else {
-            Text("Project \(index + 1)")
-        }
+        let titles = SidebarShortcuts.Titles.shared(store: store, macs: macs).titles
+        Text(titles.indices.contains(index) ? titles[index] : "Project \(index + 1)")
     }
 }
 
@@ -775,4 +961,92 @@ extension EnvironmentValues {
     /// Whether the tab this view is in has the keys: false for the other
     /// side of a split, so its chat box doesn't take the cursor.
     @Entry var tabHasKeys = true
+}
+
+/// What every view in the main window is given: the app's stores, its
+/// tint, and how links open. In one place because it's applied twice, to
+/// the window and to each kept chat (see `KeptChats`), which is a
+/// hierarchy of its own. Add a store here and both have it.
+struct SharedEnvironment: ViewModifier {
+    let store: AppStore
+    let terminals: TerminalManager
+    let monitors: RepoMonitors
+    let files: FileListMonitors
+    let icons: ProjectIcons
+    let ports: PortScanner
+    let reviewComments: ReviewComments
+    let previews: PreviewPages
+    let pullRequests: PullRequests
+    let deployments: Deployments
+    let cleaner: WorktreeCleaner
+    let remoteMacs: RemoteMacs
+    let updater: Updater
+    let whatsNew: WhatsNew
+    let shortcuts: TabShortcuts
+    let claudeActions: ClaudeActions
+    let companion: Companion
+    let feedbackAgent: FeedbackAgent
+    let offlineQueue: OfflineQueue
+    let automations: Automations
+
+    func body(content: Content) -> some View {
+        content
+            .tint(Theme.accent)
+            .environment(store)
+            .environment(terminals)
+            .environment(monitors)
+            .environment(files)
+            .environment(icons)
+            .environment(ports)
+            .environment(reviewComments)
+            .environment(previews)
+            .environment(pullRequests)
+            .environment(deployments)
+            .environment(cleaner)
+            .environment(remoteMacs)
+            .environment(updater)
+            .environment(whatsNew)
+            .environment(shortcuts)
+            .environment(claudeActions)
+            .environment(companion)
+            .environment(feedbackAgent)
+            .environment(offlineQueue)
+            .environment(automations)
+            .environment(\.companionPalette, .mac)
+            // Text that doesn't name a font, and the labels of SwiftUI's
+            // own controls, in the interface font rather than the system's.
+            .font(.ui(size: 13))
+            // Claude's published pages and web links open the way you chose.
+            .environment(\.openURL, OpenURLAction { url in
+                ArtifactLinks.open(url)
+                return .handled
+            })
+            .followsMotionSetting()
+    }
+}
+
+/// Ends the shells and agents of closed tabs, and stops watching removed
+/// projects. On the main window and each project's own, since either
+/// kind can be the only one open. Doing it twice costs nothing: the
+/// second finds nothing left.
+private struct Tidying: ViewModifier {
+    let store: AppStore
+    let terminals: TerminalManager
+    let monitors: RepoMonitors
+    let files: FileListMonitors
+    let previews: PreviewPages
+    let pullRequests: PullRequests
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.projects.map(\.id)) { _, ids in
+                monitors.prune(keeping: Set(ids))
+                files.prune(keeping: Set(ids))
+                pullRequests.forget(keeping: Set(ids))
+            }
+            .onChange(of: store.allTabIDs) { _, ids in
+                terminals.prune(keeping: ids)
+                previews.prune(keeping: ids)
+            }
+    }
 }

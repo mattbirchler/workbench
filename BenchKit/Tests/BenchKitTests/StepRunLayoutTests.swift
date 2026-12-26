@@ -40,6 +40,25 @@ struct StepRunLayoutTests {
         #expect(pieces == [.thread([.edit([edit("1", "/p/a.swift")]), .quiet([read("2")]), .edit([edit("3", "/p/a.swift")])])])
     }
 
+    /// A skill being loaded keeps a line to itself, so it can't fold away
+    /// with a long stretch of reading.
+    @Test func aSkillGetsItsOwnLine() {
+        let skill = TranscriptMessage(id: "2", role: .tool, text: "Loading the matt skill", detail: "matt", toolName: "Skill", toolUseID: "2")
+        let pieces = StepRunLayout.pieces(for: [read("1"), skill, read("3")])
+        #expect(pieces == [.thread([.quiet([read("1")]), .skill(skill), .quiet([read("3")])])])
+        #expect(StepWording(step: skill, isLive: false).verb == "Loaded skill")
+        #expect(StepWording(step: skill, isLive: false).target == "matt")
+    }
+
+    @Test func aSkillIsNamedInItsWording() {
+        #expect(ToolWording.describe(tool: "Skill", input: ["skill": "matt"]) == "Loading the matt skill")
+        #expect(ToolWording.describe(tool: "Skill", input: [:]) == "Loading a skill")
+        #expect(ToolWording.past("Loading the matt skill") == "Loaded the matt skill")
+        #expect(ToolWording.detail(tool: "Skill", input: ["skill": "matt", "args": "x"]) == "matt")
+        // What an older Mac sends a newer phone.
+        #expect(StepWording.skillName(#"{"skill":"matt"}"#) == "matt")
+    }
+
     @Test func aPlanBreaksTheThread() {
         let plan = TranscriptMessage(id: "2", role: .tool, text: "Plan", toolName: "ExitPlanMode", toolUseID: "2", plan: "# Plan")
         let pieces = StepRunLayout.pieces(for: [read("1"), plan, read("3")])
@@ -67,3 +86,26 @@ struct StepRunLayoutTests {
         #expect(steps.map(\.id) == ["3"])
     }
 }
+
+#if os(macOS)
+extension StepRunLayoutTests {
+    @Test func finishedLookupsGroupAroundFailuresAndKeepTheLiveStepVisible() {
+        let search = TranscriptMessage(id: "2", role: .tool, text: "Searching", toolName: "Grep", toolUseID: "2")
+        let steps = [read("1"), search, read("3"), read("4"), read("5"), read("6")]
+        let error = TranscriptMessage(id: "r3", role: .tool, text: "Missing", resultOf: "3", isError: true)
+        let groups = LookupGroup.groups(steps, results: ["3": error], liveID: "6")
+        #expect(groups.map(\.summary) == ["1 read · 1 search", nil, "2 reads", nil])
+        #expect(groups.flatMap(\.steps) == steps)
+        #expect(groups.map(\.id) == ["1", "3", "4", "6"])
+    }
+
+    @Test func questionsCommandsAndStoppedLookupsNeverDisappearInSummaries() {
+        let question = TranscriptMessage(id: "2", role: .tool, text: "Ask", toolName: "AskUserQuestion")
+        let steps = [read("1"), question, read("3"), command("4"), read("5"), read("6")]
+        let stopped = TranscriptMessage(id: "r6", role: .tool, text: "[Request interrupted]", resultOf: "6", isError: true)
+        let groups = LookupGroup.groups(steps, results: ["6": stopped], liveID: nil)
+        #expect(groups.allSatisfy { $0.summary == nil })
+        #expect(groups.flatMap(\.steps) == steps)
+    }
+}
+#endif

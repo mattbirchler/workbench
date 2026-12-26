@@ -61,7 +61,7 @@ private struct CommandBarView: View {
         let items = rankedItems
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
+                Image(benchSymbol: "magnifyingglass")
                     .font(.ui(size: 15, weight: .medium))
                     .foregroundStyle(.secondary)
                 CommandBarField(text: $query, placeholder: "Go to a project or run an action",
@@ -72,7 +72,7 @@ private struct CommandBarView: View {
                     Button {
                         query = ""
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(benchSymbol: "xmark.circle.fill")
                             .foregroundStyle(.tertiary)
                             .frame(width: 20, height: 20)
                             .contentShape(Rectangle())
@@ -113,10 +113,10 @@ private struct CommandBarView: View {
                 }
             }
         }
-        // Glass, like Spotlight, frosted toward the window's color so the
-        // results stay easy to read over busy text.
-        .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.55)),
-                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        // A solid plate in the sidebar's color, so the results stay easy
+        // to read over busy text.
+        .plate(over: TerminalTheme.shared.panel ?? Color(nsColor: .windowBackgroundColor),
+               in: RoundedRectangle(cornerRadius: Theme.Radius.dock, style: .continuous))
         .onChange(of: query) { _, _ in selectedID = nil }
     }
 
@@ -127,7 +127,7 @@ private struct CommandBarView: View {
             switch item {
             case .project(let project):
                 if project.isWorktree {
-                    Image(systemName: "arrow.triangle.branch")
+                    Image(benchSymbol: "arrow.triangle.branch")
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
@@ -152,7 +152,7 @@ private struct CommandBarView: View {
                 if let project {
                     CompanionProjectIcon(project: project, icon: client?.icons[project.parentID ?? project.id], size: 22)
                 } else {
-                    Image(systemName: "desktopcomputer")
+                    Image(benchSymbol: "desktopcomputer")
                         .font(.ui(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
@@ -167,7 +167,7 @@ private struct CommandBarView: View {
                     ActivityIndicator(activity: project.activity.tabActivity, size: 11)
                 }
             case .action(let action):
-                Image(systemName: action.symbol)
+                Image(benchSymbol: action.symbol)
                     .font(.ui(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 22, height: 22)
@@ -186,12 +186,12 @@ private struct CommandBarView: View {
         .padding(.horizontal, 10)
         .frame(height: Self.rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(isSelected ? Theme.accent.opacity(0.16) : .clear)
         )
         .overlay {
             if isSelected {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1)
             }
         }
@@ -235,8 +235,8 @@ private struct CommandBarView: View {
             projects.append(contentsOf: store.worktrees(of: project.id))
         }
         // The project you're already in goes last while the field is empty.
-        if query.isEmpty, !store.showsPage, store.selectedRemote == nil,
-           let current = store.selectedProjectID, let index = projects.firstIndex(where: { $0.id == current }) {
+        if query.isEmpty, !store.frontShowsPage, store.frontRemote == nil,
+           let current = store.frontProjectID, let index = projects.firstIndex(where: { $0.id == current }) {
             projects.append(projects.remove(at: index))
         }
         items.append(contentsOf: projects.map(CommandBarItem.project))
@@ -281,6 +281,8 @@ private struct CommandBarView: View {
         case .remote(let entry):
             if let host = entry.host {
                 store.selectedRemote = RemoteSelection(host: host, projectID: entry.projectID)
+                // Another Mac's projects show in the main window.
+                if store.frontWindowID != nil { MainWindow.bringForward() }
             }
         case .action(let action):
             action.run()

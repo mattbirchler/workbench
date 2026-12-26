@@ -40,10 +40,10 @@ public struct TailscaleStatus: Sendable, Equatable {
     /// Whether the tailnet has HTTPS Certificates turned on.
     public var hasHTTPS: Bool { !certDomains.isEmpty }
 
-    /// Why a pairing link for `host` (a tailnet name, maybe with a path
-    /// after it) won't work from this device, or nil if nothing says so.
+    /// Why a pairing link for `host` (a tailnet name, maybe with a port
+    /// or a path after it) won't work from this device, or nil if nothing says so.
     public func pairingProblem(host: String) -> PairingProblem? {
-        let name = Self.trimmed(String(host.split(separator: "/", maxSplits: 1).first ?? Substring(host))).lowercased()
+        let name = Self.trimmed(String(host.prefix { $0 != "/" && $0 != ":" })).lowercased()
         if name == hostName?.lowercased() { return .thisDevice }
         // Peers are the best evidence: they include shared-in devices,
         // whose names are on someone else's tailnet.

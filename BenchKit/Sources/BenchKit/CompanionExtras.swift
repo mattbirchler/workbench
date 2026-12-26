@@ -27,6 +27,80 @@ extension CompanionFeature {
     /// `/btw` side questions: asked with `ClientMessage.askSideQuestion`,
     /// answered as they come in with `ServerMessage.sideQuestion`.
     public static let sideQuestions = "sideQuestions"
+    /// Picking up your Linear tickets: listing them, checking each one's
+    /// project and branch on the phone, and starting an agent for each.
+    /// A Mac offers it only while Linear is connected there.
+    public static let linearTickets = "linearTickets"
+    /// More of Linear from another device: lists of tickets that aren't
+    /// only yours (`ClientMessage.linearTickets(scope:)`), and starting
+    /// one agent from a ticket (`ClientMessage.newAgent(ticket:)`).
+    /// Offered, like linearTickets, only while Linear is connected.
+    public static let linearScopes = "linearScopes"
+}
+
+/// The Linear ticket an agent was started from, for its row on another
+/// device.
+public struct CompanionTicket: Codable, Sendable, Hashable {
+    /// Like "ENG-412".
+    public var identifier: String
+    /// The ticket's page in Linear.
+    public var url: URL
+
+    public init(identifier: String, url: URL) {
+        self.identifier = identifier
+        self.url = url
+    }
+}
+
+/// The Mac's answer to `ClientMessage.linearTickets`: your tickets, and
+/// which of them already have an agent.
+public struct LinearTicketList: Codable, Sendable, Hashable {
+    public var issues: [LinearIssue]
+    /// The agent already on a ticket, by ticket identifier.
+    public var running: [String: UUID]
+    /// Why Linear couldn't be asked. The list is then the last one the
+    /// Mac had, which can be empty.
+    public var problem: String?
+    /// Whose tickets these are. Nil from a Mac without the linearScopes
+    /// feature, which only lists your own; so are the two below.
+    public var scope: LinearScope?
+    /// The teams you're on, for the menu of scopes.
+    public var teams: [LinearTeam]?
+    /// True when Linear has more tickets in this scope than the list holds.
+    public var hasMore: Bool?
+
+    public init(issues: [LinearIssue], running: [String: UUID] = [:], problem: String? = nil,
+                scope: LinearScope? = nil, teams: [LinearTeam]? = nil, hasMore: Bool? = nil) {
+        self.issues = issues
+        self.running = running
+        self.problem = problem
+        self.scope = scope
+        self.teams = teams
+        self.hasMore = hasMore
+    }
+
+    /// The scopes to offer: yours, nobody's, then each team you're on.
+    /// The one showing stays in the list even if its team has gone.
+    public static func scopes(teams: [LinearTeam], showing scope: LinearScope) -> [LinearScope] {
+        let all = [.assigned, .unassigned] + teams.map(\.scope)
+        return all.contains(scope) ? all : all + [scope]
+    }
+}
+
+/// The Mac's answer to `ClientMessage.matchTickets`: the tickets as cards
+/// with a project each, the projects they can go to, and the branch names
+/// each project already has, so the phone can flag clashes before asking
+/// the Mac to start.
+public struct TicketMatchResult: Codable, Sendable, Hashable {
+    public var tickets: [PickupTicket]
+    public var projects: [SplitProject]
+    public var existingBranches: [UUID: [String]]
+
+    public init(tickets: [PickupTicket], projects: [SplitProject], existingBranches: [UUID: [String]]) {
+        self.tickets = tickets
+        self.projects = projects
+        self.existingBranches = existingBranches
+    }
 }
 
 /// One of a project's tab shortcuts on the Mac, like its dev server or

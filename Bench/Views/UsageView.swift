@@ -19,7 +19,7 @@ struct UsageView: View {
                 header
                 accountCards
                 if range.total.requests == 0 {
-                    emptyState
+                    emptyState(range)
                 } else {
                     summary(range)
                     chart(range)
@@ -33,6 +33,9 @@ struct UsageView: View {
             }
             .padding(28)
             .frame(maxWidth: 1080, alignment: .leading)
+            // Changing the range or the unit rolls the numbers and moves the bars.
+            .animation(Theme.Motion.state, value: days)
+            .animation(Theme.Motion.state, value: showsTokens)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(TerminalTheme.shared.canvas)
@@ -40,6 +43,7 @@ struct UsageView: View {
         .task {
             // New sessions keep adding up while the page is open.
             while !Task.isCancelled {
+                await Attention.shared.untilOnScreen()
                 ledger.refresh()
                 for profile in ClaudeAccounts.shared.profiles {
                     ClaudeAccounts.shared.monitor(for: profile.id).refreshSoon()
@@ -79,31 +83,22 @@ struct UsageView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Show", selection: $showsTokens) {
-                Text("Cost").tag(false)
-                Text("Tokens").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Picker("Range", selection: $days) {
-                Text("7 days").tag(7)
-                Text("30 days").tag(30)
-                Text("90 days").tag(90)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            UnderlineTabs(label: "Show", selection: $showsTokens, options: [("Cost", false), ("Tokens", true)])
+            Divider().frame(height: 14).padding(.horizontal, 6)
+            UnderlineTabs(label: "Range", selection: $days, options: [("7 days", 7), ("30 days", 30), ("90 days", 90)])
         }
     }
 
-    @ViewBuilder private var emptyState: some View {
+    @ViewBuilder private func emptyState(_ range: UsageRange) -> some View {
         if ledger.lastScan == nil {
             ProgressView("Reading your Claude Code sessions…")
                 .frame(maxWidth: .infinity, minHeight: 240)
+        } else if !ledger.buckets.isEmpty {
+            // There's usage, only none this recent: say that, not "yet".
+            EmptyState(title: "Nothing in \(range.label)", message: "Pick a longer range to see earlier usage.", symbol: "chart.bar")
+                .frame(maxWidth: .infinity, minHeight: 240)
         } else {
-            ContentUnavailableView("No Claude Code usage yet", systemImage: "chart.bar",
-                                   description: Text("Usage from Claude Code sessions on this Mac shows up here, from any app or terminal."))
+            EmptyState(title: "No Claude Code usage yet", message: "Usage from Claude Code sessions on this Mac shows up here, from any app or terminal.", symbol: "chart.bar")
                 .frame(maxWidth: .infinity, minHeight: 240)
         }
     }
@@ -240,11 +235,7 @@ struct UsageView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var panel: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(UsagePanel.fill)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
-    }
+    private var panel: some View { CardBackground() }
 }
 
 /// Panels match the sidebars when following the terminal theme.
@@ -385,8 +376,9 @@ enum UsageFormat {
         let number = Double(value)
         return switch number {
         case ..<1000: "\(value)"
-        case ..<1_000_000: String(format: "%.0fK", number / 1000)
-        case ..<1_000_000_000: String(format: number < 10_000_000 ? "%.1fM" : "%.0fM", number / 1_000_000)
+        // Each cutoff sits where the shorter unit would round up to 1000.
+        case ..<999_500: String(format: "%.0fK", number / 1000)
+        case ..<999_500_000: String(format: number < 9_950_000 ? "%.1fM" : "%.0fM", number / 1_000_000)
         default: String(format: "%.1fB", number / 1_000_000_000)
         }
     }
@@ -404,7 +396,7 @@ private struct DayTooltip: View {
             ForEach(families.reversed(), id: \.self) { family in
                 if let tally = day.byFamily[family], tally.requests > 0 {
                     HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2).fill(family.color).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(family.color).frame(width: 8, height: 8)
                         Text(family.name)
                         Spacer(minLength: 12)
                         Text(value(tally)).monospacedDigit()
@@ -422,8 +414,7 @@ private struct DayTooltip: View {
         .font(.ui(size: 11))
         .padding(10)
         .frame(width: 180)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .plate(over: TerminalTheme.shared.panel ?? Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous), level: .mark)
     }
 
     private func value(_ tally: UsageTally) -> String {
@@ -443,6 +434,7 @@ private struct StatTile: View {
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.ui(size: 19, weight: .semibold).monospacedDigit())
+                .contentTransition(.numericText())
             Text(detail)
                 .font(.ui(size: 11))
                 .foregroundStyle(.tertiary)
@@ -450,7 +442,7 @@ private struct StatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(UsagePanel.fill))
+        .card()
     }
 }
 
@@ -478,7 +470,7 @@ private struct UsageTable: View {
             ForEach(rows.prefix(limit)) { row in
                 HStack(spacing: 8) {
                     if let color = row.color {
-                        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8)
                     }
                     Text(row.name)
                         .lineLimit(1)
@@ -507,7 +499,7 @@ private struct UsageTable: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+        .card()
     }
 }
 
@@ -528,7 +520,7 @@ private struct PlanCard: View {
                         Text(limit.name)
                             .frame(width: 90, alignment: .leading)
                         ProgressView(value: percent, total: 100)
-                            .tint(UsageColor.color(for: percent))
+                            .tint(UsageColor.color(for: limit, at: context.date))
                         Text("\(Int(percent.rounded()))%")
                             .monospacedDigit()
                             .frame(width: 40, alignment: .trailing)
@@ -541,7 +533,7 @@ private struct PlanCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+            .card()
         }
     }
 }
@@ -561,6 +553,8 @@ private struct SpendCard: View {
             let now = context.date
             let spent = limit.flatMap { $0.resetsAt.map { $0 <= now } == true ? 0 : $0.dollars } ?? 0
             let percent = budget > 0 ? min(spent / budget * 100, 100) : 0
+            // Colored by pace against this budget, as the sidebar's Month ring is.
+            let color = UsageColor.color(for: PlanLimit.monthSpend(dollars: spent, budget: budget, now: now), at: now)
             VStack(alignment: .leading, spacing: 10) {
                 Text(title)
                     .font(.ui(size: 12, weight: .semibold))
@@ -575,13 +569,13 @@ private struct SpendCard: View {
                         Text("\(Int(percent.rounded()))%")
                             .fontWeight(.semibold)
                             .monospacedDigit()
-                            .foregroundStyle(UsageColor.color(for: percent))
+                            .foregroundStyle(color)
                     }
                 }
                 .font(.ui(size: 12))
                 if budget > 0 {
                     ProgressView(value: percent, total: 100)
-                        .tint(UsageColor.color(for: percent))
+                        .tint(color)
                 }
                 HStack(spacing: 8) {
                     Text("Monthly budget")
@@ -607,7 +601,7 @@ private struct SpendCard: View {
             }
             .padding(14)
             .frame(maxWidth: 560, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(UsagePanel.fill))
+            .card()
         }
         .onAppear { draft = Self.text(budget) }
         .onChange(of: editing) { _, now in if !now { save() } }

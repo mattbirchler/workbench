@@ -49,4 +49,19 @@ struct StateFileTests {
         #expect(store.projects.isEmpty)
         #expect(store.brokenStateFile == nil)
     }
+
+    /// Saves wait a moment and go out together, off the main thread, so
+    /// flushing (as at quit) is what guarantees the file is written.
+    @Test func aFlushedSaveReadsBackInANewStore() throws {
+        let dir = try folder()
+        let file = dir.appendingPathComponent("state.json")
+        let project = try folder()
+        let store = AppStore(fileURL: file)
+        guard case .added(let added) = store.addProject(path: project.path, opensClaude: false, source: .folderPicker) else {
+            Issue.record("project wasn't added"); return
+        }
+        store.flushSave()
+        let reread = AppStore(fileURL: file)
+        #expect(reread.projects.map(\.id) == [added.id])
+    }
 }

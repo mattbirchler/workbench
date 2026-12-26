@@ -1,22 +1,73 @@
 import BenchKit
 import SwiftUI
 
-/// The day your Mac's agents have had: a few totals, a timeline with a row
-/// per project, the latest news, and where the time went. The Mac reads it
-/// from its session files and sends it over.
+/// The phone's place on the stack for the Overview.
+struct OverviewRoute: Hashable {}
+
+/// The Mac's Overview: what's going on right now, then the day your Mac's
+/// agents have had (a few totals, a timeline with a row per project, the
+/// latest news, and where the time went). The Mac reads the day from its
+/// session files and sends it over.
 struct DayView: View {
+    /// In a sheet of its own, with Done. Otherwise it's a screen on the
+    /// stack, or the iPad's main area with no project picked.
+    var inSheet = true
     @Environment(CompanionClient.self) private var client
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
     /// 0 for today, 1 for yesterday.
     @State private var daysBack = 0
+    /// Closed agents share a row until you open it up.
+    @State private var showsClosed = false
+    @State private var showsExplanation = false
 
     private var day: CompanionDay? { client.days[daysBack] }
 
     var body: some View {
-        NavigationStack {
+        if inSheet {
+            NavigationStack {
+                content
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    }
+            }
+        } else {
+            content
+        }
+    }
+
+    /// The projects with something going on, the ones that need you
+    /// first, as the list's cards.
+    private var busy: [CompanionProject] {
+        let projects = client.snapshot?.projects ?? []
+        return projects.enumerated()
+            .compactMap { index, project in project.leadSession.map { (project, $0.urgency, index) } }
+            .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
+            .map(\.0)
+    }
+
+    @ViewBuilder
+    private var rightNow: some View {
+        let busy = busy
+        if !busy.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                heading("Right now")
+                ForEach(busy) { project in
+                    ProjectCard(project: project, icon: client.icons[project.parentID ?? project.id],
+                                selected: false, nested: false,
+                                canAnswer: !client.isShowingSaved && client.status == .connected) { session in
+                        if inSheet { dismiss() }
+                        navigator.open(projectID: project.id, sessionID: session.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private var content: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    rightNow
                     Picker("Day", selection: $daysBack) {
                         Text("Today").tag(0)
                         Text("Yesterday").tag(1)
@@ -32,20 +83,25 @@ struct DayView: View {
                     }
                 }
                 .padding(16)
+                // On an iPad it stays a comfortable column.
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .background(PhoneTheme.canvas)
             .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: inSheet ? .topBarLeading : .topBarTrailing) {
+                    Button("How this is counted", benchSymbol: "info.circle") { showsExplanation = true }
+                }
             }
+            .sheet(isPresented: $showsExplanation) { DayExplanation() }
             .task(id: daysBack) {
                 while !Task.isCancelled {
                     client.loadDay(daysBack: daysBack)
                     try? await Task.sleep(for: .seconds(20))
                 }
             }
-        }
     }
 
     private var quiet: some View {
@@ -54,7 +110,7 @@ struct DayView: View {
                 ProgressView()
                 Text("Reading the day…")
             } else {
-                Image(systemName: "moon.zzz")
+                Image(benchSymbol: "moon.zzz")
                 Text(daysBack == 0 ? "No agent has worked yet today. When one does, its day is drawn here." : "No agent worked that day.")
             }
         }
@@ -70,9 +126,10 @@ struct DayView: View {
     private func tiles(_ day: CompanionDay) -> some View {
         let waiting = day.waitingTime
         let prompts = day.promptCount
+        let projects = day.projectCount ?? day.rows.count
         return Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
             GridRow {
-                tile(day.rows.count == 1 ? "of agent work in 1 project" : "of agent work across \(day.rows.count) projects") {
+                tile(projects == 1 ? "of agent work in 1 project" : "of agent work across \(projects) projects") {
                     Text(DayText.duration(day.workingTime))
                 }
                 tile(prompts == 1 ? "prompt from you" : "prompts from you") {
@@ -131,32 +188,79 @@ struct DayView: View {
             }
             .frame(height: 14)
             .accessibilityHidden(true)
-            ForEach(day.rows) { row in
-                Button { open(row) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(row.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(PhoneTheme.ink)
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(DayText.duration(row.day.workingTime))
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(PhoneTheme.inkMuted)
-                        }
-                        lane(row.day, day: day, range: range, length: length)
-                    }
-                    .contentShape(Rectangle())
+            ForEach(day.rows.filter { $0.isClosed != true }) { laneRow($0, day: day, range: range, length: length) }
+            let closed = day.rows.filter { $0.isClosed == true }
+            if closed.count == 1 {
+                laneRow(closed[0], day: day, range: range, length: length)
+            } else if !closed.isEmpty {
+                closedRow(closed, day: day, range: range, length: length)
+                if showsClosed {
+                    ForEach(closed) { laneRow($0, day: day, range: range, length: length) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(row.name): \(DayText.duration(row.day.workingTime)) working, \(DayText.duration(row.day.waitingTime)) waiting on you")
-                .accessibilityHint("Opens the project")
             }
             legend(day)
         }
         .padding(14)
         .dayCard()
+    }
+
+    @ViewBuilder
+    private func laneRow(_ row: CompanionDay.Row, day: CompanionDay, range: (start: Date, end: Date), length: TimeInterval) -> some View {
+        let isClosed = row.isClosed == true
+        let label = VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(row.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isClosed ? PhoneTheme.inkMuted : PhoneTheme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(DayText.duration(row.day.workingTime))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(PhoneTheme.inkMuted)
+            }
+            lane(row.day, day: day, range: range, length: length)
+        }
+        let spoken = "\(row.name)\(isClosed ? ", closed" : ""): \(DayText.duration(row.day.workingTime)) working, \(DayText.duration(row.day.waitingTime)) waiting on you"
+        if isClosed {
+            // Nothing left to open.
+            label
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+        } else {
+            Button { open(row) } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityHint("Opens the project")
+        }
+    }
+
+    private func closedRow(_ closed: [CompanionDay.Row], day: CompanionDay, range: (start: Date, end: Date), length: TimeInterval) -> some View {
+        let working = DayText.duration(closed.reduce(0) { $0 + $1.day.workingTime })
+        return Button { showsClosed.toggle() } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(closed.count) closed agents")
+                        .font(.subheadline.weight(.semibold))
+                    Image(benchSymbol: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(showsClosed ? 90 : 0))
+                    Spacer(minLength: 8)
+                    Text(working)
+                        .font(.footnote.monospacedDigit())
+                }
+                .foregroundStyle(PhoneTheme.inkMuted)
+                // Opened up, each is drawn in its own row below.
+                if !showsClosed { lane(.combined(closed.map(\.day)), day: day, range: range, length: length) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(closed.count) closed agents: \(working) working")
+        .accessibilityValue(showsClosed ? "Expanded" : "Collapsed")
+        .accessibilityHint(showsClosed ? "Shows them as one row" : "Shows each one")
+        .accessibilityAddTraits(.isButton)
     }
 
     private func lane(_ project: ProjectDay, day: CompanionDay, range: (start: Date, end: Date), length: TimeInterval) -> some View {
@@ -294,7 +398,10 @@ struct DayView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the project")
+        // Nothing to open. Not disabled, which would fade the news itself.
+        .allowsHitTesting(event.row.isClosed != true)
+        .accessibilityRemoveTraits(event.row.isClosed == true ? .isButton : [])
+        .accessibilityHint(event.row.isClosed == true ? "" : "Opens the project")
     }
 
     // MARK: Where the day went
@@ -349,7 +456,7 @@ struct DayView: View {
         var parts: [String] = []
         if !rest.isEmpty {
             let time = DayText.duration(rest.reduce(0) { $0 + $1.workingTime })
-            parts.append(rest.count == 1 ? "1 more project adds \(time)." : "\(rest.count) more projects add \(time).")
+            parts.append(rest.count == 1 ? "1 more adds \(time)." : "\(rest.count) more add \(time).")
         }
         if let cost, cost >= 0.01 {
             let dollars = cost.formatted(.currency(code: "USD").precision(.fractionLength(cost < 10 ? 2 : 0)))
@@ -372,8 +479,43 @@ struct DayView: View {
     private func open(_ row: CompanionDay.Row) {
         // Only projects still on the Mac's list can be opened.
         guard client.snapshot?.projects.contains(where: { $0.id == row.id }) == true else { return }
-        dismiss()
+        if inSheet { dismiss() }
         navigator.open(projectID: row.id, sessionID: nil)
+    }
+}
+
+/// What the day's numbers count.
+private struct DayExplanation: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(DayText.explanation, id: \.title) { topic in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(topic.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(PhoneTheme.ink)
+                            Text(topic.text)
+                                .font(.subheadline)
+                                .foregroundStyle(PhoneTheme.inkMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(PhoneTheme.canvas)
+            .navigationTitle("How This Is Counted")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

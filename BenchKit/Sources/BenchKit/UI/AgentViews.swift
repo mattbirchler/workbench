@@ -34,7 +34,7 @@ struct AgentCard: View {
             if rows.count > 1 {
                 let running = rows.filter { $0.state == .running }.count
                 HStack(spacing: 6) {
-                    Image(systemName: "person.2")
+                    Image(benchSymbol: "person.2")
                     Text(running > 0 ? "\(rows.count) agents, \(running) working" : "\(rows.count) agents")
                 }
                 .font(fonts.text.weight(.semibold))
@@ -160,16 +160,16 @@ private struct AgentRowView: View {
         case .running:
             ProgressView().controlSize(.mini)
         case .done:
-            Image(systemName: "checkmark").foregroundStyle(StepColors.added)
+            Image(benchSymbol: "checkmark").foregroundStyle(StepColors.added)
                 .font(.system(size: 11 * fonts.scale, weight: .semibold))
         case .failed:
-            Image(systemName: "xmark").foregroundStyle(StepColors.removed)
+            Image(benchSymbol: "xmark").foregroundStyle(StepColors.removed)
                 .font(.system(size: 11 * fonts.scale, weight: .semibold))
         case .stopped:
-            Image(systemName: "stop.circle").foregroundStyle(palette.inkMuted)
+            Image(benchSymbol: "stop.circle").foregroundStyle(palette.inkMuted)
                 .font(.system(size: 11 * fonts.scale))
         case .unknown:
-            Image(systemName: "person").foregroundStyle(palette.inkMuted)
+            Image(benchSymbol: "person").foregroundStyle(palette.inkMuted)
                 .font(.system(size: 11 * fonts.scale))
         }
     }
@@ -189,7 +189,7 @@ public struct TaskNoticeRow: View {
     public var body: some View {
         let notice = message.notice
         HStack(spacing: 6) {
-            Image(systemName: notice?.failed == true ? "xmark.circle" : notice?.stopped == true ? "stop.circle" : "checkmark.circle")
+            Image(benchSymbol: notice?.failed == true ? "xmark.circle" : notice?.stopped == true ? "stop.circle" : "checkmark.circle")
                 .foregroundStyle(notice?.failed == true ? StepColors.removed : palette.inkMuted)
             Text(message.text)
                 .foregroundStyle(palette.inkMuted)
@@ -290,11 +290,11 @@ public struct AgentStatusRows: View {
                                 Text(started, style: .timer).monospacedDigit().fixedSize()
                             }
                         }
-                        .font(.system(size: textSize - 1))
+                        .font(.interface(size: textSize - 1))
                         .foregroundStyle(muted)
                     }
                 }
-                .font(.system(size: textSize))
+                .font(.interface(size: textSize))
                 .accessibilityElement(children: .combine)
             }
         }
@@ -305,9 +305,9 @@ public struct AgentStatusRows: View {
         if agent.isRunning {
             ProgressView().controlSize(.mini)
         } else if agent.isFinished {
-            Image(systemName: "checkmark").font(.system(size: textSize - 2, weight: .semibold)).foregroundStyle(StepColors.added)
+            Image(benchSymbol: "checkmark").font(.system(size: textSize - 2, weight: .semibold)).foregroundStyle(StepColors.added)
         } else {
-            Image(systemName: "stop.circle").font(.system(size: textSize - 2)).foregroundStyle(muted)
+            Image(benchSymbol: "stop.circle").font(.system(size: textSize - 2)).foregroundStyle(muted)
         }
     }
 

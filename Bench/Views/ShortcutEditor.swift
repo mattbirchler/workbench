@@ -1,4 +1,5 @@
 import SwiftUI
+import BenchKit
 
 struct ShortcutRow: View {
     let shortcut: TabShortcut
@@ -6,7 +7,7 @@ struct ShortcutRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: shortcut.symbol)
+            Image(benchSymbol: shortcut.symbol)
                 .frame(width: 18)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
@@ -20,7 +21,7 @@ struct ShortcutRow: View {
             }
             Spacer()
             Button("Edit…", action: edit)
-                .buttonStyle(.borderless)
+                .buttonStyle(.secondary(.small))
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: edit)
@@ -48,7 +49,7 @@ struct ShortcutEditor: View {
                     .font(.system(.body, design: .monospaced))
                 Picker("Icon", selection: $shortcut.symbol) {
                     ForEach(TabShortcut.symbols, id: \.self) { symbol in
-                        Label(symbol, systemImage: symbol).labelStyle(.iconOnly).tag(symbol)
+                        Label(symbol, benchSymbol: symbol).labelStyle(.iconOnly).tag(symbol)
                     }
                 }
                 Picker("Projects", selection: $shortcut.projectID) {
@@ -68,9 +69,11 @@ struct ShortcutEditor: View {
                         shortcuts.delete(shortcut.id)
                         dismiss()
                     }
+                    .buttonStyle(.destructive())
                 }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add" : "Save") {
                     shortcut.name = shortcut.name.trimmingCharacters(in: .whitespaces)
@@ -78,13 +81,12 @@ struct ShortcutEditor: View {
                     shortcuts.save(shortcut)
                     dismiss()
                 }
+                .buttonStyle(.prominent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
             }
         }
-        .padding(20)
-        .frame(width: 440)
-        .terminalSheet()
+        .sheetFrame(.compact)
     }
 }
 
@@ -96,7 +98,7 @@ struct ClaudeActionRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: action.symbol)
+            Image(benchSymbol: action.symbol)
                 .frame(width: 18)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
@@ -110,7 +112,7 @@ struct ClaudeActionRow: View {
             }
             Spacer()
             Button("Edit…", action: edit)
-                .buttonStyle(.borderless)
+                .buttonStyle(.secondary(.small))
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: edit)
@@ -139,7 +141,7 @@ struct ClaudeActionEditor: View {
                 TextField("Name", text: $action.name, prompt: Text("Rebase"))
                 Picker("Icon", selection: $action.symbol) {
                     ForEach(ClaudeAction.symbols, id: \.self) { symbol in
-                        Label(symbol, systemImage: symbol).labelStyle(.iconOnly).tag(symbol)
+                        Label(symbol, benchSymbol: symbol).labelStyle(.iconOnly).tag(symbol)
                     }
                 }
                 LabeledContent("Message") {
@@ -148,17 +150,19 @@ struct ClaudeActionEditor: View {
                         .scrollContentBackground(.hidden)
                         .padding(6)
                         .frame(height: 120)
-                        .background(TerminalTheme.shared.sheetField, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.12)))
+                        .background(TerminalTheme.shared.sheetField, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
                 }
             }
             .formStyle(.columns)
             HStack {
                 if !isNew {
                     Button("Delete…", role: .destructive) { confirmDelete() }
+                        .buttonStyle(.destructive())
                 }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add" : "Save") {
                     action.name = action.name.trimmingCharacters(in: .whitespaces)
@@ -166,18 +170,17 @@ struct ClaudeActionEditor: View {
                     actions.save(action)
                     dismiss()
                 }
+                .buttonStyle(.prominent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
             }
         }
-        .padding(20)
-        .frame(width: 480)
-        .terminalSheet()
+        .sheetFrame(.regular)
     }
 
     /// Asks first: the message is something you wrote, and it goes with it.
     private func confirmDelete() {
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Delete \u{201C}\(action.name)\u{201D}?"
         alert.informativeText = "The action and its message are deleted."
         alert.addButton(withTitle: "Delete").hasDestructiveAction = true

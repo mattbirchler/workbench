@@ -1,30 +1,58 @@
 import BenchKit
 import SwiftUI
 
+extension View {
+    /// Gives the window its smallest size, then fits the sidebars to its
+    /// width. The two go together because the order matters (see
+    /// `FitsWindowWidth`), and FitWindowTests holds it to that.
+    func windowMinimumSize(fitting store: AppStore) -> some View {
+        frame(minWidth: WindowChrome.minWindowWidth, minHeight: 500)
+            .modifier(FitsWindowWidth(store: store))
+    }
+}
+
+/// Tucks the sidebars away as the window narrows, and brings them back as it
+/// widens.
+///
+/// This goes outside the window's minimum size frame, on a view that is
+/// always exactly as wide as the window. The columns themselves are not:
+/// when they need more room than the window has, they run past its edge,
+/// and how far depends on whether the right panel is open. Measured there,
+/// an 860 point window read as 1189 points wide with the panel open and
+/// 869 with it closed, so hiding the panel changed the very width that
+/// decides whether to hide it.
+private struct FitsWindowWidth: ViewModifier {
+    let store: AppStore
+    @State private var isNarrow = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.isNarrowWindow, isNarrow)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                store.fitWindow(width: width)
+                isNarrow = width < WindowChrome.narrowWindowWidth
+            }
+    }
+}
+
 struct ContentView: View {
     @Environment(AppStore.self) private var store
     @Environment(RemoteMacs.self) private var macs
     @Environment(OfflineQueue.self) private var offlineQueue
     @Environment(\.openWindow) private var openWindow
-    @State private var isNarrow = false
     #if DEBUG
     @Environment(RepoMonitors.self) private var repos
     #endif
 
     var body: some View {
         splitView
-            // Sidebars tuck away as the window narrows, and come back as it widens.
-            .environment(\.isNarrowWindow, isNarrow)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                store.fitWindow(width: width)
-                isNarrow = width < WindowChrome.narrowWindowWidth
-            }
             .terminalColorScheme()
+            .background(AppearanceSweep())
             .background(ControlTabCycler { offset in
                 // A project on this Mac, with its tabs on screen. The
                 // Overview, Settings and other Macs' projects keep the keys.
-                guard !store.showsPage, store.selectedRemote == nil, store.selectedProject != nil else { return false }
-                store.cycleTab(by: offset)
+                guard !store.showsPage, store.selectedRemote == nil, let id = store.selectedProjectID else { return false }
+                store.cycleTab(by: offset, in: id)
                 return true
             })
             .task {
@@ -32,7 +60,7 @@ struct ContentView: View {
                 // the window is up, and point at where the file went.
                 guard let file = store.brokenStateFile else { return }
                 try? await Task.sleep(for: .seconds(1))
-                let alert = NSAlert()
+                let alert = BenchAlert()
                 alert.messageText = "Workbench couldn't read its project list"
                 alert.informativeText = "The saved list was kept at \(file.path) instead of being replaced. Workbench starts with an empty list; add your projects again, or send that file along with a Feedback report."
                 alert.addButton(withTitle: "OK")
@@ -48,17 +76,58 @@ struct ContentView: View {
             // saves the window as settings-<section>.png there, then quits.
             // BENCH_OPEN_LINK=<url> clicks a link a few seconds after launch,
             // the way the chat or a terminal would.
+            // BENCH_OPEN_TICKETS=1 opens Linear's tab at launch.
+            .task {
+                guard AppStore.opensOnTickets, let id = store.linearHomeID else { return }
+                store.openLinear(in: id)
+            }
             .task {
                 guard let link = ProcessInfo.processInfo.environment["BENCH_OPEN_LINK"].flatMap(URL.init(string:)) else { return }
                 try? await Task.sleep(for: .seconds(4))
                 ArtifactLinks.open(link)
+            }
+            // For checking the whole window goes light or dark together
+            // (BIR-629), with BENCH_OPEN_SETTINGS=general for Settings.
+            // BENCH_FLIP_APPEARANCE=<seconds> switches the app between light
+            // and dark that long after launch, the way the Mac does at
+            // sunset. BENCH_FLIP_THEME=<seconds> swaps in a theme of the
+            // other kind without touching the app's appearance.
+            // BENCH_CHECK_APPEARANCE=<seconds> then logs "appearance check"
+            // with every view left in the wrong look, or OK.
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_APPEARANCE"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                NSApp.appearance = NSAppearance(named: NSApp.effectiveAppearance.isDark ? .aqua : .darkAqua)
+            }
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_FLIP_THEME"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                let dark = TerminalTheme.shared.colorScheme != .dark
+                TerminalTheme.shared.setForTesting(background: dark ? NSColor(srgbRed: 0.09, green: 0.07, blue: 0.12, alpha: 1) : .white,
+                                                   foreground: dark ? .white : .black, ansi: [])
+            }
+            .task {
+                guard let seconds = ProcessInfo.processInfo.environment["BENCH_CHECK_APPEARANCE"].flatMap(Double.init) else { return }
+                try? await Task.sleep(for: .seconds(seconds))
+                let wanted = TerminalTheme.shared.colorScheme.map { $0 == .dark } ?? NSApp.effectiveAppearance.isDark
+                var wrong: [String] = []
+                @MainActor func walk(_ view: NSView) {
+                    if view.effectiveAppearance.isDark != wanted { wrong.append(view.className) }
+                    view.subviews.forEach(walk)
+                }
+                for window in NSApp.windows where window.isVisible && !(window is NSPanel) {
+                    if let root = window.contentView?.superview { walk(root) }
+                }
+                NSLog("Bench: appearance check, theme %@, app %@: %@", wanted ? "dark" : "light",
+                      NSApp.effectiveAppearance.isDark ? "dark" : "light",
+                      wrong.isEmpty ? "OK" : "\(wrong.count) views in the wrong look, first \(wrong.prefix(3))")
             }
             .task {
                 guard let folder = ProcessInfo.processInfo.environment["BENCH_SETTINGS_TOUR"] else { return }
                 try? await Task.sleep(for: .seconds(2))
                 for section in SettingsSection.allCases {
                     store.settingsSection = section
-                    try? await Task.sleep(for: .seconds(section == .usage ? 25 : 1.5))
+                    try? await Task.sleep(for: .seconds(1.5))
                     guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
                           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: rep)
@@ -184,11 +253,11 @@ struct ContentView: View {
                 // changes the selection in one go) animated the sidebar
                 // and the project too.
                 ZStack {
-                    if store.showsCommandBar {
+                    if store.showsCommandBar(in: nil) {
                         CommandBarOverlay()
                     }
                 }
-                .animation(.easeOut(duration: 0.12), value: store.showsCommandBar)
+                .animation(.easeOut(duration: 0.12), value: store.showsCommandBar(in: nil))
             }
             // The welcome covers the whole window, title bar included.
             .overlay {
@@ -199,6 +268,7 @@ struct ContentView: View {
                 }
             }
             .background(TrafficLightsPlacement(shift: trafficLightsOnCard ? CardBand.trafficLightsShift : 0))
+            .background(WindowTracker(projectID: nil, store: store))
             .onAppear {
                 #if DEBUG
                 // BENCH_STAY_BACK=1 hands focus straight back to whatever app
@@ -221,7 +291,17 @@ struct ContentView: View {
                 if ProcessInfo.processInfo.environment["BENCH_FEEDBACK_OPEN"] != nil {
                     openWindow(id: "feedback")
                 }
-                // BENCH_OPEN_SECTION=usage (or any Settings section) opens it at launch.
+                // BENCH_OPEN_SECTION=<a Settings section> opens it at launch,
+                // and BENCH_OPEN_SECTION=usage, overview or automations opens that page.
+                if ProcessInfo.processInfo.environment["BENCH_OPEN_SECTION"] == "usage" {
+                    store.showsUsage = true
+                }
+                if ProcessInfo.processInfo.environment["BENCH_OPEN_SECTION"] == "automations" {
+                    store.showsAutomations = true
+                }
+                if ProcessInfo.processInfo.environment["BENCH_OPEN_SECTION"] == "overview" {
+                    store.showsOverview = true
+                }
                 if let section = ProcessInfo.processInfo.environment["BENCH_OPEN_SECTION"].flatMap(SettingsSection.init(rawValue:)) {
                     store.settingsSection = section
                 }
@@ -232,7 +312,7 @@ struct ContentView: View {
     /// A project's card fills the main area and the sidebar is collapsed
     /// to its icons, so the traffic lights sit on the card's tab row.
     private var trafficLightsOnCard: Bool {
-        guard store.sidebarVisibility == .detailOnly, !store.showsOverview, store.settingsSection == nil else { return false }
+        guard store.sidebarVisibility == .detailOnly, !store.showsPage else { return false }
         if let remote = store.selectedRemote { return macs.client(for: remote.host) != nil }
         return store.selectedProject != nil
     }
@@ -269,12 +349,18 @@ struct ContentView: View {
             .animation(nil, value: store.sidebarVisibility)
         }
         .sheet(isPresented: Binding(
-            get: { store.newAgentParentID != nil },
-            set: { if !$0 { store.newAgentParentID = nil } }
+            get: { store.newAgentParentID != nil && store.newAgentWindowID == nil },
+            set: { if !$0 { store.newAgentParentID = nil; store.newAgentIssue = nil } }
         )) {
             if let id = store.newAgentParentID, let parent = store.project(id) {
-                NewAgentSheet(parent: parent)
+                NewAgentSheet(parent: parent, issue: store.newAgentIssue)
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { store.asksCodeChangesStyle && !store.showsWelcome },
+            set: { if !$0 { store.answerCodeChangesStyle(.detailed) } }
+        )) {
+            CodeChangesChoiceSheet { store.answerCodeChangesStyle($0) }
         }
         .sheet(isPresented: Binding(
             get: { offlineQueue.showsFailedPrompts },
@@ -306,6 +392,23 @@ struct ContentView: View {
                 // theme instead of the plain window color.
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
+            } else if store.showsAutomations {
+                VStack(spacing: 0) {
+                    PlainMainBand()
+                    AutomationsView()
+                }
+                .background(TerminalTheme.shared.canvas)
+                .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
+            } else if store.showsUsage {
+                VStack(spacing: 0) {
+                    PlainMainBand()
+                    UsageView()
+                }
+                .background(TerminalTheme.shared.canvas)
+                .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if let section = store.settingsSection {
                 VStack(spacing: 0) {
                     PlainMainBand()
@@ -315,6 +418,7 @@ struct ContentView: View {
                 // theme instead of the plain window color.
                 .background(TerminalTheme.shared.canvas)
                 .ignoresSafeArea(.container, edges: .top)
+                .transition(.opacity)
             } else if let remote = store.selectedRemote, macs.client(for: remote.host) != nil {
                 RemoteProjectView(host: remote.host, projectID: remote.projectID)
                     .id(remote)
@@ -335,6 +439,7 @@ struct ContentView: View {
                             }
                         }
                             .id(remote)
+                            .placedNotMeasured()
                             .inspectorColumnWidth(min: 260, ideal: 320, max: 600)
                     }
             } else if let project = store.selectedProject {
@@ -342,6 +447,7 @@ struct ContentView: View {
                     .terminalChromeBackground()
                     .inspector(isPresented: $store.showsChanges) {
                         LocalInspector(project: project)
+                            .placedNotMeasured()
                             .inspectorColumnWidth(min: 260, ideal: 320, max: 600)
                     }
             } else {
@@ -353,6 +459,22 @@ struct ContentView: View {
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
+        // The chats you were last in, kept whole (see KeptChats). They
+        // sit over the project, so they fade with it when a page opens.
+        .overlay { ChatDeck().opacity(page == 0 ? 1 : 0) }
+        // A page (Overview, Automations, Usage, Settings) fades in and out.
+        // Projects cut, as before: a terminal is no thing to cross-fade.
+        .animation(.easeOut(duration: 0.15), value: page)
+    }
+
+    /// Which full page the main area shows, if any. Settings is one page
+    /// whichever section is open, so moving between sections doesn't fade.
+    private var page: Int {
+        if store.showsOverview { return 1 }
+        if store.showsAutomations { return 2 }
+        if store.showsUsage { return 3 }
+        if store.settingsSection != nil { return 4 }
+        return 0
     }
 }
 
@@ -360,8 +482,12 @@ private struct EmptyStateView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        EmptyStateScaffold(title: "No Project Selected",
-                           message: "Pick one in the sidebar. To bring in a new one, add its folder or drag it into the sidebar.",
+        // With no projects yet there's nothing in the sidebar to pick.
+        let isNew = store.projects.isEmpty
+        EmptyStateScaffold(title: isNew ? "Add Your First Project" : "No Project Selected",
+                           message: isNew
+                               ? "A project is a folder you work in. Add one here, or drag a folder into the sidebar."
+                               : "Pick one in the sidebar. To bring in a new one, add its folder or drag it into the sidebar.",
                            actionTitle: "Add Project…", action: { ProjectPicker.present(store: store) }) {
             ProjectsEmptyIllustration(appeared: $0)
         }

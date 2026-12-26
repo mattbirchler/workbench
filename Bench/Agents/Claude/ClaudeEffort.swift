@@ -1,21 +1,23 @@
 import Foundation
 
-/// The effort level Claude Code saved for a model in its settings, which
-/// is what a session uses until you change it with /effort.
+/// The effort level Claude Code saved for a model in its settings. Shown
+/// until the transcript says what a session really runs at.
 nonisolated enum ClaudeEffort {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: (date: Date, settings: [String: Any])?
 
     /// Like "high", for a model named like "Opus 5.5". nil when nothing is
-    /// saved, so Claude Code uses the model's own default.
+    /// saved, so Claude Code uses the model's own default. The older
+    /// top-level "effortLevel" is left out: Claude Code doesn't apply it to
+    /// newer models, so it would show a level the session isn't using.
     static func saved(forModel name: String?) -> String? {
-        let settings = read()
-        if let id = name.map(modelID),
-           let perModel = (settings["modelSettings"] as? [String: Any])?[id] as? [String: Any],
-           let level = perModel["effortLevel"] as? String {
-            return level
-        }
-        return settings["effortLevel"] as? String
+        saved(forModel: name, in: read())
+    }
+
+    static func saved(forModel name: String?, in settings: [String: Any]) -> String? {
+        guard let id = name.map(modelID),
+              let perModel = (settings["modelSettings"] as? [String: Any])?[id] as? [String: Any] else { return nil }
+        return perModel["effortLevel"] as? String
     }
 
     /// "claude-opus-5-5" from "Opus 5.5".

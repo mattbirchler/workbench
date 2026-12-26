@@ -4,7 +4,7 @@ import Foundation
 /// Claude Code's side of `SessionStats`: which lines of its transcript
 /// carry token counts, checklist changes, model and effort switches.
 nonisolated enum ClaudeSessionStats {
-    private static let markers = [#""usage""#, #""TaskCreate""#, #""TaskUpdate""#, #""TodoWrite""#, #""toolUseResult""#, "Set model to", "Set effort level to", "[Request interrupted"].map { Data($0.utf8) }
+    private static let markers = [#""usage""#, #""TaskCreate""#, #""TaskUpdate""#, #""TodoWrite""#, #""toolUseResult""#, "Set model to", "Set effort level to", "[Request interrupted", #""compact_boundary""#].map { Data($0.utf8) }
     private static let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     /// When a user line is Claude Code's note that you interrupted it.
@@ -27,6 +27,14 @@ nonisolated enum ClaudeSessionStats {
                 for file in edited { state.editedFiles[file] = at }
             }
             if let at = interruption(entry) { state.interruptedAt = at; continue }
+            // A compaction says how big the context is now, so the meter
+            // drops right away instead of at the next reply.
+            if entry["subtype"] as? String == "compact_boundary" {
+                if let after = (entry["compactMetadata"] as? [String: Any])?["postTokens"] as? Int, after > 0 {
+                    state.usage.contextTokens = after
+                }
+                continue
+            }
             if let name = switchedModel(entry) {
                 state.usage.switchedTo = name
                 // Claude Code keeps an effort level for each model, so a
@@ -56,6 +64,11 @@ nonisolated enum ClaudeSessionStats {
             if let model = message["model"] as? String, entry["isSidechain"] as? Bool != true {
                 state.usage.model = model
                 state.usage.switchedTo = nil
+                // Newer versions of Claude Code note the effort each reply ran at.
+                if let level = entry["effort"] as? String {
+                    state.effort = level
+                    state.effortAt = (entry["timestamp"] as? String).flatMap { try? iso.parse($0) } ?? Date()
+                }
             }
         }
     }

@@ -45,7 +45,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
 
     private var titleFont: Font {
         #if os(macOS)
-        .system(size: isCompact ? 14 : 17, weight: .semibold)
+        .interface(size: isCompact ? 14 : 17, weight: .semibold)
         #else
         isCompact ? .headline : .title3.weight(.semibold)
         #endif
@@ -53,7 +53,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
 
     private var messageFont: Font {
         #if os(macOS)
-        .system(size: isCompact ? 12 : 13)
+        .interface(size: isCompact ? 12 : 13)
         #else
         isCompact ? .footnote : .subheadline
         #endif
@@ -88,9 +88,15 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
                 .padding(.top, isCompact ? 6 : 8)
 
             if let actionTitle, let action {
+                #if os(macOS)
+                Button(actionTitle, action: action)
+                    .buttonStyle(.bench(.primary, isCompact ? .regular : .large))
+                    .padding(.top, isCompact ? 16 : 22)
+                #else
+                // The phone's buttons have a look of their own.
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
+                        .font(.interface(size: isCompact ? 12 : 13, weight: .semibold))
                         .foregroundStyle(palette.onAccent)
                         .padding(.horizontal, isCompact ? 14 : 18)
                         .frame(height: isCompact ? 26 : 30)
@@ -99,6 +105,7 @@ public struct EmptyStateScaffold<Illustration: View, Accessory: View>: View {
                 }
                 .buttonStyle(EmptyStatePress())
                 .padding(.top, isCompact ? 16 : 22)
+                #endif
             }
 
             accessory
@@ -141,6 +148,7 @@ extension EmptyStateScaffold where Accessory == EmptyView {
     }
 }
 
+#if !os(macOS)
 private struct EmptyStatePress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -148,6 +156,7 @@ private struct EmptyStatePress: ButtonStyle {
             .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
+#endif
 
 // MARK: - Shared pieces
 
@@ -304,6 +313,34 @@ public struct SessionsEmptyIllustration: View {
 }
 
 /// A clean working tree, as `git status` reports it.
+/// A symbol on a soft tile, for empty states that have no picture of
+/// their own.
+public struct SymbolEmptyIllustration: View {
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.motionLevel) private var motionLevel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let symbol: String
+    let appeared: Bool
+
+    public init(symbol: String, appeared: Bool) {
+        self.symbol = symbol
+        self.appeared = appeared
+    }
+
+    public var body: some View {
+        let settled = reduceMotion || motionLevel == .still || appeared
+        Image(benchSymbol: symbol)
+            .font(.system(size: 26, weight: .regular))
+            .foregroundStyle(palette.inkMuted)
+            .frame(width: 64, height: 64)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.raised))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.hairline))
+            .scaleEffect(settled ? 1 : 0.94)
+            .opacity(settled ? 1 : 0)
+            .animation(.easeOut(duration: 0.25), value: appeared)
+    }
+}
+
 public struct ChangesEmptyIllustration: View {
     @Environment(\.companionPalette) private var palette
     @Environment(\.motionLevel) private var motionLevel

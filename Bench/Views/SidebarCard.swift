@@ -15,7 +15,7 @@ struct SidebarCard: View {
         HStack(spacing: 6) {
             Button(action: action) {
                 HStack(spacing: 6) {
-                    Image(systemName: symbol)
+                    BenchIcon(symbol)
                         .foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title)
@@ -29,10 +29,11 @@ struct SidebarCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
+            .playsIcons()
             .help(help ?? "")
 
             Button(action: onClose) {
-                Image(systemName: "xmark")
+                Image(benchSymbol: "xmark")
                     .font(.ui(size: 9, weight: .semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 16, height: 16)
@@ -44,7 +45,7 @@ struct SidebarCard: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .transition(.opacity)

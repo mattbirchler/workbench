@@ -38,8 +38,9 @@ public final class WebSocketRelaySocket: RelaySocket {
             while task.state == .running {
                 try? await Task.sleep(for: pingEvery)
                 guard task.state == .running else { return }
-                let answered = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                    task.sendPing { continuation.resume(returning: $0 == nil) }
+                // The handler is sometimes called twice for one ping.
+                let answered = await firstAnswer { answer in
+                    task.sendPing { answer($0 == nil) }
                 }
                 if !answered {
                     task.cancel(with: .goingAway, reason: nil)

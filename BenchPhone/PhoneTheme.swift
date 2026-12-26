@@ -181,6 +181,13 @@ final class MacTheme {
     }
 
     #if DEBUG
+    /// As if the Mac switched to a theme of the other kind.
+    func flipForTesting() {
+        colors = Self.parse(colors?.isDark == true ? "f4f4f6,1b1a18" : "1f2026,dedfe4")
+        isPinned = true
+        source = .mac
+    }
+
     private static func parse(_ text: String) -> TerminalColors? {
         let parts = text.split(separator: ",").map { String($0) }
         guard parts.count >= 2, let bg = rgb(parts[0]), let fg = rgb(parts[1]) else { return nil }
@@ -195,6 +202,15 @@ final class MacTheme {
 }
 
 extension View {
+    /// Sits this view on the Mac's plate, in the current theme's colors:
+    /// solid, with a hairline, a lit top edge and a soft shadow. It's what
+    /// the Mac put in place of glass, so nothing shows through.
+    /// A `.mark` suits a round button or a pill, a `.panel` a card or the
+    /// message box.
+    func phonePlate<S: InsettableShape>(in shape: S, level: Plate<S>.Level = .mark) -> some View {
+        modifier(PhonePlate(shape: shape, level: level))
+    }
+
     /// Widens what answers a touch, without moving or resizing anything:
     /// a 36-point button with 4 points each way takes a touch across 44.
     /// Put it on a button's label.
@@ -226,7 +242,7 @@ struct EmptyStateSymbol: View {
     let appeared: Bool
 
     var body: some View {
-        Image(systemName: name)
+        Image(benchSymbol: name)
             .font(.system(size: 30, weight: .medium))
             .foregroundStyle(PhoneTheme.accent)
             .frame(width: 84, height: 84)
@@ -288,4 +304,14 @@ extension ButtonStyle where Self == PhonePrimaryButtonStyle {
     static var phonePrimary: PhonePrimaryButtonStyle { PhonePrimaryButtonStyle() }
     /// The main button, at the size of its label.
     static var phonePrimaryCompact: PhonePrimaryButtonStyle { PhonePrimaryButtonStyle(fullWidth: false) }
+}
+
+private struct PhonePlate<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let level: Plate<S>.Level
+    @Environment(\.companionPalette) private var palette
+
+    func body(content: Content) -> some View {
+        content.plate(palette, in: shape, level: level)
+    }
 }

@@ -16,6 +16,8 @@ struct ProviderLeakTests {
         #"Tools.path("claude")"#,
         "CodexProvider", "CodexTranscripts", "CodexTranscriptFormat", "CodexTerminalDriver", "CodexBackground", "CodexCatalog",
         "Agents.codex", #"Tools.path("codex")"#,
+        "AntigravityProvider", "AntigravityTranscripts", "AntigravityTerminalDriver", "AntigravityBackground", "AntigravityCatalog",
+        "AntigravityModelList", "Agents.antigravity", #"Tools.path("agy")"#,
     ]
 
     /// File, pattern, and how many times it may appear.
@@ -27,7 +29,6 @@ struct ProviderLeakTests {
         "Views/ClaudeAccountsSettings.swift|Tools.path(\"claude\")": 2,
         "Views/ChatStatusCard.swift|Tools.path(\"claude\")": 1,
         "Views/ClaudeSignInSheet.swift|Tools.path(\"claude\")": 2,
-        "Views/SettingsPage.swift|Agents.claude": 1,
     ]
 
     private static var appFolder: URL {

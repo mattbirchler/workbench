@@ -37,7 +37,7 @@ public struct DiffFoldRow: View {
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "arrow.up.and.down")
+                Image(benchSymbol: "arrow.up.and.down")
                     .font(.caption2.weight(.semibold))
                 Text(text)
             }

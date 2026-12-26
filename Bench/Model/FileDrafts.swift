@@ -99,7 +99,7 @@ final class FileDrafts {
             try save(url)
             return true
         } catch {
-            let alert = NSAlert()
+            let alert = BenchAlert()
             alert.alertStyle = .warning
             alert.messageText = "Couldn't save \(url.lastPathComponent)"
             alert.informativeText = error.localizedDescription
@@ -113,7 +113,7 @@ final class FileDrafts {
     func confirmLosing(_ urls: [URL]) -> Bool {
         let unsaved = urls.filter(isEdited)
         guard !unsaved.isEmpty else { return true }
-        let alert = NSAlert()
+        let alert = BenchAlert()
         if unsaved.count == 1 {
             alert.messageText = "Save your changes to \(unsaved[0].lastPathComponent)?"
             alert.informativeText = "Your changes will be lost if you don't save them."

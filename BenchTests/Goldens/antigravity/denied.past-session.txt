@@ -1,0 +1,4 @@
+id: denied
+agent: antigravity
+first prompt: Run this exact shell command and nothing else: sleep 6 && echo one
+last prompt: Just say the word pineapple, no tools.

@@ -20,6 +20,22 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
 
     public func has(_ feature: AgentFeature) -> Bool { features.contains(feature) }
 
+    /// The model a typed name means, as the agent's `--model` takes it:
+    /// one of these by its alias or its name, in any case ("Opus" is
+    /// "opus"), else the name as typed, since an agent also takes a
+    /// model's full name.
+    public func model(named typed: String) -> String {
+        let wanted = typed.trimmingCharacters(in: .whitespaces)
+        return models.first { $0.alias.caseInsensitiveCompare(wanted) == .orderedSame || $0.name.caseInsensitiveCompare(wanted) == .orderedSame }?.alias ?? wanted
+    }
+
+    /// The effort level a typed word means, if the agent has it: "high",
+    /// "xhigh", "Extra High".
+    public func effort(named typed: String) -> EffortLevel? {
+        let wanted = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        return efforts.first { $0.rawValue == wanted || $0.name.lowercased() == wanted || $0.shortName.lowercased() == wanted }
+    }
+
     /// Claude Code's. Also what a session from a Mac that predates
     /// catalogs has, since every session then was Claude's.
     public static let claude = AgentCatalog(models: ModelChoice.all, efforts: EffortLevel.allCases,

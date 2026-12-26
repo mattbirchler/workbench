@@ -103,9 +103,9 @@ struct MacChips: View {
                     .accessibilityLabel("\(pairing.name(for: mac.host)), \(describe(mac.host, selected: selected))")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .contextMenu {
-                        Button("Move Left", systemImage: "arrow.left") { pairing.move(host: mac.host, by: -1) }
+                        Button("Move Left", benchSymbol: "arrow.left") { pairing.move(host: mac.host, by: -1) }
                             .disabled(mac.host == pairing.macs.first?.host)
-                        Button("Move Right", systemImage: "arrow.right") { pairing.move(host: mac.host, by: 1) }
+                        Button("Move Right", benchSymbol: "arrow.right") { pairing.move(host: mac.host, by: 1) }
                             .disabled(mac.host == pairing.macs.last?.host)
                     }
                 }

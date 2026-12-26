@@ -38,3 +38,4 @@ build-test/
 
 # Your own signing settings (see Config/Signing.xcconfig)
 Config/Local.xcconfig
+/build-next/

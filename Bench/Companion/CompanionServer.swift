@@ -21,7 +21,10 @@ final class CompanionServer {
     nonisolated static let port: UInt16 = testPort ?? 48800
 
     private(set) var isRunning = false
-    private(set) var connectedDevices: [String] = []
+    private(set) var connectedDevices: [String] = [] {
+        // Background work keeps a livelier pace while a device shows this Mac.
+        didSet { Attention.shared.setRemoteWatching(!connectedDevices.isEmpty) }
+    }
     private(set) var lastError: String?
     /// Where the home network listener ended up, once it's ready.
     private(set) var localPort: UInt16?
@@ -40,22 +43,29 @@ final class CompanionServer {
     @ObservationIgnored private var isStarted = false
     /// Bad hellos on the home network listener, by address, against
     /// `throttledToken`. A new code starts the count over.
-    @ObservationIgnored private var throttle = HelloThrottle()
+    @ObservationIgnored var throttle = HelloThrottle()
     @ObservationIgnored private var throttledToken: String?
     /// The code before this one. A phone still using it isn't guessing.
     @ObservationIgnored private var previousToken: String?
-    @ObservationIgnored private var clients: [ObjectIdentifier: Client] = [:]
+    @ObservationIgnored var clients: [ObjectIdentifier: Client] = [:]
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var lastSnapshot: ProjectsSnapshot?
+    @ObservationIgnored var lastSnapshot: ProjectsSnapshot?
     /// What connected devices were last sent, at most a second old, or
     /// nil while nothing is connected.
     var latestSnapshot: ProjectsSnapshot? { lastSnapshot }
     @ObservationIgnored private var lastIcons: [UUID: Data] = [:]
-    @ObservationIgnored private let snapshots: CompanionSnapshots
-    @ObservationIgnored private let token: () -> String
+    @ObservationIgnored let snapshots: CompanionSnapshots
+    /// This Mac's automations, for paired devices to see and change.
+    @ObservationIgnored weak var automations: Automations?
+    @ObservationIgnored private var lastAutomations: AutomationList?
+    /// This Mac's browser tabs, for telling paired devices which agent is
+    /// using one or asking to.
+    @ObservationIgnored weak var previews: PreviewPages?
+    @ObservationIgnored private var lastPages: [PageActivity] = []
+    @ObservationIgnored let token: () -> String
     // Results are kept, and only go to clients that asked for them.
-    @ObservationIgnored private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true), format: { Agents.transcripts(for: $0).format },
-                                                                  shrink: { ImagePreviews.shared.shrinkNow(&$0) })
+    @ObservationIgnored let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true), format: { Agents.transcripts(for: $0).format },
+                                                                  shrink: { MarkdownImages.attach(&$0, transcript: $1); ImagePreviews.shared.shrinkNow(&$0) })
     @ObservationIgnored private var lastTheme: TerminalColors?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastChanges: [UUID: ChangesSnapshot] = [:]
@@ -71,13 +81,15 @@ final class CompanionServer {
     /// Counts of what went through the relay, for the daily usage total.
     @ObservationIgnored var onRelayUsage: ((RelayUsage) -> Void)?
     @ObservationIgnored var onNotificationPrefs: ((_ token: String, _ muted: [CompanionNotificationKind]) -> Void)?
+    /// Called each time a phone says hello with the right pairing code.
+    @ObservationIgnored var onPhoneConnected: (() -> Void)?
     /// The usage and summary last sent, and when usage was last re-read.
     @ObservationIgnored private var lastUsage: CompanionUsage?
     @ObservationIgnored private var usageRefreshed = Date.distantPast
     /// Tabs whose side question changed and will be sent shortly.
     @ObservationIgnored private var pendingSideQuestions: Set<UUID> = []
 
-    private final class Client {
+    final class Client {
         /// The socket, for a client that connected straight to this Mac.
         let connection: NWConnection?
         /// The sealed connection, for one that came through the relay.
@@ -102,6 +114,8 @@ final class CompanionServer {
         /// fresh; one that goes quiet for a minute has gone away.
         var lastHeard = Date.now
         var keepsAlive: Bool { features.contains(CompanionFeature.keepalive) }
+        /// Its preview streams, once it opens one.
+        var previews: PreviewTunnels?
         /// Transcript frames in flight, in order. Making previews of a
         /// frame's pictures takes a moment, and a frame with none mustn't
         /// overtake one with some.
@@ -154,21 +168,60 @@ final class CompanionServer {
         func fitted(_ messages: [TranscriptMessage]) -> [TranscriptMessage] {
             let results = features.contains(CompanionFeature.results), queue = features.contains(CompanionFeature.queue)
             let agents = features.contains(CompanionFeature.agents), turnTimes = features.contains(CompanionFeature.turnTimes)
-            if results, queue, agents, turnTimes { return messages }
+            let alerts = features.contains(CompanionFeature.alerts)
+            if results, queue, agents, turnTimes, alerts { return messages }
             return messages.filter {
                 (results || $0.resultOf == nil) && (queue || $0.queue == nil) && (agents || $0.notice == nil) && (turnTimes || $0.worked == nil)
+                    && (alerts || $0.alert == nil)
             }
         }
     }
 
+    /// What this Mac offers right now: everything in `features`, plus
+    /// picking up Linear tickets while Linear is connected here, so a
+    /// phone doesn't offer it on a Mac that can't.
+    static var offered: [String] {
+        features + (LinearAccount.shared.isConnected ? [CompanionFeature.linearTickets, CompanionFeature.linearScopes] : [])
+    }
+
+    /// What this Mac offers this client: previews only while they're
+    /// allowed, and never through the relay, whose traffic costs something
+    /// and whose speed would make a dev server feel broken.
+    func offered(to client: Client) -> [String] {
+        Self.offered + (allowsPreviews && client.relay == nil ? [CompanionFeature.previews] : [])
+    }
+
+    /// Whether paired devices may open this Mac's dev servers (Settings >
+    /// iPhone). Turning it off ends the streams that are open.
+    var allowsPreviews = true {
+        didSet {
+            guard !allowsPreviews else { return }
+            for client in clients.values { client.previews?.reset() }
+        }
+    }
+
+    /// Why a preview may not connect to this port, or nil when it may: a
+    /// server listening under one of Workbench's tabs.
+    private func previewProblem(port: Int) -> String? {
+        guard allowsPreviews else { return "Previews are turned off in Workbench's settings on this Mac." }
+        guard snapshots.ports.portsByTab.values.contains(where: { $0.contains { $0.port == port } }) else {
+            return "Port \(port) isn't a server running in a Workbench tab."
+        }
+        return nil
+    }
+
+    private func automationList() -> AutomationList? {
+        automations.map { AutomationList.trimmed(automations: $0.all, runs: $0.runs) }
+    }
+
     /// What this Mac offers beyond the protocol version.
-    static let features = [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.projectMenu, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.day, CompanionFeature.slashCommands,
+    static let features = [CompanionFeature.alerts, CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.theme, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.projectMenu, CompanionFeature.planUsage, CompanionFeature.artifacts, CompanionFeature.artifactPages, CompanionFeature.day, CompanionFeature.slashCommands,
                            CompanionFeature.notificationPrefs, CompanionFeature.usage,
                            CompanionFeature.imagePreviews, CompanionFeature.paging, CompanionFeature.sendTasks,
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
-                           CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue,
+                           CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue, CompanionFeature.automations, CompanionFeature.pages,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay]
+                           CompanionFeature.relay, CompanionFeature.fileParts]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -416,8 +469,10 @@ final class CompanionServer {
     /// True when a device is connected through the relay right now.
     var hasRelayClients: Bool { clients.values.contains { $0.relay != nil } }
 
-    private func remove(_ client: Client) {
+    func remove(_ client: Client) {
         guard clients.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+        client.previews?.reset()
+        client.previews = nil
         client.close()
         for monitor in client.watchingFiles.values { monitor.release() }
         client.watchingFiles = [:]
@@ -427,7 +482,7 @@ final class CompanionServer {
         transcripts.forget(except: watchedTabs)
     }
 
-    private func updateDevices() {
+    func updateDevices() {
         connectedDevices = clients.values.compactMap(\.device).sorted()
         if connectedDevices.isEmpty { stopTimer() } else { startTimer() }
     }
@@ -460,11 +515,15 @@ final class CompanionServer {
             send(.error("Couldn't read that message."), to: client)
             return
         }
-        // Nothing but hello before the pairing code has been checked. The
+        // Nothing but hello before the pairing has been checked. The
         // cases below check too, but this way a new message can't forget.
         if !client.isAuthorized {
             guard case .hello = message else { return }
         }
+        handle(message, from: client)
+    }
+
+    func handle(_ message: ClientMessage, from client: Client) {
         switch message {
         case .hello(let token, let device):
             if client.isLocal { noteToken() }
@@ -473,10 +532,10 @@ final class CompanionServer {
                 remove(client)
                 return
             }
-            guard token == self.token() else {
+            guard constantTimeEquals(token, self.token()) else {
                 // The code from before is a phone that hasn't scanned the
                 // new one yet, not a guess.
-                if client.isLocal, token != previousToken { throttle.failed(from: client.address, at: .now) }
+                if client.isLocal, !constantTimeEquals(token, previousToken ?? "") { throttle.failed(from: client.address, at: .now) }
                 send(.error(PairingInfo.rejectedMessage), to: client)
                 // Give the error time to go out before closing.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak client] in
@@ -486,19 +545,7 @@ final class CompanionServer {
             }
             client.device = device.isEmpty ? "iPhone" : device
             updateDevices()
-            if !UserDefaults.standard.bool(forKey: "analyticsPhonePaired") {
-                UserDefaults.standard.set(true, forKey: "analyticsPhonePaired")
-                Analytics.capture(.iphonePaired)
-            }
-            send(.welcome(macName: Host.current().localizedName ?? "Mac", protocolVersion: companionProtocolVersion,
-                          features: Self.features,
-                          appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String), to: client)
-            let icons = snapshots.iconData()
-            lastIcons = icons
-            send(.icons(icons), to: client)
-            let snapshot = snapshots.build()
-            lastSnapshot = snapshot
-            send(.projects(snapshot), to: client)
+            welcome(client)
         case .ping:
             guard client.isAuthorized else { return }
             send(.pong, to: client)
@@ -549,7 +596,7 @@ final class CompanionServer {
             }
         case .features(let wanted):
             guard client.isAuthorized else { return }
-            client.features = Set(wanted).intersection(Self.features)
+            client.features = Set(wanted).intersection(offered(to: client))
             if client.features.contains(CompanionFeature.relay) {
                 send(.relay(relayEndpoint?()), to: client)
             }
@@ -558,6 +605,12 @@ final class CompanionServer {
             }
             if client.features.contains(CompanionFeature.planUsage) {
                 send(.planUsage(PlanUsageMonitor.shared.usage), to: client)
+            }
+            if client.features.contains(CompanionFeature.automations), let list = automationList() {
+                send(.automations(list), to: client)
+            }
+            if client.features.contains(CompanionFeature.pages), let list = previews?.activity, !list.isEmpty {
+                send(.pages(list), to: client)
             }
             if client.features.contains(CompanionFeature.usage) {
                 send(.usage(UsageLedger.shared.companionUsage()), to: client)
@@ -649,6 +702,7 @@ final class CompanionServer {
             sentRevisions[ObjectIdentifier(client)]?[projectID] = nil
         case .readFile(let projectID, let path):
             guard client.isAuthorized, let monitor = snapshots.fileMonitor(projectID: projectID) else { return }
+            let isRelayed = client.relay != nil
             Task { [weak self, weak client] in
                 // Only files the list offers: nothing ignored, nothing in
                 // .git, nothing outside the project folder. If the list
@@ -657,7 +711,11 @@ final class CompanionServer {
                 let url = monitor.root.appendingPathComponent(path)
                 let content: FileContent = allowed
                     // Leave room under the 32 MB message limit for the encoding.
-                    ? await Task.detached(priority: .userInitiated) { FileReader.read(url, imageLimit: 12 << 20) }.value
+                    ? await Task.detached(priority: .userInitiated) {
+                        let content = FileReader.read(url, imageLimit: 12 << 20)
+                        guard isRelayed, case .image(let data) = content else { return content }
+                        return ImagePreviews.fitted(data).map(FileContent.image) ?? .tooLarge(size: data.count)
+                    }.value
                     : .missing
                 guard let self, let client else { return }
                 send(.file(projectID: projectID, path: path, content: content), to: client)
@@ -666,6 +724,28 @@ final class CompanionServer {
                    let runs = await SyntaxColors.runs(in: text, path: path) {
                     send(.fileCode(projectID: projectID, path: path, runs: runs), to: client)
                 }
+            }
+        case .readFilePart(let projectID, let path, let offset, let length):
+            guard client.isAuthorized, let monitor = snapshots.fileMonitor(projectID: projectID) else { return }
+            let isRelayed = client.relay != nil
+            Task { [weak self, weak client] in
+                var part: FilePart?
+                var problem: String?
+                // The same files reading whole ones offers.
+                if await Self.isListed(path, in: monitor) {
+                    let url = monitor.root.appendingPathComponent(path)
+                    part = await Task.detached(priority: .userInitiated) {
+                        try? FilePart.read(url, offset: offset, length: length)
+                    }.value
+                }
+                if part == nil {
+                    problem = "It may have been moved or deleted on your Mac."
+                } else if isRelayed, let total = part?.total, total > FilePart.relayLimit {
+                    part = nil
+                    problem = "At \(FileContent.size(total)), it's too big to send through the relay. Connect over Wi-Fi or Tailscale to open it."
+                }
+                guard let self, let client else { return }
+                send(.filePart(projectID: projectID, path: path, offset: offset, length: length, part: part, problem: problem), to: client)
             }
         case .writeFile(let projectID, let path, let text):
             guard client.isAuthorized, let monitor = snapshots.fileMonitor(projectID: projectID) else { return }
@@ -687,9 +767,17 @@ final class CompanionServer {
         case .image(let imageID):
             guard client.isAuthorized else { return }
             let paths = client.watching.compactMap { snapshots.transcriptPath(tabID: $0) }
+            let isRelayed = client.relay != nil
             Task { [weak self, weak client] in
-                guard let image = await ImagePreviews.shared.full(id: imageID, transcriptPaths: paths),
-                      let self, let client else { return }
+                guard var image = await ImagePreviews.shared.full(id: imageID, transcriptPaths: paths) else { return }
+                if isRelayed {
+                    let whole = image
+                    // When nothing fits, the phone keeps the preview it has.
+                    guard let fitted = await Task.detached(priority: .userInitiated, operation: { ImagePreviews.fitted(whole) }).value
+                    else { return }
+                    image = fitted
+                }
+                guard let self, let client else { return }
                 send(.image(image), to: client)
             }
         case .registerPush(let token, let sealed):
@@ -735,6 +823,15 @@ final class CompanionServer {
                 guard let self, let client else { return }
                 send(.artifacts(projectID: projectID, links: links), to: client)
             }
+        case .artifactPage(let projectID, let url):
+            guard client.isAuthorized, let path = snapshots.projectPath(projectID) else { return }
+            Task { [weak self, weak client] in
+                let page = await Task.detached(priority: .userInitiated) {
+                    ArtifactTabs.read(url, inProject: URL(fileURLWithPath: path))
+                }.value
+                guard let self, let client else { return }
+                send(.artifactPage(projectID: projectID, page: page), to: client)
+            }
         case .resumeSession(let projectID, let sessionID):
             guard client.isAuthorized else { return }
             if let tab = snapshots.resume(projectID: projectID, sessionID: sessionID) {
@@ -743,9 +840,9 @@ final class CompanionServer {
             } else {
                 send(.problem("Couldn't open that session. Is the project still in Workbench?"), to: client)
             }
-        case .newClaudeTab(let projectID, let prompt):
+        case .newClaudeTab(let projectID, let prompt, let agent):
             guard client.isAuthorized else { return }
-            if let tab = snapshots.newClaudeTab(projectID: projectID, prompt: prompt) {
+            if let tab = snapshots.newClaudeTab(projectID: projectID, prompt: prompt, agent: agent) {
                 send(.started(projectID: projectID, sessionID: tab), to: client)
                 tick()
             } else {
@@ -804,6 +901,20 @@ final class CompanionServer {
             case .notAFolder:
                 send(.projectAdded(path: full, projectID: nil, problem: "There's no folder at \(full) on this Mac."), to: client)
             }
+        case .tunnel(let frame):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.previews) else { return }
+            if client.previews == nil {
+                client.previews = PreviewTunnels(
+                    send: { [weak self, weak client] frame, done in
+                        guard let self, let client else { return }
+                        self.send(.tunnel(frame), to: client, done: done)
+                    },
+                    check: { [weak self] port in
+                        guard let self else { return "This Mac is closing." }
+                        return self.previewProblem(port: port)
+                    })
+            }
+            client.previews?.receive(frame)
         case .removeProject(let id):
             guard client.isAuthorized, snapshots.store.project(id)?.isWorktree == false else { return }
             snapshots.store.removeProject(id)
@@ -820,12 +931,14 @@ final class CompanionServer {
             guard client.isAuthorized, ClaudeAccounts.shared.profiles.contains(where: { $0.id == accountID }) else { return }
             snapshots.store.setClaudeAccount(accountID, for: id)
             tick()
-        case .newAgent(let parentID, let prompt, let branch, let base):
+        case .newAgent(let parentID, let prompt, let branch, let base, let ticket):
             guard client.isAuthorized else { return }
+            // A ticket only counts as one while Linear is connected here.
+            let ticket = LinearAccount.shared.isConnected ? ticket.flatMap(LinearIssue.identifier(from:)) : nil
             Task { [weak self, weak client] in
                 guard let self else { return }
                 do {
-                    guard let started = try await snapshots.newAgent(parentID: parentID, prompt: prompt, branch: branch, base: base) else {
+                    guard let started = try await snapshots.newAgent(parentID: parentID, prompt: prompt, branch: branch, base: base, ticket: ticket) else {
                         if let client { send(.problem("Couldn't start the agent. Is the project still in Workbench?"), to: client) }
                         return
                     }
@@ -866,6 +979,36 @@ final class CompanionServer {
         case .closeSession(let projectID, let sessionID):
             guard client.isAuthorized, client.features.contains(CompanionFeature.agentLifecycle) else { return }
             if snapshots.closeSession(projectID: projectID, sessionID: sessionID) { tick() }
+        case .answerPage(let tab, let answer):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.pages) else { return }
+            previews?.answer(tab, answer)
+        case .stopPage(let tab):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.pages) else { return }
+            previews?.driving.stop(tab)
+        case .automations:
+            guard client.isAuthorized, client.features.contains(CompanionFeature.automations), let list = automationList() else { return }
+            send(.automations(list), to: client)
+        case .setAutomationPaused(let id, let paused):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.automations) else { return }
+            automations?.setPaused(paused, id: id)
+            tick()
+        case .runAutomation(let id):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.automations), let automations else { return }
+            Task { [weak self, weak client] in
+                let run = await automations.runNow(id)
+                if run?.state != .running, let client {
+                    self?.send(.problem(run?.note ?? "That automation isn't on this Mac any more."), to: client)
+                }
+                self?.tick()
+            }
+        case .saveAutomation(let automation):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.automations), let automations else { return }
+            if let problem = automations.save(automation) { send(.problem(problem), to: client) }
+            tick()
+        case .removeAutomation(let id):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.automations) else { return }
+            automations?.remove(id)
+            tick()
         case .removeAgent(let projectID, let discard):
             guard client.isAuthorized, client.features.contains(CompanionFeature.agentLifecycle) else { return }
             Task { [weak self, weak client] in
@@ -890,6 +1033,32 @@ final class CompanionServer {
         case .refreshChanges(let projectID):
             guard client.isAuthorized, client.features.contains(CompanionFeature.branchControls) else { return }
             snapshots.refreshNow(projectID: projectID)
+        case .linearTickets(let scope):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.linearTickets), LinearAccount.shared.isConnected else { return }
+            Task { [weak self, weak client] in
+                guard let store = self?.snapshots.store else { return }
+                let list = await TicketPickup.list(scope ?? .assigned, store: store)
+                if let self, let client { send(.linearTickets(list), to: client) }
+            }
+        case .matchTickets(let identifiers, let scope):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.linearTickets), LinearAccount.shared.isConnected else { return }
+            // Only real identifiers, and no more than a screenful.
+            let wanted = Array(Set(identifiers.compactMap(LinearIssue.identifier(from:))).prefix(50))
+            Task { [weak self, weak client] in
+                guard let store = self?.snapshots.store else { return }
+                let result = await TicketPickup.match(identifiers: wanted, scope: scope ?? .assigned, store: store)
+                if let self, let client { send(.ticketsMatched(result), to: client) }
+            }
+        case .startTickets(let tickets, let scope):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.linearTickets), LinearAccount.shared.isConnected else { return }
+            Task { [weak self, weak client] in
+                guard let self else { return }
+                let failures = await TicketPickup.start(Array(tickets.prefix(50)), anyones: (scope ?? .assigned) != .assigned,
+                                                        store: snapshots.store, terminals: snapshots.terminals)
+                Analytics.capture(.agentStarted, ["kind": "linear_pickup", "count": tickets.count - failures.count, "from_phone": true, "from_linear": true])
+                if let client { send(.ticketsStarted(failures: failures), to: client) }
+                tick()
+            }
         case .startTasks(let tasks):
             guard client.isAuthorized, client.features.contains(CompanionFeature.sendTasks) else { return }
             Task { [weak self, weak client] in
@@ -900,6 +1069,26 @@ final class CompanionServer {
                 tick()
             }
         }
+    }
+
+    /// Tells a client that's in about this Mac, and sends what every
+    /// client gets at once: icons, and the project list to one that won't
+    /// subscribe to it.
+    func welcome(_ client: Client) {
+        if !UserDefaults.standard.bool(forKey: "analyticsPhonePaired") {
+            UserDefaults.standard.set(true, forKey: "analyticsPhonePaired")
+            Analytics.capture(.iphonePaired)
+        }
+        send(.welcome(macName: Host.current().localizedName ?? "Mac", protocolVersion: companionProtocolVersion,
+                      features: offered(to: client),
+                      appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String), to: client)
+        let icons = snapshots.iconData()
+        lastIcons = icons
+        send(.icons(icons), to: client)
+        let snapshot = snapshots.build()
+        lastSnapshot = snapshot
+        send(.projects(snapshot), to: client)
+        onPhoneConnected?()
     }
 
     /// Replaces a project's text file for another Mac. Returns why it
@@ -961,7 +1150,7 @@ final class CompanionServer {
     /// before what the client has, neither an addition at the end.
     /// `hasMore` says whether the conversation goes back further than
     /// the first message sent.
-    private func sendTranscript(sessionID: UUID, messages: [TranscriptMessage], replaces: Bool = false, earlier: Bool = false,
+    func sendTranscript(sessionID: UUID, messages: [TranscriptMessage], replaces: Bool = false, earlier: Bool = false,
                                 hasMore: Bool? = nil, to client: Client) {
         var fitted = client.fitted(messages)
         var hasMore = hasMore
@@ -1034,28 +1223,37 @@ final class CompanionServer {
         clients.values.reduce(into: Set<UUID>()) { $0.formUnion($1.watchingChanges) }
     }
 
-    private var watchedTabs: Set<UUID> {
+    var watchedTabs: Set<UUID> {
         clients.values.reduce(into: Set<UUID>()) { $0.formUnion($1.watching) }
     }
 
     /// The most a frame may be, under the 32 MB the clients accept.
     static let frameBudget = 24 << 20
 
-    private func send(_ message: ServerMessage, to client: Client) {
-        guard let data = try? CompanionCoding.encoder.encode(message) else { return }
-        send(data: data, to: client)
+    /// Sends a message. `done`, when given, runs once it's written (or the
+    /// connection gave up on it).
+    func send(_ message: ServerMessage, to client: Client, done: (@MainActor () -> Void)? = nil) {
+        guard let data = try? CompanionCoding.encoder.encode(message) else {
+            done?()
+            return
+        }
+        send(data: data, to: client, done: done)
     }
 
-    private func send(data: Data, to client: Client) {
+    func send(data: Data, to client: Client, done: (@MainActor () -> Void)? = nil) {
         // Binary, so neither end makes a UTF-8 string of a frame that can
         // run to megabytes. Clients have always taken both.
         guard let connection = client.connection else {
             client.sendThroughRelay(data)
+            done?()
             return
         }
         let metadata = NWProtocolWebSocket.Metadata(opcode: .binary)
         let context = NWConnection.ContentContext(identifier: "message", metadata: [metadata])
-        connection.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { _ in })
+        connection.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { _ in
+            guard let done else { return }
+            MainActor.assumeIsolated { done() }
+        })
     }
 
     /// Passes a tab's side question on to the clients watching it. While
@@ -1096,6 +1294,7 @@ final class CompanionServer {
         }
         // In the common modes, so the phone keeps hearing from the Mac
         // through a long scroll or window resize.
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -1107,7 +1306,7 @@ final class CompanionServer {
         lastIcons = [:]
     }
 
-    private func tick() {
+    func tick() {
         guard !connectedDevices.isEmpty else { return }
         // A phone off Wi-Fi or a Mac asleep never says goodbye; its socket
         // just stops. Clients that ping are expected every fifteen
@@ -1120,7 +1319,7 @@ final class CompanionServer {
         let snapshot = snapshots.build()
         if snapshot != lastSnapshot {
             lastSnapshot = snapshot
-            broadcast(.projects(snapshot))
+            for client in clients.values where client.isAuthorized { send(.projects(snapshot), to: client) }
         }
         let icons = snapshots.iconData()
         if icons != lastIcons {
@@ -1132,6 +1331,22 @@ final class CompanionServer {
             lastTheme = theme
             for client in clients.values where client.features.contains(CompanionFeature.theme) {
                 send(.theme(theme), to: client)
+            }
+        }
+        let pageList = previews?.activity ?? []
+        if pageList != lastPages {
+            lastPages = pageList
+            for client in clients.values where client.features.contains(CompanionFeature.pages) {
+                send(.pages(pageList), to: client)
+            }
+        }
+        let automationList = automationList()
+        if automationList != lastAutomations {
+            lastAutomations = automationList
+            if let automationList {
+                for client in clients.values where client.features.contains(CompanionFeature.automations) {
+                    send(.automations(automationList), to: client)
+                }
             }
         }
         let usage = PlanUsageMonitor.shared.usage
@@ -1177,4 +1392,14 @@ final class CompanionServer {
         usageRefreshed = .now
         UsageLedger.shared.refresh()
     }
+}
+
+/// Compares two secrets in time that doesn't depend on where they differ.
+func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+    let x = Array(a.utf8), y = Array(b.utf8)
+    var difference = UInt8(x.count == y.count ? 0 : 1)
+    for index in 0..<max(x.count, y.count) {
+        difference |= (index < x.count ? x[index] : 0) ^ (index < y.count ? y[index] : 0)
+    }
+    return difference == 0
 }

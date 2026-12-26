@@ -7,7 +7,7 @@ import AppKit
 /// When it isn't, the notification makes the sound.
 @MainActor
 enum Chime {
-    /// Settings › Appearance › Sounds. Off until turned on.
+    /// Settings › Notifications › Sounds. Off until turned on.
     static let enabledKey = "playsSounds"
     /// Set once Workbench has asked whether to keep the sound it just
     /// played, so it only asks the first time.
@@ -114,14 +114,14 @@ enum Chime {
               let window = NSApp.keyWindow ?? NSApp.mainWindow, window.attachedSheet == nil else { return }
         UserDefaults.standard.set(true, forKey: askedKey)
 
-        let alert = NSAlert()
+        let alert = BenchAlert()
         switch kind {
         case .finished:
             alert.messageText = "That sound means an agent finished"
-            alert.informativeText = "Workbench plays it when an agent finishes a turn that took a while or that you weren't watching. Pick another below if you like, or change it any time in Settings › Appearance."
+            alert.informativeText = "Workbench plays it when an agent finishes a turn that took a while or that you weren't watching. Pick another below if you like, or change it any time in Settings › Notifications."
         case .needsYou:
             alert.messageText = "That sound means an agent needs you"
-            alert.informativeText = "Workbench plays it when an agent asks you something in a tab you aren't looking at. Pick another below if you like, or change it any time in Settings › Appearance."
+            alert.informativeText = "Workbench plays it when an agent asks you something in a tab you aren't looking at. Pick another below if you like, or change it any time in Settings › Notifications."
         }
         let picker = SoundPopUp(selection: sound(for: kind))
         alert.accessoryView = picker.button

@@ -4,15 +4,15 @@ import Observation
 import SwiftUI
 
 /// A one-click message to Claude, shown as a button in the Changes panel:
-/// "Commit", "Push", "Open PR", "Merge", or one you wrote. Claude does the git work
+/// "Commit", "Push", "Pull", "Open PR", "Merge", or one you wrote. Claude does the git work
 /// itself, so whichever host a repo lives on, the button is the same.
 struct ClaudeAction: Codable, Identifiable, Hashable {
     /// Which part of the branch's state the button follows: Commit greys
-    /// out on a clean tree, Push when everything's pushed, Open PR turns
-    /// into a link once a pull request exists, and Merge follows the pull
+    /// out on a clean tree, Push when everything's pushed, Pull shows only
+    /// while the remote has commits this branch doesn't, Open PR turns into a link once a pull request exists, and Merge follows the pull
     /// request's checks. Your own actions are always available.
     enum Role: String, Codable {
-        case commit, push, pullRequest, merge, custom
+        case commit, push, pull, pullRequest, merge, custom
     }
 
     var id = UUID()
@@ -56,15 +56,11 @@ struct ClaudeAction: Codable, Identifiable, Hashable {
     /// What the Merge button sends instead while a pull request's checks
     /// are failing.
     static func fixChecksPrompt(pullRequest: Int, failing: [String]) -> String {
-        let names = failing.isEmpty ? "" : " (failing: \(failing.joined(separator: ", ")))"
-        return """
-        The checks on pull request #\(pullRequest) failed\(names). Look at why, using gh run view --log-failed or \
-        the host's equivalent, then fix the problem, commit, and push. Don't merge.
-        """
+        ChangesAction.fixChecks.filledPrompt(branch: nil, base: nil, pullRequest: pullRequest, failing: failing)
     }
 
     /// Symbols offered in the editor.
-    static let symbols = ["sparkles", "checkmark.circle", "arrow.up.circle", "arrow.triangle.pull",
+    static let symbols = ["sparkles", "checkmark.circle", "arrow.up.circle", "arrow.down.circle", "arrow.triangle.pull",
                           "arrow.triangle.merge", "arrow.clockwise", "wand.and.stars", "text.badge.checkmark",
                           "list.bullet.clipboard", "tag", "trash", "doc.text"]
 
@@ -74,25 +70,22 @@ struct ClaudeAction: Codable, Identifiable, Hashable {
                      symbol: ChangesAction.commit.symbol, role: .commit),
         ClaudeAction(name: ChangesAction.push.name, prompt: ChangesAction.push.prompt,
                      symbol: ChangesAction.push.symbol, role: .push),
+        pull,
         ClaudeAction(name: ChangesAction.pullRequest.name, prompt: ChangesAction.pullRequest.prompt,
                      symbol: ChangesAction.pullRequest.symbol, role: .pullRequest),
         merge,
     ]
 
+    static let pull = ClaudeAction(name: ChangesAction.pull.name, prompt: ChangesAction.pull.prompt,
+                                   symbol: ChangesAction.pull.symbol, role: .pull)
+
     static let merge = ClaudeAction(
-        name: "Merge",
-        prompt: """
-        Merge pull request {pr} into {base}. First look at its checks once with gh pr checks (don't wait or \
-        watch): if any are still running or have failed, stop and tell me. Use a merge method this repo allows, \
-        going by its settings and recent merges, and delete the remote branch if the repo usually does. \
-        Then switch this checkout to {base} and pull. If the merge is blocked (a required review, a conflict, \
-        a new failing check), stop and tell me why instead of working around it.
-        """,
-        symbol: "arrow.triangle.merge", role: .merge)
+        name: ChangesAction.merge.name, prompt: ChangesAction.merge.prompt,
+        symbol: ChangesAction.merge.symbol, role: .merge)
 }
 
 /// Your Claude actions, saved in Workbench's folder. Starts with Commit,
-/// Push, Open PR, and Merge, which you can reword, reorder, or delete.
+/// Push, Pull, Open PR, and Merge, which you can reword, reorder, or delete.
 @Observable
 final class ClaudeActions {
     private(set) var all: [ClaudeAction]
@@ -101,6 +94,8 @@ final class ClaudeActions {
     /// Set once Merge has been added to a list saved before it existed, so
     /// deleting it later sticks.
     static let offeredMergeKey = "claudeActions.offeredMerge"
+    /// The same for Pull.
+    static let offeredPullKey = "claudeActions.offeredPull"
     private let file: URL
 
     init(file: URL = ClaudeActions.defaultFile, defaults: UserDefaults = .standard) {
@@ -108,8 +103,11 @@ final class ClaudeActions {
         if let data = try? Data(contentsOf: file) {
             if let saved = try? JSONDecoder().decode(LossyArray<ClaudeAction>.self, from: data) {
                 all = saved.wrappedValue
-                if !defaults.bool(forKey: Self.offeredMergeKey), let added = Self.addingMerge(to: all) {
-                    all = added
+                var list = all
+                if !defaults.bool(forKey: Self.offeredMergeKey) { list = Self.addingMerge(to: list) ?? list }
+                if !defaults.bool(forKey: Self.offeredPullKey) { list = Self.addingPull(to: list) ?? list }
+                if list != all {
+                    all = list
                     write()
                 }
             } else {
@@ -119,8 +117,9 @@ final class ClaudeActions {
         } else {
             all = ClaudeAction.defaults
         }
-        // Every list from here on has had its chance at Merge.
+        // Every list from here on has had its chance at Merge and Pull.
         defaults.set(true, forKey: Self.offeredMergeKey)
+        defaults.set(true, forKey: Self.offeredPullKey)
     }
 
     /// True while the list is the one Workbench ships with.
@@ -138,6 +137,16 @@ final class ClaudeActions {
         var list = list
         let index = list.firstIndex { $0.role == .pullRequest }.map { $0 + 1 } ?? list.endIndex
         list.insert(ClaudeAction.merge, at: index)
+        return list
+    }
+
+    /// The same for Pull, added after Push. nil when there's one already,
+    /// including one you wrote yourself.
+    static func addingPull(to list: [ClaudeAction]) -> [ClaudeAction]? {
+        guard !list.contains(where: { $0.role == .pull || $0.name.localizedCaseInsensitiveCompare("Pull") == .orderedSame }) else { return nil }
+        var list = list
+        let index = list.firstIndex { $0.role == .push }.map { $0 + 1 } ?? list.endIndex
+        list.insert(ClaudeAction.pull, at: index)
         return list
     }
 

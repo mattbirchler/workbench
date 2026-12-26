@@ -39,6 +39,11 @@ nonisolated enum SessionHistory {
         return nil
     }
 
+    /// Where a past session's transcript is.
+    static func transcript(ofSession id: String, projectPath: String) -> String? {
+        file(ofSession: id, projectPath: projectPath)?.file.path
+    }
+
     /// The agent a past session was with: whichever has its file.
     static func agent(ofSession id: String, projectPath: String) -> AgentID? {
         file(ofSession: id, projectPath: projectPath)?.agent

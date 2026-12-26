@@ -31,9 +31,12 @@ public struct FileChange: Identifiable, Hashable, Codable, Sendable {
     public var deletions: Int
     public var isBinary = false
     public var section: ChangeSection
+    /// What the repository's .gitattributes says about the file, if
+    /// anything. Older Macs leave it out.
+    public var markedGenerated: Bool?
 
     public init(path: String, oldPath: String? = nil, kind: ChangeKind, additions: Int, deletions: Int,
-                isBinary: Bool = false, section: ChangeSection) {
+                isBinary: Bool = false, section: ChangeSection, markedGenerated: Bool? = nil) {
         self.path = path
         self.oldPath = oldPath
         self.kind = kind
@@ -41,7 +44,11 @@ public struct FileChange: Identifiable, Hashable, Codable, Sendable {
         self.deletions = deletions
         self.isBinary = isBinary
         self.section = section
+        self.markedGenerated = markedGenerated
     }
+
+    /// A snapshot, lockfile or other file a tool writes.
+    public var isGenerated: Bool { markedGenerated ?? (GeneratedFiles.kind(of: path) != nil) }
 
     public var id: String { "\(section.rawValue):\(path)" }
     public var fileName: String { (path as NSString).lastPathComponent }
@@ -80,6 +87,41 @@ public struct Commit: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
+/// How many files changed and by how many lines. A file with both staged
+/// and unstaged edits is one file.
+public struct ChangeTotals: Codable, Sendable, Hashable {
+    public var files: Int
+    public var additions: Int
+    public var deletions: Int
+
+    public init(files: Int, additions: Int, deletions: Int) {
+        self.files = files
+        self.additions = additions
+        self.deletions = deletions
+    }
+
+    public init(_ changes: [FileChange]) {
+        files = Set(changes.map(\.path)).count
+        additions = changes.reduce(0) { $0 + $1.additions }
+        deletions = changes.reduce(0) { $0 + $1.deletions }
+    }
+
+    public var lines: Int { additions + deletions }
+
+    /// What's left without `part`, never below zero.
+    public func without(_ part: ChangeTotals) -> ChangeTotals {
+        ChangeTotals(files: max(0, files - part.files), additions: max(0, additions - part.additions),
+                     deletions: max(0, deletions - part.deletions))
+    }
+
+    /// The number to lead with, given how much of this is `generated`:
+    /// what people wrote, or everything when tools wrote every line.
+    public func headline(generated: ChangeTotals) -> ChangeTotals {
+        let written = without(generated)
+        return written.lines == 0 ? self : written
+    }
+}
+
 /// A project's git state as the Changes panel shows it.
 public struct ChangesSnapshot: Codable, Sendable, Hashable {
     public var branch: String?
@@ -110,12 +152,19 @@ public struct ChangesSnapshot: Codable, Sendable, Hashable {
     public var branches: [String]?
     /// The base someone picked for this project, or nil for the default branch.
     public var chosenBase: String?
+    /// Everything the branch has over its base, committed or not. The
+    /// lists can't simply be added up: a line committed and then edited
+    /// again is in two of them.
+    public var total: ChangeTotals?
+    /// The part of `total` in snapshots, lockfiles and other generated files.
+    public var generatedTotal: ChangeTotals?
 
     public init(branch: String? = nil, baseRef: String? = nil, staged: [FileChange] = [], unstaged: [FileChange] = [],
                 againstBase: [FileChange] = [], commits: [Commit] = [], isRepository: Bool = true, error: String? = nil,
                 aheadOfBase: Int? = nil, behindBase: Int? = nil, forkedAt: Date? = nil, upstream: String? = nil,
                 unpushed: Int? = nil, unpulled: Int? = nil, lastFetch: Date? = nil,
-                branches: [String]? = nil, chosenBase: String? = nil) {
+                branches: [String]? = nil, chosenBase: String? = nil,
+                total: ChangeTotals? = nil, generatedTotal: ChangeTotals? = nil) {
         self.branch = branch
         self.baseRef = baseRef
         self.staged = staged
@@ -133,9 +182,19 @@ public struct ChangesSnapshot: Codable, Sendable, Hashable {
         self.lastFetch = lastFetch
         self.branches = branches
         self.chosenBase = chosenBase
+        self.total = total
+        self.generatedTotal = generatedTotal
     }
 
     public var fileCount: Int { staged.count + unstaged.count + againstBase.count }
+
+    /// The total, or for a Mac too old to send one, the lists added up.
+    public var totals: ChangeTotals { total ?? ChangeTotals(staged + unstaged + againstBase) }
+
+    /// The generated part of `totals`, added up from the lists for an older Mac.
+    public var generatedTotals: ChangeTotals {
+        generatedTotal ?? ChangeTotals((staged + unstaged + againstBase).filter(\.isGenerated))
+    }
 
     /// The upstream's remote name: "origin" for "origin/feat/x".
     public var remoteName: String? { upstream?.split(separator: "/").first.map(String.init) }

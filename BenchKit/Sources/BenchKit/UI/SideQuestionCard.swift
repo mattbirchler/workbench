@@ -27,7 +27,7 @@ public struct SideQuestionCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "bubble.left.and.text.bubble.right")
+                Image(benchSymbol: "bubble.left.and.text.bubble.right")
                     .foregroundStyle(palette.accent)
                 // The note goes when there's no room for all of it.
                 ViewThatFits(in: .horizontal) {
@@ -43,7 +43,7 @@ public struct SideQuestionCard: View {
                 Spacer(minLength: 8)
                 if question.state == .answered {
                     Button(action: copy) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Image(benchSymbol: copied ? "checkmark" : "doc.on.doc")
                             .font(style.heading)
                             .contentTransition(.symbolEffect(.replace))
                             .frame(width: 22, height: 22)
@@ -53,9 +53,10 @@ public struct SideQuestionCard: View {
                     .foregroundStyle(palette.inkMuted)
                     .help("Copy the answer")
                     .accessibilityLabel(copied ? "Copied" : "Copy the answer")
+                    .transition(.opacity)
                 }
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(style.caption.weight(.bold))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
@@ -66,6 +67,7 @@ public struct SideQuestionCard: View {
                 .help("Close")
                 .accessibilityLabel("Close the side question")
             }
+            .animation(.easeOut(duration: 0.18), value: question.state == .answered)
             Text(question.question)
                 .font(style.body.weight(.medium))
                 .foregroundStyle(palette.ink)
@@ -100,7 +102,7 @@ public struct SideQuestionCard: View {
     private var answer: some View {
         switch question.state {
         case .failed:
-            Label(question.problem ?? "The agent couldn't answer that.", systemImage: "exclamationmark.triangle")
+            Label(question.problem ?? "The agent couldn't answer that.", benchSymbol: "exclamationmark.triangle")
                 .font(style.body)
                 .foregroundStyle(palette.inkMuted)
         case .asking where question.answer.isEmpty:

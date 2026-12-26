@@ -178,15 +178,21 @@ public struct CompanionProminentButtonStyle: ButtonStyle {
         self.compact = compact
     }
 
+    @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(palette.onAccent)
-            .padding(.horizontal, compact ? 12 : 14)
-            .padding(.vertical, compact ? 6 : 10)
-            .background(palette.accent.opacity(configuration.isPressed ? 0.8 : 1),
-                        in: RoundedRectangle(cornerRadius: compact ? 7 : 12, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        if compact {
+            // The Mac's: one of its shaped buttons, like the rest of the app.
+            BenchButtonStyle(.primary, .regular).makeBody(configuration: configuration)
+        } else {
+            configuration.label
+                .foregroundStyle(palette.onAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(palette.accent.opacity(configuration.isPressed ? 0.8 : 1),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .opacity(isEnabled ? 1 : 0.4)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
     }
 }
 
@@ -214,11 +220,11 @@ extension Color {
     }
 }
 
-/// "84k" or "1.2M".
+/// "84k" or "1.2M". Counts that would round to "1000k" show as "1.0M".
 public func shortTokens(_ tokens: Int) -> String {
     switch tokens {
     case ..<1000: "\(tokens)"
-    case ..<1_000_000: "\(Int((Double(tokens) / 1000).rounded()))k"
+    case ..<999_500: "\(Int((Double(tokens) / 1000).rounded()))k"
     default: String(format: "%.1fM", Double(tokens) / 1_000_000)
     }
 }

@@ -51,6 +51,30 @@ struct ClaudeTerminalDriverTests {
         #expect(StartupPrompt.cursorIsOn("Yes, I trust this folder", in: "  1. No, exit\n❯ 2. Yes, I trust this folder"))
     }
 
+    /// Claude Code 2.1.346: no numbers on the options, and a lowercase hint.
+    @Test func readsTheTrustPromptWithALowercaseHint() {
+        let screen = """
+            Accessing workspace:
+
+            /Users/me/Apps/Recipes
+
+            Quick safety check: Is this a project you created or one you trust?
+
+            Claude Code'll be able to read, edit, and execute files here.
+
+            Security guide
+
+             ❯ No, exit
+               Yes, I trust this folder
+
+             enter to confirm · esc to cancel
+            """
+        #expect(driver.trustFolder(in: screen) == "/Users/me/Apps/Recipes")
+        #expect(driver.startupPrompt(in: screen)?.question.options.map(\.label) == ["Yes, I trust this folder", "No, exit"])
+        #expect(StartupPrompt.cursorIsOn("No, exit", in: screen))
+        #expect(!StartupPrompt.cursorIsOn("Yes, I trust this folder", in: screen))
+    }
+
     @Test func aTrustPromptLeftOnScreenAfterQuittingIsNotAsking() {
         #expect(driver.startupPrompt(in: "Yes, I trust this folder\nNo, exit\n\nme@mac ~ %") == nil)
         #expect(driver.startupPrompt(in: "❯ hello") == nil)
@@ -68,6 +92,16 @@ struct ClaudeTerminalDriverTests {
         #expect(plan?.options.map(\.label) == ["Yes, and auto-accept edits", "Yes, and manually approve edits"])
         #expect(plan?.allowsOther == true)
         #expect(driver.planApproval(in: "Would you like to proceed?\n  1. Yes\n  2. No") == nil)
+
+        let newer = driver.planApproval(in: """
+            Would you like to proceed?
+
+            ❯ 1. Yes, and use auto mode
+              2. Yes, manually approve edits
+              3. Tell Claude what to change
+            """)
+        #expect(newer?.options.map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits"])
+        #expect(newer?.allowsOther == true)
     }
 
     @Test func knowsItsOwnTitles() {

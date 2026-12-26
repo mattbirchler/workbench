@@ -15,7 +15,13 @@ public final class CompanionClient {
         case disconnected, connecting, connected
     }
 
-    public private(set) var status: Status = .disconnected
+    public private(set) var status: Status = .disconnected {
+        didSet {
+            // Preview streams live and die with the connection.
+            if oldValue == .connected, status != .connected { onTunnelsReset?() }
+            if oldValue == .connected, status != .connected { dropFileParts() }
+        }
+    }
     public private(set) var snapshot: ProjectsSnapshot?
     /// Sidebar icons as PNG data, by project.
     public private(set) var icons: [UUID: Data] = [:]
@@ -57,6 +63,10 @@ public final class CompanionClient {
     public private(set) var serverVersion: Int?
     /// What the Mac offers beyond its protocol version.
     public private(set) var macFeatures: Set<String> = []
+    /// Called with the old and new lists just before a change to the
+    /// projects shows, while connected.
+    @ObservationIgnored public var willUpdateProjects: ((ProjectsSnapshot, ProjectsSnapshot) -> Void)?
+    @ObservationIgnored private var hasLiveProjects = false
     /// Where the last project list from each Mac is kept, so it still
     /// shows after a cold launch while the Mac sleeps. Nil keeps nothing.
     @ObservationIgnored public var snapshotCache: SnapshotCache?
@@ -103,6 +113,11 @@ public final class CompanionClient {
     public private(set) var theme: TerminalColors?
     /// The Claude plan's limits, from Macs with the planUsage feature.
     public private(set) var planUsage: PlanUsage?
+    /// The Mac's automations, from Macs with the automations feature.
+    public private(set) var automations: AutomationList?
+    /// What agents are doing in the Mac's browser tabs, from Macs with the
+    /// pages feature.
+    public private(set) var pages: [PageActivity] = []
     /// Token use and API-price costs, from Macs with the usage feature.
     public private(set) var usage: CompanionUsage?
     /// The version of Workbench on the Mac, when it says.
@@ -147,6 +162,10 @@ public final class CompanionClient {
     public private(set) var pastSessions: [UUID: [PastSessionSummary]] = [:]
     /// Each project's published pages, once asked for.
     public private(set) var artifacts: [UUID: [ArtifactLink]] = [:]
+    /// Pages from the Mac's disk that came back, by "project:url". Only
+    /// the last few are kept: a page can be megabytes.
+    public private(set) var artifactPages: [String: ArtifactPage] = [:]
+    @ObservationIgnored private var artifactPageOrder: [String] = []
     /// The Mac's day of agent work, by how many days back it is.
     public private(set) var days: [Int: CompanionDay] = [:]
     /// Each project's slash commands, once asked for.
@@ -160,6 +179,13 @@ public final class CompanionClient {
     /// The Mac's answer to the last `startTasks`: which tasks didn't
     /// start, by id. Empty means all of them did.
     public private(set) var taskStartFailures: [UUID: String]?
+    /// The Mac's answer to the last `loadLinearTickets`.
+    public private(set) var linearTickets: LinearTicketList?
+    /// The Mac's answer to the last `matchTickets`, until the next one.
+    public private(set) var ticketMatch: TicketMatchResult?
+    /// The Mac's answer to the last `startTickets`: which tickets didn't
+    /// start, by identifier. Empty means every agent started.
+    public private(set) var ticketStartFailures: [String: String]?
     /// Why notifications aren't set up on this device, if they aren't.
     public private(set) var pushProblem: String?
     @ObservationIgnored private var pushToken: String?
@@ -373,6 +399,8 @@ public final class CompanionClient {
         macHasTailscale = false
         theme = nil
         planUsage = nil
+        automations = nil
+        pages = []
         usage = nil
         macAppVersion = nil
         fileTrees = [:]
@@ -383,12 +411,17 @@ public final class CompanionClient {
         fileWatchers = [:]
         pastSessions = [:]
         artifacts = [:]
+        artifactPages = [:]
+        artifactPageOrder = []
         days = [:]
         slashCommands = [:]
         started = nil
         lastProblem = nil
         taskSplit = nil
         taskStartFailures = nil
+        linearTickets = nil
+        ticketMatch = nil
+        ticketStartFailures = nil
     }
 
     /// Shows sample projects from `DemoServer` instead of a real Mac.
@@ -618,6 +651,40 @@ public final class CompanionClient {
         send(.readFile(projectID: projectID, path: path))
     }
 
+    // MARK: Files in parts
+
+    /// True once the Mac can send files a part at a time.
+    public var canReadFileParts: Bool { macFeatures.contains(CompanionFeature.fileParts) }
+
+    private struct FilePartKey: Hashable {
+        var projectID: UUID
+        var path: String
+        var offset: Int
+        var length: Int
+    }
+
+    /// Who's waiting for each part that was asked for.
+    @ObservationIgnored private var filePartWaiters: [FilePartKey: [CheckedContinuation<FilePart, any Error>]] = [:]
+
+    /// Some of a file's bytes from the Mac: at most `FilePart.limit`, and
+    /// fewer at the end. Throws `FilePartError`.
+    public func filePart(projectID: UUID, path: String, offset: Int, length: Int) async throws -> FilePart {
+        guard status == .connected, canReadFileParts else { throw FilePartError.disconnected }
+        let key = FilePartKey(projectID: projectID, path: path, offset: offset, length: length)
+        return try await withCheckedThrowingContinuation { continuation in
+            let isAsked = filePartWaiters[key] != nil
+            filePartWaiters[key, default: []].append(continuation)
+            if !isAsked { send(.readFilePart(projectID: projectID, path: path, offset: offset, length: length)) }
+        }
+    }
+
+    /// The answers won't come over a connection that's gone.
+    private func dropFileParts() {
+        let waiting = filePartWaiters.values.flatMap { $0 }
+        filePartWaiters = [:]
+        for continuation in waiting { continuation.resume(throwing: FilePartError.disconnected) }
+    }
+
     // MARK: Adding projects
 
     /// True once the Mac can add a folder as a project for us.
@@ -705,6 +772,16 @@ public final class CompanionClient {
         send(.artifacts(projectID: projectID))
     }
 
+    /// Whether pages agents made as files on the Mac open here.
+    public var canOpenArtifactPages: Bool { macFeatures.contains(CompanionFeature.artifactPages) }
+
+    public func loadArtifactPage(projectID: UUID, url: String) {
+        guard canOpenArtifactPages else { return }
+        send(.artifactPage(projectID: projectID, url: url))
+    }
+
+    public func artifactPage(projectID: UUID, url: String) -> ArtifactPage? { artifactPages["\(projectID):\(url)"] }
+
     public func loadPastSessions(projectID: UUID) {
         send(.pastSessions(projectID: projectID))
     }
@@ -714,9 +791,9 @@ public final class CompanionClient {
         send(.resumeSession(projectID: projectID, sessionID: sessionID))
     }
 
-    public func newClaudeTab(projectID: UUID, prompt: String?) {
+    public func newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil) {
         lastProblem = nil
-        send(.newClaudeTab(projectID: projectID, prompt: prompt))
+        send(.newClaudeTab(projectID: projectID, prompt: prompt, agent: agent))
     }
 
     public func reorderProjects(ids: [UUID]) {
@@ -776,6 +853,34 @@ public final class CompanionClient {
     public var canManageAgents: Bool { macFeatures.contains(CompanionFeature.agentLifecycle) }
     public var canRunShortcuts: Bool { macFeatures.contains(CompanionFeature.shortcuts) }
 
+    // MARK: Previews
+
+    /// True when this connection can open the Mac's dev servers: the Mac
+    /// offers previews, which it never does through the relay.
+    public var canPreview: Bool {
+        status == .connected && path != .relay && macFeatures.contains(CompanionFeature.previews)
+    }
+    /// True when previews would work but this connection goes through the
+    /// relay, which doesn't carry them.
+    public var previewNeedsDirectPath: Bool { status == .connected && path == .relay }
+    /// Tunnel frames from the Mac, for the previews' proxy.
+    @ObservationIgnored public var onTunnel: ((TunnelFrame) -> Void)?
+    /// Every preview stream is over: the connection dropped or was replaced.
+    @ObservationIgnored public var onTunnelsReset: (() -> Void)?
+
+    /// Sends a tunnel frame. `done` runs once it's written, or at once
+    /// when there's no connection to write it on.
+    public func sendTunnel(_ frame: TunnelFrame, done: @escaping @MainActor () -> Void) {
+        guard demo == nil, status == .connected, let task,
+              let data = try? CompanionCoding.encoder.encode(ClientMessage.tunnel(frame)) else {
+            Task { @MainActor in done() }
+            return
+        }
+        task.sendData(data) { _ in
+            Task { @MainActor in done() }
+        }
+    }
+
     public func runShortcut(projectID: UUID, shortcutID: String) {
         guard status == .connected, canRunShortcuts else { return }
         lastProblem = nil
@@ -794,6 +899,57 @@ public final class CompanionClient {
         send(.closeSession(projectID: projectID, sessionID: sessionID))
     }
 
+    // MARK: Browser tabs
+
+    /// What a session's agent is doing in a browser tab on the Mac, with
+    /// a question waiting for an answer first.
+    public func pageActivity(for sessionID: UUID) -> PageActivity? {
+        pages.first { $0.agentTab == sessionID && $0.asks } ?? pages.first { $0.agentTab == sessionID }
+    }
+
+    public func answerPage(tab: UUID, answer: PageAnswer) {
+        // The card goes now; the Mac's next list says what came of it.
+        pages.removeAll { $0.id == tab && $0.asks }
+        send(.answerPage(tab: tab, answer: answer))
+    }
+
+    public func stopPage(tab: UUID) {
+        pages.removeAll { $0.id == tab }
+        send(.stopPage(tab: tab))
+    }
+
+    // MARK: Automations
+
+    /// Whether the Mac has automations to show and change from here.
+    public var canAutomate: Bool { macFeatures.contains(CompanionFeature.automations) }
+
+    public func setAutomationPaused(_ paused: Bool, id: UUID) {
+        guard status == .connected, canAutomate else { return }
+        // Shown at once, and put right by the Mac's next list.
+        if let index = automations?.automations.firstIndex(where: { $0.id == id }) {
+            automations?.automations[index].setPaused(paused)
+        }
+        send(.setAutomationPaused(id: id, paused: paused))
+    }
+
+    public func runAutomation(_ id: UUID) {
+        guard status == .connected, canAutomate else { return }
+        lastProblem = nil
+        send(.runAutomation(id: id))
+    }
+
+    public func saveAutomation(_ automation: Automation) {
+        guard status == .connected, canAutomate else { return }
+        lastProblem = nil
+        send(.saveAutomation(automation))
+    }
+
+    public func removeAutomation(_ id: UUID) {
+        guard status == .connected, canAutomate else { return }
+        automations?.automations.removeAll { $0.id == id }
+        send(.removeAutomation(id: id))
+    }
+
     /// Cleans up (after a merge) or discards an agent's worktree on the
     /// Mac: the folder is removed and the local branch is deleted.
     public func removeAgent(projectID: UUID, discard: Bool) {
@@ -803,9 +959,11 @@ public final class CompanionClient {
     }
 
     /// A nil `base` lets the Mac pick, as its own New Agent sheet would.
-    public func newAgent(parentID: UUID, prompt: String, branch: String, base: String? = nil) {
+    /// `ticket` is one of your Linear tickets to start from, by identifier,
+    /// for a Mac where `canScopeTickets` is true.
+    public func newAgent(parentID: UUID, prompt: String, branch: String, base: String? = nil, ticket: String? = nil) {
         lastProblem = nil
-        send(.newAgent(parentID: parentID, prompt: prompt, branch: branch, base: base))
+        send(.newAgent(parentID: parentID, prompt: prompt, branch: branch, base: base, ticket: canScopeTickets ? ticket : nil))
     }
 
     public func clearStarted() {
@@ -829,6 +987,49 @@ public final class CompanionClient {
         lastProblem = nil
         taskStartFailures = nil
         send(.startTasks(tasks))
+    }
+
+    /// True when the Mac has Linear connected and can pick up tickets.
+    public var canPickUpTickets: Bool { macFeatures.contains(CompanionFeature.linearTickets) }
+
+    /// Asks the Mac for your Linear tickets. The answer lands in
+    /// `linearTickets`.
+    public func loadLinearTickets(scope: LinearScope = .assigned) {
+        lastProblem = nil
+        send(.linearTickets(scope: sendable(scope)))
+    }
+
+    /// True when the Mac lists tickets that aren't only yours, and starts
+    /// a single agent from a ticket.
+    public var canScopeTickets: Bool { canPickUpTickets && macFeatures.contains(CompanionFeature.linearScopes) }
+
+    /// A scope as it's sent: nil for your own tickets, and to a Mac that
+    /// knows no other list.
+    private func sendable(_ scope: LinearScope) -> LinearScope? {
+        canScopeTickets && scope != .assigned ? scope : nil
+    }
+
+    /// Asks the Mac which project each ticket belongs to. The answer
+    /// lands in `ticketMatch`. `scope` is the list they were picked from.
+    public func matchTickets(_ identifiers: [String], scope: LinearScope = .assigned) {
+        lastProblem = nil
+        ticketMatch = nil
+        send(.matchTickets(identifiers, scope: sendable(scope)))
+    }
+
+    /// Asks the Mac to start an agent for each ticket. The answer lands in
+    /// `ticketStartFailures`.
+    public func startTickets(_ tickets: [PickupTicket], scope: LinearScope = .assigned) {
+        lastProblem = nil
+        ticketStartFailures = nil
+        send(.startTickets(tickets, scope: sendable(scope)))
+    }
+
+    /// Forgets the last list, match and start, when the screen closes.
+    public func clearTicketPickup() {
+        linearTickets = nil
+        ticketMatch = nil
+        ticketStartFailures = nil
     }
 
     /// Forgets the last split and start, when the screen closes.
@@ -976,6 +1177,9 @@ public final class CompanionClient {
             // Before asking for transcripts, so they come with results.
             let asked = wantedFeatures.intersection(macFeatures)
             if !asked.isEmpty { send(.features(asked.sorted())) }
+            // A welcome means a new socket: streams on the old one are gone.
+            onTunnelsReset?()
+            dropFileParts()
             status = .connected
             attempts = 0
             problem = nil
@@ -995,11 +1199,16 @@ public final class CompanionClient {
             sendNotificationPrefs()
             if let dashboardToken, canShowDashboard { send(.registerDashboard(token: dashboardToken, ended: false)) }
             hasFailedToReach = false
+            hasLiveProjects = false
             cachedFeatures = macFeatures
             // The projects aren't new yet: they come next. This keeps the
             // Mac's name and features, with the list's own time.
             saveSnapshot(heardAt: savedAt ?? .now)
         case .projects(let snapshot):
+            // The first list after connecting catches up on what was missed,
+            // which isn't news.
+            if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
+            hasLiveProjects = true
             self.snapshot = snapshot
             lastUpdate = .now
             savedAt = lastUpdate
@@ -1055,6 +1264,15 @@ public final class CompanionClient {
             fileCode["\(projectID):\(path)"] = nil
             Self.cap(&fileContents, order: &fileOrder, key: "\(projectID):\(path)", limit: 30)
             fileCode = fileCode.filter { fileContents[$0.key] != nil }
+        case .filePart(let projectID, let path, let offset, let length, let part, let problem):
+            let key = FilePartKey(projectID: projectID, path: path, offset: offset, length: length)
+            for continuation in filePartWaiters.removeValue(forKey: key) ?? [] {
+                if let part {
+                    continuation.resume(returning: part)
+                } else {
+                    continuation.resume(throwing: FilePartError.refused(problem ?? "Your Mac couldn't read it."))
+                }
+            }
         case .fileCode(let projectID, let path, let runs):
             guard fileWatchers[projectID] != nil else { return }
             fileCode["\(projectID):\(path)"] = runs
@@ -1072,6 +1290,10 @@ public final class CompanionClient {
             if days[day.daysBack] != day { days[day.daysBack] = day }
         case .artifacts(let projectID, let links):
             if artifacts[projectID] != links { artifacts[projectID] = links }
+        case .artifactPage(let projectID, let page):
+            let key = "\(projectID):\(page.url)"
+            if artifactPages[key] != page { artifactPages[key] = page }
+            Self.cap(&artifactPages, order: &artifactPageOrder, key: key, limit: 6)
         case .started(let projectID, let sessionID):
             started = (projectID, sessionID)
         case .folder(let listing):
@@ -1080,12 +1302,18 @@ public final class CompanionClient {
             addedProject = (path, projectID, problem)
         case .fileSaved(let projectID, let path, let problem):
             onFileSaved?(projectID, path, problem)
+        case .tunnel(let frame):
+            onTunnel?(frame)
         case .problem(let text):
             lastProblem = text
         case .theme(let colors):
             theme = colors
         case .planUsage(let usage):
             planUsage = usage
+        case .automations(let list):
+            if automations != list { automations = list }
+        case .pages(let list):
+            if pages != list { pages = list }
         case .usage(let usage):
             self.usage = usage
         case .morningSummary:
@@ -1094,6 +1322,12 @@ public final class CompanionClient {
             taskSplit = result
         case .tasksStarted(let failures):
             taskStartFailures = failures
+        case .linearTickets(let list):
+            linearTickets = list
+        case .ticketsMatched(let result):
+            ticketMatch = result
+        case .ticketsStarted(let failures):
+            ticketStartFailures = failures
         case .image(let image):
             requestedImages.remove(image.id)
             fullImages[image.id] = image

@@ -26,7 +26,7 @@ struct TabShortcut: Codable, Identifiable, Hashable {
     func applies(to project: Project) -> Bool {
         if let projectID, projectID != project.id, projectID != project.parentID { return false }
         let file = requiredFile.trimmingCharacters(in: .whitespaces)
-        if !file.isEmpty, !FileManager.default.fileExists(atPath: project.url.appendingPathComponent(file).path) { return false }
+        if !file.isEmpty, !RecentFileChecks.exists(project.url.appendingPathComponent(file).path) { return false }
         return true
     }
 
@@ -119,6 +119,31 @@ enum PackageManager: String {
         return "\(manager.rawValue) run dev"
     }
 
+    /// `devCommand`, remembered for a few seconds per folder. The tab bar
+    /// asks every time it draws, and reading package.json each time is
+    /// disk work in the middle of a redraw.
+    static func cachedDevCommand(in folder: URL) -> String? {
+        if let hit = devCommands[folder], Date.now.timeIntervalSince(hit.read) < RecentFileChecks.lifetime { return hit.command }
+        let command = devCommand(in: folder)
+        devCommands[folder] = (.now, command)
+        return command
+    }
+    private static var devCommands: [URL: (read: Date, command: String?)] = [:]
+
     /// "pnpm install"
     var installCommand: String { "\(rawValue) install" }
+}
+
+/// Whether files exist, remembered for a few seconds, for checks that run
+/// whenever a view draws.
+enum RecentFileChecks {
+    static let lifetime: TimeInterval = 5
+    private static var seen: [String: (at: Date, exists: Bool)] = [:]
+
+    static func exists(_ path: String) -> Bool {
+        if let hit = seen[path], Date.now.timeIntervalSince(hit.at) < lifetime { return hit.exists }
+        let exists = FileManager.default.fileExists(atPath: path)
+        seen[path] = (.now, exists)
+        return exists
+    }
 }

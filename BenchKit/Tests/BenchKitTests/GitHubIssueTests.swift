@@ -35,7 +35,7 @@ private let listJSON = Data(#"""
     Fix issue #412: Sidebar flickers on wake
     https://github.com/o/r/issues/412
 
-    Read the issue and its comments with `gh issue view 412 --comments` before you start.
+    Read the issue and its comments with `gh issue view 412 --comments` before you start. If you open a pull request, put "Fixes #412" in its description so the issue closes when it merges.
     """)
     #expect(issue.branch == "fix/412-sidebar-flickers-wake")
 }
@@ -76,4 +76,25 @@ private let listJSON = Data(#"""
     #expect(GitHubIssue.number(from: "fix/412") == nil)
     #expect(GitHubIssue.number(from: "0") == nil)
     #expect(GitHubIssue.number(from: "") == nil)
+}
+
+@Test func readsWhoOpenedItWhoHasItAndLabelColors() {
+    let one = Data(#"""
+    {"number": 7, "title": "Crash on launch", "url": "https://github.com/o/r/issues/7",
+     "labels": [{"name": "bug", "color": "d73a4a"}, {"name": "plain"}],
+     "author": {"login": "sarah"}, "assignees": [{"login": "matt"}, {"login": "dev"}]}
+    """#.utf8)
+    let issue = GitHubIssue.parseOne(one)
+    #expect(issue?.author == "sarah")
+    #expect(issue?.assignees == ["matt", "dev"])
+    #expect(issue?.labelColors == ["bug": "d73a4a"])
+}
+
+@Test func knowsABranchNamedForIt() {
+    let issue = GitHubIssue(number: 41, title: "Add export", url: URL(string: "https://github.com/o/r/issues/41")!)
+    #expect(issue.named(branch: "feat/41-add-export"))
+    #expect(issue.named(branch: "fix/41"))
+    #expect(!issue.named(branch: "feat/412-sidebar"))
+    #expect(!issue.named(branch: "41-add-export"))
+    #expect(!issue.named(branch: "main"))
 }

@@ -42,7 +42,11 @@ public struct TranscriptTurn: Identifiable, Equatable {
         var queued: [TranscriptMessage] = []
         // The slash command last run, until what it printed turns up.
         var command: TranscriptMessage?
+        // Codex notes its usage after every reply, so a warning that a
+        // limit is running low turns up again and again; show it once.
+        var alerts = Set<String>()
         for message in messages {
+            if message.alert != nil, !alerts.insert(message.id).inserted { continue }
             switch message.queue {
             case .added?:
                 queued.append(message)
@@ -193,6 +197,11 @@ public struct TranscriptTurnView: View {
                     .font(style.bodyFont)
                     .lineSpacing(style.lineSpacing)
                     .foregroundStyle(palette.ink)
+                    .environment(\.markdownImages, message.images)
+                    #if os(macOS)
+                    .environment(\.replyProse, ReplyProse(id: turn.id, live: isLive))
+                    .modifier(ReplyGrowth(live: isLive))
+                    #endif
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .copyOnHover(message.text, side: .trailing, when: style.copyOnHover)
@@ -202,6 +211,8 @@ public struct TranscriptTurnView: View {
         case .system(let message) where message.notice != nil:
             TaskNoticeRow(message: message)
                 .padding(.leading, style.noticeIndent)
+        case .system(let message) where message.alert != nil:
+            AlertRow(message: message)
         case .system(let message) where message.worked != nil:
             TurnTimeRow(message: message)
                 .padding(.leading, style.indent)
@@ -214,7 +225,7 @@ public struct TranscriptTurnView: View {
 
     private var bubble: UnevenRoundedRectangle {
         switch style.userBubble {
-        case .tail(let radius, let tailRadius):
+        case .tail(let radius, let tailRadius), .neutral(let radius, let tailRadius):
             UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: radius, bottomTrailingRadius: tailRadius,
                                    topTrailingRadius: radius, style: .continuous)
         case .accent(let radius):
@@ -225,7 +236,7 @@ public struct TranscriptTurnView: View {
 
     private func userInk(queued: Bool) -> Color {
         switch style.userBubble {
-        case .tail: queued ? palette.inkMuted : palette.ink
+        case .tail, .neutral: queued ? palette.inkMuted : palette.ink
         case .accent: queued ? palette.ink : palette.onAccent
         }
     }
@@ -234,6 +245,8 @@ public struct TranscriptTurnView: View {
         switch style.userBubble {
         case .tail:
             AnyShapeStyle(palette.accent.opacity(queued ? 0.07 : 0.16))
+        case .neutral:
+            AnyShapeStyle(palette.ink.opacity(queued ? 0.04 : 0.09))
         case .accent:
             queued
                 ? AnyShapeStyle(palette.accent.opacity(0.12))
@@ -244,14 +257,14 @@ public struct TranscriptTurnView: View {
 
     private var queuedStroke: Color {
         switch style.userBubble {
-        case .tail: palette.inkMuted.opacity(0.5)
+        case .tail, .neutral: palette.inkMuted.opacity(0.5)
         case .accent: palette.accent.opacity(0.7)
         }
     }
 
     private var queuedDash: StrokeStyle {
         switch style.userBubble {
-        case .tail: StrokeStyle(lineWidth: 1, dash: [4, 3])
+        case .tail, .neutral: StrokeStyle(lineWidth: 1, dash: [4, 3])
         case .accent: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
         }
     }
@@ -266,7 +279,7 @@ public struct TranscriptTurnView: View {
         return Group {
             if row.centered {
                 VStack(spacing: 3) {
-                    Label(message.text, systemImage: Self.systemSymbol)
+                    Label(message.text, benchSymbol: Self.systemSymbol)
                         .font(row.titleFont)
                         .foregroundStyle(palette.ink)
                     if let detail = message.detail {
@@ -278,7 +291,7 @@ public struct TranscriptTurnView: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    Image(systemName: Self.systemSymbol)
+                    Image(benchSymbol: Self.systemSymbol)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(message.text).font(row.titleFont).foregroundStyle(palette.ink)
                         if let detail = message.detail {
@@ -307,6 +320,60 @@ public struct TranscriptTurnView: View {
 extension TranscriptTurnView: Equatable {
     public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.isLive == rhs.isLive && lhs.turn == rhs.turn
+    }
+}
+
+/// A warning or error from the agent itself, like Codex running low on or
+/// out of its usage limit: amber for a warning, red when the work stopped,
+/// the way the terminal shows them.
+struct AlertRow: View {
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.chatTurnStyle) private var style
+    let message: TranscriptMessage
+
+    private var isError: Bool { message.alert == .error }
+    /// Red that reads on light and dark backgrounds alike.
+    static let errorInk = Color(light: Color(red: 0.75, green: 0.15, blue: 0.15), dark: Color(red: 0.98, green: 0.47, blue: 0.45))
+    private var tint: Color { isError ? Self.errorInk : palette.waitingInk }
+    private var symbol: String { isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill" }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: style.systemRow.radius, style: .continuous)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(message.text)
+                    .font(style.systemRow.titleFont)
+                    .foregroundStyle(palette.ink)
+                if let detail = message.detail {
+                    Text(Self.linked(detail))
+                        .font(style.systemRow.detailFont)
+                        .foregroundStyle(palette.inkMuted)
+                        .tint(palette.accent)
+                        .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(tint.opacity(0.1), in: shape)
+        .overlay { shape.strokeBorder(tint.opacity(0.35)) }
+        .padding(.vertical, 4)
+    }
+
+    /// The text with its web addresses made into links.
+    nonisolated static func linked(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
+        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = match.url, let range = Range(match.range, in: text),
+                  let start = AttributedString.Index(range.lowerBound, within: result),
+                  let end = AttributedString.Index(range.upperBound, within: result) else { continue }
+            result[start..<end].link = url
+        }
+        return result
     }
 }
 
@@ -371,6 +438,13 @@ public struct TranscriptImageView: View {
     }
 
     public var body: some View {
+        // A picture that had to be decoded fades in over its placeholder.
+        // One that was ready is just there.
+        Group { picture }
+            .animation(.easeOut(duration: 0.15), value: decoded == nil)
+    }
+
+    @ViewBuilder private var picture: some View {
         if let picture = decoded ?? ImageCache.shared.cached(image) {
             let view = Image(platformImage: picture)
                 .resizable()
@@ -404,6 +478,39 @@ public struct TranscriptImageView: View {
             // No size to hold: nothing until it's decoded, a moment later.
             Color.clear.frame(width: 0, height: 0)
                 .task(id: image.id) { decoded = await ImageCache.shared.load(image) }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The pictures a reply names in Markdown, read in by the Mac, for
+    /// `MarkdownText` to draw where the reply put them.
+    @Entry public var markdownImages: [TranscriptImage] = []
+}
+
+/// A Markdown picture (`![alt](source)`) on a line of its own: the
+/// picture when it was found, otherwise its description, so the line
+/// still says what was meant to be there.
+struct MarkdownPicture: View {
+    @Environment(\.markdownImages) private var images
+    @Environment(\.companionPalette) private var palette
+    let alt: String
+    let source: String
+
+    var body: some View {
+        if let image = images.first(where: { $0.source == source }) {
+            TranscriptImageView(image: image, maxHeight: 360)
+                .accessibilityLabel(alt.isEmpty ? "Picture" : alt)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+        } else {
+            Label {
+                Text(alt.isEmpty ? (source as NSString).lastPathComponent : alt)
+            } icon: {
+                Image(benchSymbol: "photo")
+            }
+            .foregroundStyle(palette.inkMuted)
+            .help(source)
         }
     }
 }
@@ -501,7 +608,7 @@ private struct ImageViewer: View {
                         .controlSize(.small)
                         .tint(.white)
                         .frame(width: 40, height: 40)
-                        .glassEffect(.regular, in: .circle)
+                        .viewerMark(in: Circle())
                         .transition(.opacity)
                         .accessibilityLabel("Loading the whole picture")
                 }
@@ -524,7 +631,7 @@ private struct ImageViewer: View {
         }
         .onAppear {
             if onClose != nil { focused = true }
-            withAnimation(.smooth(duration: 0.35)) { appeared = true }
+            withAnimation(.smooth(duration: 0.25)) { appeared = true }
         }
         #if os(macOS)
         .task {
@@ -569,11 +676,11 @@ private struct ImageViewer: View {
             Button {
                 close()
             } label: {
-                Image(systemName: "xmark")
+                Image(benchSymbol: "xmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white.opacity(closeHovered ? 1 : 0.85))
                     .frame(width: 40, height: 40)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .viewerMark(in: Circle(), interactive: true)
                     .scaleEffect(closeHovered && !reduceMotion ? 1.08 : 1)
             }
             .buttonStyle(.pressable)
@@ -589,7 +696,7 @@ private struct ImageViewer: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .glassEffect(.regular, in: .capsule)
+                .viewerMark(in: Capsule())
                 .padding(.bottom, 20)
                 .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 6)))
                 .allowsHitTesting(false)
@@ -598,7 +705,36 @@ private struct ImageViewer: View {
 }
 
 #if os(iOS)
+import ImageIO
 import UIKit
+
+/// An image file scaled to fit the space, with the viewer's pinch and
+/// double-tap to zoom. A small one stays its own size. Animated GIFs play.
+public struct FittedImage: UIViewRepresentable {
+    let picture: UIImage
+    let data: Data
+
+    /// Nil when the data isn't an image.
+    public init?(data: Data) {
+        guard let picture = UIImage(data: data) else { return nil }
+        self.picture = picture
+        self.data = data
+    }
+
+    public func makeUIView(context: Context) -> UIScrollView {
+        let view = ZoomingImageView(picture: picture, enlarges: false)
+        view.animate(data)
+        return view
+    }
+
+    public func updateUIView(_ view: UIScrollView, context: Context) {
+        (view as? ZoomingImageView)?.animate(data)
+    }
+
+    public static func dismantleUIView(_ view: UIScrollView, coordinator: ()) {
+        (view as? ZoomingImageView)?.stopAnimating()
+    }
+}
 
 /// The picture in UIKit's zooming scroll view, which zooms around your
 /// fingers and pans while zoomed, as in Photos. Double-tap zooms in on
@@ -620,9 +756,16 @@ private struct ZoomingImage: UIViewRepresentable {
 final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
     private let imageView: UIImageView
     private var laidOutSize: CGSize = .zero
+    /// Whether a picture smaller than the screen grows to fill it.
+    private let enlarges: Bool
+    private var animation: (data: Data, stop: Stop)?
     var onClose: (() -> Void)?
 
-    init(picture: UIImage) {
+    /// Read by ImageIO's frame callback, on the main thread.
+    private final class Stop { var isStopped = false }
+
+    init(picture: UIImage, enlarges: Bool = true) {
+        self.enlarges = enlarges
         imageView = UIImageView(image: picture)
         super.init(frame: .zero)
         delegate = self
@@ -650,13 +793,37 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
         setNeedsLayout()
     }
 
+    /// Shows an image file, playing it when it has more than one frame.
+    func animate(_ data: Data) {
+        guard animation?.data != data else { return }
+        let isFirst = animation == nil
+        stopAnimating()
+        let stop = Stop()
+        animation = (data, stop)
+        if !isFirst, let picture = UIImage(data: data) { show(picture) }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 1,
+              let type = CGImageSourceGetType(source) as String?, type == "com.compuserve.gif" || type == "public.png" else { return }
+        CGAnimateImageDataWithBlock(data as CFData, nil) { [weak self] _, frame, done in
+            MainActor.assumeIsolated {
+                guard let self, !stop.isStopped else {
+                    done.pointee = true
+                    return
+                }
+                self.imageView.image = UIImage(cgImage: frame)
+            }
+        }
+    }
+
+    func stopAnimating() { animation?.stop.isStopped = true }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         // Fit the picture to the screen at zoom 1, again whenever the screen turns.
         if bounds.size != laidOutSize, let image = imageView.image, image.size.width > 0, image.size.height > 0 {
             laidOutSize = bounds.size
             zoomScale = 1
-            let fit = min(bounds.width / image.size.width, bounds.height / image.size.height)
+            var fit = min(bounds.width / image.size.width, bounds.height / image.size.height)
+            if !enlarges { fit = min(fit, 1) }
             imageView.frame = CGRect(origin: .zero, size: CGSize(width: image.size.width * fit, height: image.size.height * fit))
             contentSize = imageView.frame.size
             // Enough to see the picture's own pixels, and never less than 4x.
@@ -720,6 +887,7 @@ enum PictureExport {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
+        ClipboardFeedback.copied("Image copied", symbol: "photo")
     }
 
     /// Asks where to save the picture, then writes it there as it came.
@@ -867,7 +1035,7 @@ final class ZoomingImageView: NSScrollView {
         let target: CGFloat = magnification > minMagnification + 0.01 ? minMagnification : min(maxMagnification, 3)
         let point = click.location(in: frameView)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
+            context.duration = 0.18
             animator().setMagnification(target, centeredAt: point)
         }
     }
@@ -889,5 +1057,17 @@ extension TranscriptMessage {
     /// True for a call that only edits or reads Claude's to-do list.
     var updatesChecklist: Bool {
         role == .tool && tool == .checklist
+    }
+}
+
+extension View {
+    /// What a control over the full-screen picture sits on: a dark plate
+    /// on the Mac, glass on iPhone and iPad.
+    @ViewBuilder fileprivate func viewerMark<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
+        #if os(macOS)
+        plate(over: Color(white: 0.13), ink: .white, hairline: .white.opacity(0.14), in: shape, level: .mark)
+        #else
+        glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        #endif
     }
 }

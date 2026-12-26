@@ -102,7 +102,7 @@ struct CommitScreen: View {
             ForEach(files) { file in
                 Button { open(file) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: FileIcon.symbol(for: file.fileName))
+                        Image(benchSymbol: FileIcon.symbol(for: file.fileName))
                             .font(.subheadline)
                             .foregroundStyle(PhoneTheme.inkMuted)
                             .frame(width: 22)
@@ -136,7 +136,7 @@ private struct FileHeaderRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: FileIcon.symbol(for: file.fileName))
+            Image(benchSymbol: FileIcon.symbol(for: file.fileName))
                 .foregroundStyle(PhoneTheme.inkMuted)
             Text(file.path)
                 .font(.subheadline.weight(.semibold))

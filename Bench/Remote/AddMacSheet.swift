@@ -48,9 +48,11 @@ struct AddMacSheet: View {
                     check?.cancel()
                     dismiss()
                 }
+                .buttonStyle(.secondary)
                 .keyboardShortcut(.cancelAction)
                 if let info = addAnyway, check == nil {
                     Button("Add Anyway") { add(info) }
+                        .buttonStyle(.secondary)
                         .help("Keep trying in the sidebar, for when the other Mac is asleep or Workbench is closed there.")
                 }
                 Button("Connect", action: connect)

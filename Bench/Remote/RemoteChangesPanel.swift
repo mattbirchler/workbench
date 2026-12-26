@@ -6,6 +6,7 @@ import SwiftUI
 struct RemoteChangesPanel: View {
     @Environment(RemoteMacs.self) private var macs
     @Environment(ClaudeActions.self) private var actions
+    @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     let host: String
     let projectID: UUID
 
@@ -33,7 +34,9 @@ struct RemoteChangesPanel: View {
                         chooseBase: canControl ? { client?.setBaseRef(projectID: projectID, ref: $0) } : nil,
                         // This Mac's buttons, sent to an agent on that one.
                         actions: actions.all,
-                        pullRequest: project?.pullRequest.map(PullRequestInfo.init)
+                        pullRequest: project?.pullRequest.map(PullRequestInfo.init),
+                        summary: summary,
+                        place: projectID
                     ) { file in
                         Button("Show Changes") { macs.openDiff(host: host, projectID: projectID, change: file) }
                         if file.kind != .deleted {
@@ -56,6 +59,17 @@ struct RemoteChangesPanel: View {
             if client?.status == .connected { client?.watchChanges(projectID: projectID) }
         }
         .onDisappear { client?.unwatchChanges(projectID: projectID) }
+    }
+
+    /// What the panel leads with when changes show as a summary. Servers
+    /// on the other Mac can't be opened from here.
+    private var summary: ChangesSummary? {
+        guard changesStyle == .summary else { return nil }
+        return ChangesSummary(projectID: projectID,
+                              recap: ChangesRecap.latest(in: project?.sessions ?? []),
+                              isWorking: project.map { [.working, .remoteWorking].contains($0.activity) } ?? false,
+                              pages: (client?.artifacts[projectID] ?? []).toTry(),
+                              opensInTabs: false)
     }
 
     /// Sends an action's prompt to an agent in this project on the other
@@ -103,8 +117,8 @@ struct RemoteDiffView: View {
                 Text(change.directory).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 Spacer()
                 if !change.isBinary {
-                    Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.callout.monospacedDigit())
-                    Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.callout.monospacedDigit())
+                    Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.ui(size: 12).monospacedDigit())
+                    Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.ui(size: 12).monospacedDigit())
                 }
             }
             .padding(.horizontal, 12)
@@ -112,7 +126,7 @@ struct RemoteDiffView: View {
             Divider()
             if let lines {
                 if lines.isEmpty {
-                    ContentUnavailableView("No Diff", systemImage: "doc",
+                    ContentUnavailableView("No Diff", benchSymbol: "doc",
                                            description: Text(change.isBinary ? "This is a binary file." : "Git had nothing to show for this file."))
                 } else {
                     GeometryReader { geometry in

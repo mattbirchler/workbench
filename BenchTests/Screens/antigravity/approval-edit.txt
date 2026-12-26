@@ -1,0 +1,36 @@
+
+     ▄▀▀▄
+    ▀▀▀▀▀▀
+   ▀▀▀▀▀▀▀▀
+  ▄▀▀    ▀▀▄
+ ▄▀▀      ▀▀▄
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Plan)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+> In hello.py change the word world to there. Use the edit tool once, nothing else.
+
+● Edited 1 file (hello.py) (ctrl+o to expand)
+
+Pending edit
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/Users/me/fixture-app/hello.py  +1 -1
+  1  -  world
+  1  +  there
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                          Gemini 4 Hydrogen · low

@@ -11,6 +11,11 @@ enum TabKind: String, Codable, CaseIterable {
     case preview
     case file
     case review
+    /// The project's GitHub repo: its open issues and pull requests.
+    case github
+    /// Linear's tickets, as a board or a list, to change and pick up.
+    /// Every ticket in your teams, whichever project the tab is in.
+    case linear
 
     var defaultTitle: String {
         switch self {
@@ -20,6 +25,8 @@ enum TabKind: String, Codable, CaseIterable {
         case .preview: "Browser"
         case .file: "File"
         case .review: "Review"
+        case .github: "GitHub"
+        case .linear: "Linear"
         }
     }
 
@@ -31,6 +38,8 @@ enum TabKind: String, Codable, CaseIterable {
         case .preview: "globe"
         case .file: "doc.text"
         case .review: "checklist"
+        case .github: "arrow.triangle.pull"
+        case .linear: "ticket"
         }
     }
 }
@@ -50,6 +59,12 @@ struct TabRecord: Codable, Identifiable, Hashable {
     /// until Claude has started; after that, the tab's own session record
     /// takes over.
     var resumeSessionID: String?
+    /// The model and effort an agent tab starts on, when whatever opened
+    /// it asked for them, as an automation's run does. Saved until the
+    /// agent has started, like the prompt. After that the session keeps
+    /// its own, and you can change them there.
+    var launchModel: String?
+    var launchEffort: EffortLevel?
     /// A command a shell tab runs, like "bun run dev". Saved so the tab can
     /// be recognized later.
     var command: String?
@@ -146,7 +161,7 @@ struct TabRecord: Codable, Identifiable, Hashable {
     var symbol: String { provider?.symbol ?? kind.symbol }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, agent, title, diff, previewURL, pageURL, command, filePath, showsChat, initialPrompt, resumeSessionID, claudeAccountID, codexAccountID, review, customTitle
+        case id, kind, agent, title, diff, previewURL, pageURL, command, filePath, showsChat, initialPrompt, resumeSessionID, launchModel, launchEffort, claudeAccountID, codexAccountID, review, customTitle
     }
 
     /// How an agent tab's kind is saved when its agent isn't Claude. A
@@ -181,6 +196,8 @@ struct TabRecord: Codable, Identifiable, Hashable {
         showsChat = try values.decodeIfPresent(Bool.self, forKey: .showsChat)
         initialPrompt = try values.decodeIfPresent(String.self, forKey: .initialPrompt)
         resumeSessionID = try values.decodeIfPresent(String.self, forKey: .resumeSessionID)
+        launchModel = try values.decodeIfPresent(String.self, forKey: .launchModel)
+        launchEffort = (try values.decodeIfPresent(String.self, forKey: .launchEffort)).flatMap(EffortLevel.init(rawValue:))
         claudeAccountID = try values.decodeIfPresent(UUID.self, forKey: .claudeAccountID)
         codexAccountID = try values.decodeIfPresent(UUID.self, forKey: .codexAccountID)
         review = try values.decodeIfPresent(ReviewTarget.self, forKey: .review)
@@ -206,11 +223,35 @@ struct TabRecord: Codable, Identifiable, Hashable {
         try values.encodeIfPresent(showsChat, forKey: .showsChat)
         try values.encodeIfPresent(initialPrompt, forKey: .initialPrompt)
         try values.encodeIfPresent(resumeSessionID, forKey: .resumeSessionID)
+        try values.encodeIfPresent(launchModel, forKey: .launchModel)
+        try values.encodeIfPresent(launchEffort, forKey: .launchEffort)
         try values.encodeIfPresent(claudeAccountID, forKey: .claudeAccountID)
         try values.encodeIfPresent(codexAccountID, forKey: .codexAccountID)
         try values.encodeIfPresent(review, forKey: .review)
         try values.encodeIfPresent(customTitle, forKey: .customTitle)
     }
+}
+
+/// The Linear ticket an agent was started from.
+struct LinearLink: Codable, Hashable {
+    /// Like "ENG-412".
+    var identifier: String
+    var url: URL
+    /// The ticket's title when the agent started, for the name of its
+    /// row. Nil for agents started before titles were kept.
+    var title: String?
+}
+
+/// The GitHub issue or pull request an agent was started from.
+struct GitHubLink: Codable, Hashable {
+    enum Kind: String, Codable { case issue, pullRequest }
+
+    var kind: Kind
+    var number: Int
+    var url: URL
+    /// Its title when the agent started, for the name of its row. Nil
+    /// for agents started before titles were kept.
+    var title: String?
 }
 
 struct Project: Codable, Identifiable, Hashable {
@@ -235,7 +276,8 @@ struct Project: Codable, Identifiable, Hashable {
     /// yours. Workbench lists it but never deletes it. nil for any worktree
     /// Workbench made, including ones saved before this existed.
     var madeOutsideWorkbench: Bool?
-    /// A name you gave the project in the sidebar. nil shows the folder's.
+    /// A name you gave the project in the sidebar. nil shows the folder's,
+    /// or for an agent, the name worked out from its ticket or branch.
     var customName: String?
 
     /// Worktree setup, set on a regular project: files copied into each new
@@ -252,6 +294,17 @@ struct Project: Codable, Identifiable, Hashable {
     var claudeAccountID: UUID?
     /// The Codex account new Codex tabs here sign in with, the same way.
     var codexAccountID: UUID?
+
+    /// For an agent started from a Linear ticket: which ticket, for the
+    /// badge on its row. nil for every other project.
+    var linear: LinearLink?
+    /// For an agent started from a GitHub issue or pull request: which
+    /// one, so its page can say an agent is on it. nil for the rest.
+    var github: GitHubLink?
+
+    /// The Linear tab's filters in this project, so it opens on the same
+    /// tickets next time. nil when nothing is filtered.
+    var linearFilter: LinearFilter?
 
     /// Pairs of tabs (terminals, or a page beside one) shown side by side or stacked. A tab is in
     /// at most one pair. nil when there are none.
@@ -358,6 +411,9 @@ struct ReviewTarget: Codable, Hashable {
     /// Set to read through what one turn of a Claude tab changed, rather
     /// than a commit or the branch.
     var turn: Turn?
+    /// Set for a pull request's page: its number. The page explains the
+    /// pull request in plain words instead of showing a diff.
+    var pullRequest: Int?
 
     /// A turn of a Claude tab's conversation.
     struct Turn: Codable, Hashable {
@@ -375,7 +431,20 @@ struct ReviewTarget: Codable, Hashable {
         ReviewTarget(commit: commit.hash, title: commit.subject)
     }
 
+    static func pullRequest(_ number: Int) -> ReviewTarget {
+        ReviewTarget(commit: nil, title: "Pull Request #\(number)", pullRequest: number)
+    }
+
     static func branch(_ name: String?) -> ReviewTarget {
         ReviewTarget(commit: nil, title: name.map { "Review \($0)" } ?? "Review Branch")
     }
+}
+
+/// What the Linear tab in a project shows only: tickets with one of these
+/// labels, in one of these Linear projects. Empty means no filter.
+struct LinearFilter: Codable, Hashable {
+    var labels: [String] = []
+    var projects: [String] = []
+
+    var isEmpty: Bool { labels.isEmpty && projects.isEmpty }
 }

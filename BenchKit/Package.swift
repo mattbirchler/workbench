@@ -33,7 +33,8 @@ let dependencies: [Package.Dependency] = [
 let kitDependencies: [Target.Dependency] = [.product(name: "Crypto", package: "swift-crypto")]
 #else
 let appleOnly: [String] = []
-let resources: [Resource] = [.copy("Resources/IconPreviews")]
+let resources: [Resource] = [.copy("Resources/IconPreviews"), .process("Resources/MingCute.xcassets"),
+                              .process("Resources/Sites.xcassets")]
 let dependencies: [Package.Dependency] = []
 let kitDependencies: [Target.Dependency] = []
 #endif

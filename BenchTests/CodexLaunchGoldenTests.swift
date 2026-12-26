@@ -22,8 +22,8 @@ struct CodexLaunchGoldenTests {
         // Added only when Codex isn't installed.
         if let range = input.range(of: " || printf ") { input = String(input[..<range.lowerBound]) + "\n" }
         var environment = started.environment
-        environment["BENCH_NOTE"] = environment["BENCH_NOTE"] == BenchCommand.note ? "<the bench note>" : "?"
-        environment["BENCH_CODEX_NOTE"] = environment["BENCH_CODEX_NOTE"] == "developer_instructions=" + tomlQuote(BenchCommand.note)
+        environment["BENCH_NOTE"] = environment["BENCH_NOTE"] == BenchCommand.note(localArtifacts: true) ? "<the bench note>" : "?"
+        environment["BENCH_CODEX_NOTE"] = environment["BENCH_CODEX_NOTE"] == "developer_instructions=" + tomlQuote(BenchCommand.note(localArtifacts: true))
             ? "developer_instructions=<the bench note, quoted>" : "?"
         environment["BENCH_COMMANDS"] = environment["BENCH_COMMANDS"] == BenchCommand.version ? "<the commands version>" : "?"
         // The hook settings are the same every time, and checked on their own below.
@@ -70,9 +70,9 @@ struct CodexLaunchGoldenTests {
         #expect(!Agents.isOffered(.codex, defaults: defaults, installed: { _ in false }))
         #expect(Agents.isOffered(.claude, defaults: defaults, installed: { _ in false }))
         // Your own choice wins either way.
-        defaults.set(false, forKey: Agents.codexEnabledKey)
+        defaults.set(false, forKey: Agents.switchKey(for: .codex))
         #expect(!Agents.isOffered(.codex, defaults: defaults, installed: { _ in true }))
-        defaults.set(true, forKey: Agents.codexEnabledKey)
+        defaults.set(true, forKey: Agents.switchKey(for: .codex))
         #expect(Agents.isOffered(.codex, defaults: defaults, installed: { _ in false }))
         // A saved Codex tab still has its provider either way.
         #expect(Agents.provider(.codex)?.name == "Codex")

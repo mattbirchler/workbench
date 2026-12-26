@@ -30,7 +30,7 @@ struct ShellRunCard: View {
                 if lines.count > Self.ceiling { withAnimation(.snappy(duration: 0.2)) { showsAll.toggle() } }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "terminal")
+                    Image(benchSymbol: "terminal")
                         .font(.system(size: 11.5 * fonts.scale))
                         .foregroundStyle(palette.inkMuted)
                     Text(run.typed)
@@ -62,7 +62,7 @@ struct ShellRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +118,7 @@ struct CommandRunCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "command")
+                Image(benchSymbol: "command")
                     .font(.system(size: 11.5 * fonts.scale))
                     .foregroundStyle(palette.inkMuted)
                 Text(run.typed)
@@ -146,7 +146,7 @@ struct CommandRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 } else {
                     Text((isCut ? Array(lines.prefix(Self.ceiling)) : lines).joined(separator: "\n"))
@@ -160,7 +160,7 @@ struct CommandRunCard: View {
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.text.weight(.medium))
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                     }
                 }
             }

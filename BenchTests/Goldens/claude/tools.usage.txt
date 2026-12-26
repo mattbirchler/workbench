@@ -3,7 +3,7 @@ model id: claude-haiku-5-5
 context tokens: 50020
 output tokens: 2310
 peak tokens: 50020
-effort: (none)
+effort: medium
 interrupted: false
 note: Here's the summary. I switched `greet` in `hello.py` to an f-string, confirmed it still prints "Hello, world", and added a two-line `NOTES.md` describing the change. The folder contains 3 files, and the only `.md` files are `README.md` and `NOTES.md`. - `hello.py`: `greet` now returns `f"Hello, {name}"` - `NOTES.md`: new file documenting the change - Expected failure: `ls nope-missing` returned "N
 checklist:

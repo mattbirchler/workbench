@@ -73,13 +73,37 @@ final class ProjectIcons {
     // MARK: Setting
 
     /// Copies an image into the project's `.bench` folder as its icon.
+    /// A file that's already there under the icon's name stays put, and
+    /// only the other icon files go.
     func setIcon(from file: URL, for project: Project) throws {
         let folder = project.url.appendingPathComponent(Self.folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try removeIconFiles(in: folder)
         let ext = file.pathExtension.lowercased()
-        try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent("icon.\(ext.isEmpty ? "png" : ext)"))
+        let saved = folder.appendingPathComponent("icon.\(ext.isEmpty ? "png" : ext)")
+        let inPlace = file.resolvingSymlinksInPath().path == saved.resolvingSymlinksInPath().path
+        try removeIconFiles(in: folder, keeping: inPlace ? saved : nil)
+        if !inPlace { try FileManager.default.copyItem(at: file, to: saved) }
         reload(project)
+    }
+
+    /// Why a file can't be a project's icon, or nil when it can.
+    nonisolated static func problem(with file: URL) -> String? {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder) else { return "There's no file at \(file.path)." }
+        guard !isFolder.boolValue else { return "\(file.path) is a folder. Name an image file." }
+        let ext = file.pathExtension.lowercased()
+        guard ext.isEmpty || extensions.contains(ext) else {
+            return "Workbench can't use a .\(ext) file as an icon. It takes \(extensions.joined(separator: ", "))."
+        }
+        guard NSImage(contentsOf: file)?.isValid == true else { return "\(file.path) isn't an image Workbench can read." }
+        return nil
+    }
+
+    /// The icon file in a folder's `.bench`, when it has one of its own.
+    nonisolated static func customIcon(in root: URL) -> URL? {
+        let folder = root.appendingPathComponent(folder)
+        return extensions.map { folder.appendingPathComponent("icon.\($0)") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     /// Saves an image sent from another Mac as the project's icon.
@@ -104,10 +128,10 @@ final class ProjectIcons {
         sources[project.id]?.path.contains("/\(Self.folder)/") == true
     }
 
-    private func removeIconFiles(in folder: URL) throws {
+    private func removeIconFiles(in folder: URL, keeping kept: URL? = nil) throws {
         for ext in Self.extensions {
             let url = folder.appendingPathComponent("icon.\(ext)")
-            if FileManager.default.fileExists(atPath: url.path) {
+            if url != kept, FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             }
         }
@@ -123,7 +147,7 @@ final class ProjectIcons {
         do {
             try icons.setIcon(from: url, for: project)
         } catch {
-            NSAlert(error: error).runModal()
+            BenchAlert(error: error).runModal()
         }
     }
 
@@ -134,13 +158,7 @@ final class ProjectIcons {
     }
 
     nonisolated static func findIcon(in root: URL) -> URL? {
-        let fm = FileManager.default
-        let folder = root.appendingPathComponent(folder)
-        for ext in extensions {
-            let url = folder.appendingPathComponent("icon.\(ext)")
-            if fm.fileExists(atPath: url.path) { return url }
-        }
-        return appIcon(in: root) ?? webIcon(in: root)
+        customIcon(in: root) ?? appIcon(in: root) ?? webIcon(in: root)
     }
 
     nonisolated private static let skippedFolders: Set<String> = [

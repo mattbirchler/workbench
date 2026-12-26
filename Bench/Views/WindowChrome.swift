@@ -12,7 +12,14 @@ enum WindowChrome {
     /// tab can run straight into the card below.
     static let rowHeight: CGFloat = 30
     /// Room for the close, minimize and zoom buttons at the window's left.
-    static let trafficLightsWidth: CGFloat = 78
+    /// AppKit's buttons span 9 to 69pt; they move right to `trafficLightsInset`
+    /// and keep the same gap after them.
+    static var trafficLightsWidth: CGFloat { 78 + trafficLightsInset - 9 }
+    /// The traffic lights' distance from the window's left edge, the same
+    /// as from its top, the way a Mac window with a toolbar has them.
+    /// Lowered to the band's row but left at a plain title bar's x, they
+    /// sat twice as far from the top as from the side.
+    static var trafficLightsInset: CGFloat { rowMidY - 7 }
     /// The traffic lights' middle, from the top of the window, lined up with
     /// the row's middle.
     static var rowMidY: CGFloat { bandHeight - rowHeight / 2 }
@@ -21,6 +28,24 @@ enum WindowChrome {
     /// The narrowest the window goes: room for a tall, thin chat or
     /// terminal beside another app, with both sidebars out of the way.
     static let minWindowWidth: CGFloat = 360
+}
+
+extension View {
+    /// Fills the space it's given without being asked how big it would
+    /// like to be, for the right panel, whose width is set for it.
+    ///
+    /// The panel sits in a view of its own, and AppKit asks that view for
+    /// its smallest size after every change in the window. Measured that
+    /// small, the panel's switch and its rows of buttons each swapped to
+    /// the version that fits a narrow panel, then back for the real
+    /// layout, and built their controls again both times. That went on
+    /// behind everything that moved in the window: it was a third of the
+    /// work each time a dragged row passed another in the sidebar. An
+    /// overlay isn't measured, only placed, so the panel is laid out
+    /// once, at the size it has.
+    func placedNotMeasured() -> some View {
+        Color.clear.overlay { self }
+    }
 }
 
 /// One column's part of the top band: its controls in a row at the band's
@@ -45,10 +70,12 @@ extension EnvironmentValues {
     @Entry var isNarrowWindow = false
 }
 
-/// Brain Dump and the sidebar button, at the top of the sidebar, or at the
-/// start of the main area's band when the sidebar is hidden.
+/// The sidebar button, Brain Dump and (with Linear connected) Pick Up
+/// Tickets, at the top of the sidebar, or at the start of the main area's
+/// band when the sidebar is hidden.
 struct SidebarBandButtons: View {
     @Environment(AppStore.self) private var store
+    @State private var linear = LinearAccount.shared
 
     var body: some View {
         BarButton(symbol: "sidebar.left") {
@@ -64,6 +91,16 @@ struct SidebarBandButtons: View {
         }
         .help("Brain Dump: say what you want done and start agents in several projects (⌥⌘N)")
         .accessibilityLabel("Brain Dump")
+        // Only once Linear is connected: the other way to start work in
+        // several projects, so it sits beside Brain Dump.
+        if linear.isConnected {
+            BarButton(symbol: "ticket", tint: store.showsLinear ? .primary : .secondary) {
+                if let id = store.linearHomeID { store.openLinear(in: id) }
+            }
+            .help("Linear: your teams' tickets as a board, to change and start agents on, in a tab")
+            .accessibilityLabel("Linear")
+            .accessibilityAddTraits(store.showsLinear ? .isSelected : [])
+        }
     }
 }
 
@@ -101,6 +138,7 @@ struct WindowTrailingButtons: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(\.isNarrowWindow) private var isNarrow
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
         // Feedback is also in the Help menu, so it gives way in a narrow window.
@@ -112,10 +150,10 @@ struct WindowTrailingButtons: View {
             .accessibilityLabel("Send Feedback")
         }
         BarButton(symbol: "sidebar.right") {
-            store.showsChanges.toggle()
+            store.toggleChanges(in: windowID)
         }
-        .help(store.showsChanges ? "Hide the right panel (⌥⌘0)" : "Show the right panel (⌥⌘0)")
-        .accessibilityLabel(store.showsChanges ? "Hide Right Panel" : "Show Right Panel")
+        .help(store.showsChanges(in: windowID) ? "Hide the right panel (⌥⌘0)" : "Show the right panel (⌥⌘0)")
+        .accessibilityLabel(store.showsChanges(in: windowID) ? "Hide Right Panel" : "Show Right Panel")
     }
 }
 
@@ -177,11 +215,20 @@ struct TrafficLightsPlacement: NSViewRepresentable {
                 for view in [close, close.superview?.superview].compactMap({ $0 }) {
                     view.postsFrameChangedNotifications = true
                     observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.placeSoon() }
+                        MainActor.assumeIsolated {
+                            // AppKit moves them mid-layout: put them back in the same pass.
+                            self?.needsLayout = true
+                            self?.placeSoon()
+                        }
                     })
                 }
             }
             DispatchQueue.main.async { self.place() }
+        }
+
+        override func layout() {
+            super.layout()
+            place()
         }
 
         private var placeScheduled = false
@@ -216,7 +263,11 @@ struct TrafficLightsPlacement: NSViewRepresentable {
                 // AppKit's own x is the one that isn't a shift we made.
                 let home = homeX[kind] ?? button.frame.origin.x
                 homeX[kind] = home
-                let x = home + shift
+                // As far from the left as from the top: the close button's
+                // home is AppKit's plain title bar inset, so move all three
+                // by the difference.
+                let closeHome = homeX[.closeButton] ?? home
+                let x = home + (WindowChrome.trafficLightsInset - closeHome) + shift
                 if abs(button.frame.origin.y - y) > 0.5 || abs(button.frame.origin.x - x) > 0.5 {
                     button.setFrameOrigin(NSPoint(x: x, y: y))
                 }

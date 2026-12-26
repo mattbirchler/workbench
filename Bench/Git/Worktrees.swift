@@ -50,7 +50,11 @@ nonisolated enum Worktrees {
 
     /// Makes a worktree for `branch`, creating the branch from `base` if it
     /// doesn't exist yet. Returns its folder.
-    static func create(repo: URL, branch: String, base: String?) async throws -> URL {
+    ///
+    /// With `pullRequest`, the branch is that pull request's instead:
+    /// the GitHub CLI checks it out in the new folder, which fetches it
+    /// (from a fork too) and sets it up to pull and push where it lives.
+    static func create(repo: URL, branch: String, base: String?, pullRequest: Int? = nil) async throws -> URL {
         let git = GitClient(root: repo)
         let branch = branch.trimmingCharacters(in: .whitespaces)
         guard !branch.isEmpty, await git.optionalString(["check-ref-format", "--branch", branch]) != nil else {
@@ -62,13 +66,27 @@ nonisolated enum Worktrees {
         // Don't quietly recreate a folder that's gone, like one on a drive
         // that isn't plugged in.
         if let chosenFolder, !FileManager.default.fileExists(atPath: chosenFolder.path) {
-            throw Failure(message: "The folder for new worktrees, \(chosenFolder.path), isn't there. Choose another in Settings > General.")
+            throw Failure(message: "The folder for new worktrees, \(chosenFolder.path), isn't there. Choose another in Settings > Agents.")
         }
         let folder = folder(forRepo: repo, branch: branch)
         if FileManager.default.fileExists(atPath: folder.path) {
             throw Failure(message: "There's already a folder at \(folder.path).")
         }
         try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let pullRequest {
+            do {
+                _ = try await git.run(["worktree", "add", "--detach", folder.path])
+            } catch {
+                throw Failure(message: String(describing: error))
+            }
+            if case .failure(let problem) = await GitHubCLI.ask(["pr", "checkout", "\(pullRequest)", "--branch", branch], in: folder) {
+                // Nothing of a half-made worktree is left behind.
+                _ = try? await git.run(["worktree", "remove", "--force", folder.path])
+                removeIfEmpty(folder.deletingLastPathComponent())
+                throw Failure(message: "Couldn't check out pull request #\(pullRequest). \(problem.message)")
+            }
+            return folder
+        }
         let exists = await git.optionalString(["rev-parse", "--verify", "-q", "refs/heads/\(branch)"]) != nil
         do {
             if exists {
@@ -248,5 +266,27 @@ nonisolated enum Worktrees {
     /// "feat/add-dark-mode-toggle" or "fix/crash-on-launch".
     static func suggestBranch(from prompt: String) -> String {
         BranchNames.suggest(from: prompt)
+    }
+
+    /// Branch names a new agent shouldn't get in a repo: its local
+    /// branches (checked out or not) and the ones on its remotes, without
+    /// the remote's name, so pushing won't land on someone else's work.
+    static func takenBranches(repo: URL) async -> Set<String> {
+        let git = GitClient(root: repo)
+        async let local = git.optionalString(["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+        async let remote = git.optionalString(["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"])
+        let (mine, theirs) = await (local, remote)
+        let names = [mine, theirs].compactMap { $0 }.flatMap { $0.split(separator: "\n").map(String.init) }
+        return Set(names.filter { !$0.isEmpty && $0 != "HEAD" })
+    }
+
+    /// A made-up branch name with -2, -3, … added until no branch has it
+    /// and no worktree folder is in its way. Names someone typed are left
+    /// alone: those may mean an existing branch on purpose.
+    static func unusedBranch(_ name: String, repo: URL) async -> String {
+        let taken = await takenBranches(repo: repo)
+        return BranchNames.unused(name) { candidate in
+            taken.contains(candidate) || FileManager.default.fileExists(atPath: folder(forRepo: repo, branch: candidate).path)
+        }
     }
 }

@@ -96,4 +96,71 @@ struct CodexAccountsTests {
         #expect(CodexProfile.main().shellPrefix == "")
         #expect(profile.sessionsFolder.path == "/Users/me/.codex work/sessions")
     }
+
+    // MARK: Noticing a sign-in
+
+    private let you = ClaudeAccount.Status(loggedIn: true, authMethod: "oauth_token", subscriptionType: "plus", email: "you@example.com")
+    private let other = ClaudeAccount.Status(loggedIn: true, authMethod: "oauth_token", subscriptionType: "pro", email: "other@example.com")
+    private let signedOut = ClaudeAccount.Status(loggedIn: false, authMethod: "none")
+
+    private func stamp(_ text: String, at seconds: TimeInterval) -> CodexSignInWatch.Stamp {
+        CodexSignInWatch.Stamp(modified: Date(timeIntervalSince1970: seconds), contents: Data(text.utf8))
+    }
+
+    @Test func signingInAgainAsTheSamePersonIsNoticed() {
+        // Issue #43: the same email and plan as before, but a new auth.json.
+        var watch = CodexSignInWatch(status: you, stamp: stamp("old", at: 100))
+        let r1 = watch.isSignedIn(status: you, stamp: stamp("old", at: 100))
+        #expect(!r1)
+        let r2 = watch.isSignedIn(status: you, stamp: stamp("new", at: 200))
+        #expect(r2)
+    }
+
+    @Test func aRewrittenAuthFileCountsEvenWithTheSameTime() {
+        var watch = CodexSignInWatch(status: you, stamp: stamp("old", at: 100))
+        let r3 = watch.isSignedIn(status: you, stamp: stamp("new", at: 100))
+        #expect(r3)
+    }
+
+    @Test func aFirstSignInIsNoticed() {
+        var watch = CodexSignInWatch(status: signedOut, stamp: nil)
+        let r4 = watch.isSignedIn(status: signedOut, stamp: nil)
+        #expect(!r4)
+        let r5 = watch.isSignedIn(status: you, stamp: stamp("new", at: 200))
+        #expect(r5)
+        // Without an auth.json, as when Codex keeps it in the Keychain.
+        var keychain = CodexSignInWatch(status: nil, stamp: nil)
+        let r6 = keychain.isSignedIn(status: you, stamp: nil)
+        #expect(r6)
+    }
+
+    @Test func anotherPersonWithoutAnAuthFileIsNoticed() {
+        var watch = CodexSignInWatch(status: you, stamp: nil)
+        let r7 = watch.isSignedIn(status: you, stamp: nil)
+        #expect(!r7)
+        let r8 = watch.isSignedIn(status: other, stamp: nil)
+        #expect(r8)
+    }
+
+    @Test func theSamePersonAfterASignOutIsNoticed() {
+        // "Sign In Again" in the Add Account sheet signs out first. With the
+        // sign-in in the Keychain, the status is all there is to go on.
+        var watch = CodexSignInWatch(status: you, stamp: nil)
+        let r9 = watch.isSignedIn(status: signedOut, stamp: nil)
+        #expect(!r9)
+        let r10 = watch.isSignedIn(status: you, stamp: nil)
+        #expect(r10)
+        // And with an auth.json that was removed, then written again.
+        var file = CodexSignInWatch(status: you, stamp: stamp("same", at: 100))
+        let r11 = file.isSignedIn(status: signedOut, stamp: nil)
+        #expect(!r11)
+        let r12 = file.isSignedIn(status: you, stamp: stamp("same", at: 100))
+        #expect(r12)
+    }
+
+    @Test func aMissingStatusIsNotASignIn() {
+        var watch = CodexSignInWatch(status: you, stamp: stamp("old", at: 100))
+        let r13 = watch.isSignedIn(status: nil, stamp: stamp("new", at: 200))
+        #expect(!r13)
+    }
 }

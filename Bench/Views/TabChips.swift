@@ -8,16 +8,17 @@ import SwiftUI
 /// rows can't drift apart.
 ///
 /// Tabs are plain text in a row at the top of the card: the open one is
-/// brighter, with a short underline. What a tab's program is doing shows
-/// as a word after its title ("Working", "Needs you"), and the close button
-/// shows at its end under the pointer.
+/// brighter, with an underline from its icon to its close button. What a
+/// tab's program is doing shows as a word after its title ("Working",
+/// "Needs you"). The open tab always shows its close button, and the others
+/// show theirs under the pointer.
 struct TabChip<Badges: View>: View {
     let symbol: String
     let tint: Color
     let title: String
     let isSelected: Bool
-    /// Keeps the close button showing when the tab isn't hovered, for the
-    /// other side of the split you're in.
+    /// Keeps the close button showing when the tab isn't open or hovered,
+    /// for the other side of the split you're in.
     let showsClose: Bool
     /// False hides the close button altogether, for tabs the other Mac
     /// doesn't let us close.
@@ -38,6 +39,10 @@ struct TabChip<Badges: View>: View {
     /// a text field.
     var rename: TabChipRename?
     @State private var isHovering = false
+
+    /// The open tab's close button is part of the tab, inside its
+    /// underline, so it doesn't wait for the pointer.
+    private var closeIsShown: Bool { isSelected || showsClose || isHovering }
 
     init(symbol: String, tint: Color, title: String, isSelected: Bool, showsClose: Bool,
          canClose: Bool = true, help: String? = nil, activity: TabActivity = .idle, isPreview: Bool = false,
@@ -71,15 +76,16 @@ struct TabChip<Badges: View>: View {
 
     private var chip: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.ui(size: Theme.TypeScale.meta))
                 .foregroundStyle(tint)
                 .allowsHitTesting(false)
             if let rename {
                 TabChipNameField(rename: rename, isSelected: isSelected)
             } else {
-                Text(title)
-                    .font(.ui(size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular))
+                // The title keeps its bold width, so opening a tab never
+                // shifts the tabs after it.
+                SteadyWeightText(text: title, size: Theme.TypeScale.bodySmall, weight: isSelected ? .semibold : .regular)
                     .italic(isPreview)
                     .foregroundStyle(isSelected ? Color.primary : isHovering ? Color.primary.opacity(0.85) : Color.secondary)
                     .lineLimit(1)
@@ -96,19 +102,19 @@ struct TabChip<Badges: View>: View {
             badges
             if canClose {
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(.ui(size: 8.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 16, height: 16)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                             .fill(isHovering ? Theme.Fill.hover : Color.clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
                 // Its room is always kept, so a tab doesn't change width
                 // as the pointer passes over it.
-                .opacity(isHovering || showsClose ? 1 : 0)
-                .allowsHitTesting(isHovering || showsClose)
+                .opacity(closeIsShown ? 1 : 0)
+                .allowsHitTesting(closeIsShown)
                 .help("Close tab")
                 .accessibilityLabel("Close tab")
             }
@@ -119,14 +125,36 @@ struct TabChip<Badges: View>: View {
         // A click anywhere on the tab, not only on its title, selects it.
         .background {
             Button(action: select) { Color.clear.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+                .buttonStyle(TabPressStyle(isHovering: isHovering && !isSelected && !embedded))
         }
         .overlay(alignment: .bottom) {
-            if !embedded { TabUnderline(isOpen: isSelected) }
+            // Under the whole tab, close button included: the open tab
+            // always shows its own, so the line never runs under a gap.
+            if !embedded {
+                TabUnderline(isOpen: isSelected)
+            }
         }
         .onHover { isHovering = $0 }
         .animation(Theme.Motion.hover, value: isHovering)
         .animation(Theme.Motion.hover, value: activity)
+    }
+}
+
+/// The tab's own click target, drawn behind its title: a faint fill under
+/// the pointer on a tab that isn't open, and a stronger one while the
+/// pointer is down, so a tab answers the press and not only the release.
+private struct TabPressStyle: ButtonStyle {
+    let isHovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                    .fill(configuration.isPressed ? Theme.Fill.pressed : isHovering ? Theme.Fill.hover : Color.clear)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 3)
+            }
+            .pressAnimation(configuration.isPressed)
     }
 }
 
@@ -153,12 +181,17 @@ private struct TabStatusWord: View {
             .foregroundStyle(color)
             .lineLimit(1)
             .fixedSize()
+            // "Working" fades into "Needs you" as the tab's width eases.
+            .contentTransition(.opacity)
     }
 }
 
 /// The line under the open tab, along the row's bottom edge.
 struct TabUnderline: View {
+    /// How far the line stops short of each end of the tab.
+    static let inset: CGFloat = 4
     let isOpen: Bool
+    var trailingInset: CGFloat = TabUnderline.inset
 
     var body: some View {
         // Which tab is open changes at once, even while tabs slide to make
@@ -167,7 +200,8 @@ struct TabUnderline: View {
             Rectangle()
                 .fill(Theme.accent)
                 .frame(height: 2)
-                .padding(.horizontal, 4)
+                .padding(.leading, Self.inset)
+                .padding(.trailing, trailingInset)
                 .transition(.identity)
         }
     }
@@ -225,13 +259,19 @@ struct TabRow<Leading: View, Tabs: View, Trailing: View, End: View>: View {
     var body: some View {
         HStack(spacing: 2) {
             leading
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .bottom, spacing: 0) {
-                    tabs
+            // Only as wide as its tabs until they run out of room, so
+            // what follows sits right after the last tab.
+            TabsWidth {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        tabs
+                    }
+                    // A press on a tab drags the tab, never the window.
+                    .background(WindowHold())
+                    .padding(.horizontal, 6)
                 }
-                .padding(.horizontal, 6)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             trailing
             Spacer(minLength: 0)
             HStack(spacing: 4) {
@@ -243,8 +283,25 @@ struct TabRow<Leading: View, Tabs: View, Trailing: View, End: View>: View {
         .padding(.trailing, 8)
         .background(WindowTitleArea())
         .overlay(alignment: .bottom) {
+            // Between the card's side borders, not across them: run to the
+            // card's edge, its ends stuck out a point past the surface.
             Rectangle().fill(Theme.Fill.hairline).frame(height: 1)
+                .padding(.horizontal, TerminalCard.border)
         }
+    }
+}
+
+/// A scroll view takes all the width it's offered. This gives it the
+/// width of what's in it, or what's offered when that's less.
+private struct TabsWidth: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let scroll = subviews.first else { return .zero }
+        let ideal = scroll.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+        return CGSize(width: min(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -261,8 +318,9 @@ enum CardBand {
     /// middle lines up with the traffic lights and the side columns' bands.
     static var topInset: CGFloat { WindowChrome.rowMidY - TabChipMetrics.rowHeight / 2 }
     /// How far the traffic lights move right to sit on the card, when the
-    /// sidebar is collapsed to its icons.
-    static var trafficLightsShift: CGFloat { ProjectRail.width + TerminalCard.margin }
+    /// sidebar is collapsed to its icons: as far in from the card's left
+    /// edge as they are down from its top.
+    static var trafficLightsShift: CGFloat { ProjectRail.width + TerminalCard.margin - topInset }
 }
 
 /// The sidebar's buttons at the start of the tab row when it's collapsed
@@ -270,10 +328,15 @@ enum CardBand {
 /// then (the icons' column is too thin for them).
 struct CardBandLeading: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
-        if store.sidebarVisibility == .detailOnly {
-            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4)
+        if windowID != nil {
+            // A project's own window has no sidebar, so only the traffic
+            // lights sit here, at the window's edge and not past a rail.
+            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4 - TerminalCard.margin)
+        } else if store.sidebarVisibility == .detailOnly {
+            Spacer().frame(width: WindowChrome.trafficLightsWidth - 4 - CardBand.topInset)
             SidebarBandButtons()
             Divider().frame(height: 16).padding(.horizontal, 4)
         }
@@ -284,9 +347,10 @@ struct CardBandLeading: View {
 /// the right panel is hidden (when it's open they sit over it).
 struct CardBandTrailing: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
 
     var body: some View {
-        if !store.showsChanges {
+        if !store.showsChanges(in: windowID) {
             Divider().frame(height: 16).padding(.horizontal, 4)
             WindowTrailingButtons()
         }
@@ -316,24 +380,24 @@ struct SplitTabPair<First: View, Second: View>: View {
                 Button {
                     setAxis(.sideBySide)
                 } label: {
-                    Label("Side by Side", systemImage: "rectangle.split.2x1")
+                    Label("Side by Side", benchSymbol: "rectangle.split.2x1")
                 }
                 .disabled(axis == .sideBySide)
                 Button {
                     setAxis(.stacked)
                 } label: {
-                    Label("Stacked", systemImage: "rectangle.split.1x2")
+                    Label("Stacked", benchSymbol: "rectangle.split.1x2")
                 }
                 .disabled(axis == .stacked)
                 Button("Swap Sides", action: swap)
                 Divider()
                 Button("Unsplit", action: separate)
             } label: {
-                Image(systemName: axis == .sideBySide ? "rectangle.split.2x1" : "rectangle.split.1x2")
+                Image(benchSymbol: axis == .sideBySide ? "rectangle.split.2x1" : "rectangle.split.1x2")
                     .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(isOpen ? Color.primary.opacity(0.7) : Color.secondary)
                     .frame(width: 22, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                         .fill(isHovering ? Theme.Fill.pressed : Color.clear))
                     .contentShape(Rectangle())
             }
@@ -347,7 +411,9 @@ struct SplitTabPair<First: View, Second: View>: View {
             second
         }
         .padding(.horizontal, TabChipMetrics.sidePadding - 4)
-        .overlay(alignment: .bottom) { TabUnderline(isOpen: isOpen) }
+        // To the end of the second tab's close button, as on a tab by
+        // itself: both halves of the open pair show theirs.
+        .overlay(alignment: .bottom) { TabUnderline(isOpen: isOpen, trailingInset: TabUnderline.inset + 4) }
         .fixedSize()
         .animation(Theme.Motion.hover, value: isHovering)
     }
@@ -432,7 +498,7 @@ struct BarButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: symbol)
+                BenchIcon(symbol)
                     .font(.ui(size: Theme.TypeScale.meta, weight: .medium))
                     .foregroundStyle(tint)
                 if let title, !isNarrow {
@@ -450,6 +516,7 @@ struct BarButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressableChip)
+        .playsIcons(hovering: isHovering)
         .fixedSize()
         .onHover { isHovering = $0 }
         .animation(Theme.Motion.hover, value: isHovering)
@@ -466,13 +533,14 @@ enum BarButtonMetrics {
 enum TabStripPreview {
     static func render(to folder: URL) {
         _ = NSApplication.shared
-        render(scene(width: 900), to: folder, name: "tabs", width: 900)
-        render(scene(width: 520), to: folder, name: "tabs-narrow", width: 520)
+        render(to: folder, name: "tabs", width: 900)
+        render(to: folder, name: "tabs-narrow", width: 520)
     }
 
     private static func chip(_ symbol: String, _ tint: Color, _ title: String, open: Bool = false,
-                             activity: TabActivity = .idle, preview: Bool = false, embedded: Bool = false) -> some View {
-        TabChip(symbol: symbol, tint: tint, title: title, isSelected: open, showsClose: false, activity: activity,
+                             activity: TabActivity = .idle, preview: Bool = false, embedded: Bool = false,
+                             showsClose: Bool = false) -> some View {
+        TabChip(symbol: symbol, tint: tint, title: title, isSelected: open, showsClose: showsClose, activity: activity,
                 isPreview: preview, embedded: embedded, select: {}, close: {}) { EmptyView() }
     }
 
@@ -491,7 +559,7 @@ enum TabStripPreview {
                     }
                     chip("sparkle", .orange, "Codex", activity: .done)
                 } trailing: {
-                    Image(systemName: "plus").font(.ui(size: 12, weight: .medium)).frame(width: 28, height: 28)
+                    Image(benchSymbol: "plus").font(.ui(size: 12, weight: .medium)).frame(width: 28, height: 28)
                 }
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -501,11 +569,19 @@ enum TabStripPreview {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private static func render(_ scene: some View, to folder: URL, name: String, width: CGFloat) {
+    private static func render(to folder: URL, name: String, width: CGFloat) {
         let size = NSSize(width: width, height: 150)
-        let view = scene.frame(width: size.width, height: size.height)
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let host = NSHostingView(rootView: view)
+            // The card takes its color from the terminal theme, which is
+            // loaded once for the look the app starts in. Without this the
+            // dark picture kept the light theme's card under dark-mode text.
+            // The scene is built after it, since the card reads its color
+            // as it's made.
+            let theme = mode == "dark" ? TerminalTheme.shared.darkTheme : TerminalTheme.shared.lightTheme
+            func color(_ rgb: TerminalColors.RGB) -> NSColor { NSColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1) }
+            TerminalTheme.shared.setForTesting(background: color(theme.background), foreground: color(theme.foreground),
+                                               ansi: theme.palette.map(color), cursor: color(theme.cursor))
+            let host = NSHostingView(rootView: scene(width: width).frame(width: size.width, height: size.height))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
             window.contentView = host

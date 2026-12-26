@@ -5,6 +5,22 @@ struct ChangesRoute: Hashable {
     var projectID: UUID
 }
 
+/// The files behind Summary's numbers.
+struct ChangedFilesRoute: Hashable {
+    var projectID: UUID
+}
+
+/// What Changes leads with: what got done, or the changed files. The Mac
+/// has the same choice, but each device keeps its own.
+enum CodeChangesStyle: String, CaseIterable, Identifiable {
+    case summary, detailed
+
+    static let key = "codeChangesStyle"
+    static let standard = CodeChangesStyle.summary
+    var id: String { rawValue }
+    var title: String { self == .summary ? "Summary" : "Detailed" }
+}
+
 struct DiffRoute: Hashable {
     var projectID: UUID
     var change: FileChange
@@ -16,11 +32,26 @@ private enum ChangesLists {
     static var open: [UUID: Int] = [:]
 }
 
-/// The Changes panel, on a phone: what's staged, what isn't, what this
-/// branch adds over its base, and the commits on it.
+/// The Changes panel, on a phone. Summary leads with what got done, how much
+/// changed and the next step, with the files a tap away. Detailed is the
+/// list itself: what's staged, what isn't, what this branch adds over its
+/// base, and the commits on it.
 struct ChangesView: View {
     @Environment(CompanionClient.self) private var client
+    @Environment(\.showInMain) private var showInMain
+    @Environment(Navigator.self) private var navigator
     let projectID: UUID
+    /// The screen Summary's numbers open: only the files.
+    var filesOnly = false
+    @AppStorage(CodeChangesStyle.key) private var style = CodeChangesStyle.standard
+    /// The iPad's inspector has no screens to push, so the files take the
+    /// summary's place there, with a way back.
+    @State private var showsFiles = false
+
+    private var isSummary: Bool { style == .summary && !filesOnly }
+    /// The list has the files and nothing else.
+    private var listsFilesOnly: Bool { filesOnly || isSummary && showsFiles }
+    private var recap: ChangesRecap? { ChangesRecap.latest(in: project?.sessions ?? []) }
 
     private var project: CompanionProject? { client.snapshot?.projects.first { $0.id == projectID } }
     private var changes: ChangesSnapshot? { client.changes[projectID] }
@@ -30,10 +61,15 @@ struct ChangesView: View {
             if let changes {
                 if !changes.isRepository {
                     EmptyStateScaffold(title: "Not a Git repository", message: project?.name ?? "", symbol: "folder")
-                } else if changes.fileCount == 0, changes.commits.isEmpty {
+                } else if changes.fileCount == 0, listsFilesOnly || changes.commits.isEmpty && !hasNews(progress(changes)) && !(isSummary && hasLatest) {
                     EmptyStateScaffold(title: "No changes",
                                        message: changes.baseRef.map { "Nothing differs from \($0)." } ?? "The working copy is clean.") {
                         ChangesEmptyIllustration(appeared: $0, branch: changes.branch)
+                    }
+                } else if isSummary, !showsFiles {
+                    ChangesSummaryView(projectID: projectID, snapshot: changes, project: project,
+                                       recap: recap, progress: progress(changes)) {
+                        if showInMain != nil { showsFiles = true } else { navigator.push(ChangedFilesRoute(projectID: projectID)) }
                     }
                 } else {
                     List {
@@ -41,14 +77,14 @@ struct ChangesView: View {
                             Text(error).font(.footnote).foregroundStyle(PhoneTheme.error)
                                 .listRowBackground(PhoneTheme.surface)
                         }
-                        if let summary = branchSummary(changes) {
-                            Text(summary).font(.footnote).foregroundStyle(PhoneTheme.inkMuted)
+                        if !listsFilesOnly {
+                            BranchHeadline(progress: progress(changes), changes: changes)
                                 .listRowBackground(PhoneTheme.surface)
                         }
                         fileSection("Staged", files: changes.staged)
                         fileSection("Unstaged", files: changes.unstaged)
                         fileSection(changes.baseRef.map { "Against \($0)" } ?? "Against base", files: changes.againstBase)
-                        if !changes.commits.isEmpty {
+                        if !listsFilesOnly, !changes.commits.isEmpty {
                             Section("Commits on \(changes.branch ?? "this branch")") {
                                 ForEach(changes.commits) { commit in
                                     // A Mac that can show a commit on one page makes it tappable.
@@ -70,11 +106,18 @@ struct ChangesView: View {
                 LoadingState(text: "Reading the repository")
             }
         }
-        // What to do with the work next: Commit, Push, Open PR.
-        .safeAreaInset(edge: .bottom, spacing: 0) { ChangesActionBar(projectID: projectID) }
+        // What to do with the work next: Commit, Push, Open PR, Pull.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !filesOnly { ChangesActionBar(projectID: projectID, showsActions: !isSummary) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if isSummary, showsFiles { backBar }
+        }
+        .onChange(of: projectID) { showsFiles = false }
+        .onChange(of: style) { showsFiles = false }
         .scrollContentBackground(.hidden)
         .background(PhoneTheme.canvas)
-        .navigationTitle("Changes")
+        .navigationTitle(filesOnly ? "Changed Files" : "Changes")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Where the list has a navigation bar. The iPad's right pane
@@ -96,30 +139,80 @@ struct ChangesView: View {
         }
     }
 
-    /// "3 ahead of origin/main, 1 behind", from the Mac's header numbers.
-    private func branchSummary(_ changes: ChangesSnapshot) -> String? {
-        guard let base = changes.baseRef, let ahead = changes.aheadOfBase, let behind = changes.behindBase else { return nil }
-        if ahead == 0, behind == 0 { return "Even with \(base)" }
-        var parts = ["\(ahead) ahead of \(base)"]
-        if behind > 0 { parts.append("\(behind) behind") }
-        return parts.joined(separator: ", ")
+    /// Over the files in the inspector: back to the summary, as on the Mac.
+    private var backBar: some View {
+        Button { showsFiles = false } label: {
+            HStack(spacing: 6) {
+                Image(benchSymbol: "chevron.left").font(.footnote.weight(.semibold))
+                Text("Summary").font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .foregroundStyle(PhoneTheme.ink)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(PhoneTheme.canvas)
+        .accessibilityLabel("Back to Summary")
+    }
+
+    /// A clean branch still has a summary while its agent works, or has
+    /// something to say or show.
+    private var hasLatest: Bool {
+        recap != nil || project?.sessions.contains { [.working, .remoteWorking].contains($0.activity) } == true
+            || client.canPreview && project?.servers?.isEmpty == false || client.artifacts[projectID]?.toTry().isEmpty == false
+    }
+
+    /// Where the branch stands, in the Mac's words.
+    private func progress(_ changes: ChangesSnapshot) -> BranchProgress {
+        BranchProgress(snapshot: changes, pullRequest: project?.pullRequest,
+                       isWorking: project?.sessions.contains { [.working, .remoteWorking].contains($0.activity) } ?? false,
+                       deploy: project?.deploy)
+    }
+
+    /// With no files and no commits there can still be something to say:
+    /// commits to pull, or a pull request.
+    private func hasNews(_ progress: BranchProgress) -> Bool {
+        progress.isToPull || !progress.steps.isEmpty || !progress.notes.isEmpty
+    }
+
+    private func fileRows(_ files: [FileChange]) -> some View {
+        ForEach(files) { file in
+            OpenLink(item: .diff(DiffRoute(projectID: projectID, change: file))) {
+                FileRow(file: file)
+            }
+        }
+        .listRowBackground(PhoneTheme.surface)
     }
 
     @ViewBuilder
     private func fileSection(_ title: String, files: [FileChange]) -> some View {
         if !files.isEmpty {
+            // Snapshots, lockfiles and the like go last, under their own
+            // counts, as on the Mac.
+            let (written, generated) = files.splitByGenerated
+            let totals = ChangeTotals(generated)
+            let lead = files.headline
             Section {
-                ForEach(files) { file in
-                    OpenLink(item: .diff(DiffRoute(projectID: projectID, change: file))) {
-                        FileRow(file: file)
+                fileRows(written)
+                if !generated.isEmpty {
+                    HStack {
+                        Text(GeneratedFiles.title(for: generated))
+                        Spacer()
+                        LineCounts(additions: totals.additions, deletions: totals.deletions)
                     }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                    .listRowBackground(PhoneTheme.surface)
+                    .accessibilityElement(children: .combine)
+                    fileRows(generated)
                 }
-                .listRowBackground(PhoneTheme.surface)
             } header: {
                 HStack {
                     Text(title)
                     Spacer()
-                    LineCounts(additions: files.reduce(0) { $0 + $1.additions }, deletions: files.reduce(0) { $0 + $1.deletions })
+                    LineCounts(additions: lead.additions, deletions: lead.deletions)
                         .textCase(nil)
                 }
             }
@@ -127,7 +220,75 @@ struct ChangesView: View {
     }
 }
 
-private struct CommitRow: View {
+/// "2 files to commit" over how much the branch changed, and which branch
+/// it is: the top of the detailed list.
+private struct BranchHeadline: View {
+    let progress: BranchProgress
+    let changes: ChangesSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(progress.headline)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(PhoneTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if let detail = progress.detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(PhoneTheme.inkMuted)
+                        .lineLimit(2)
+                }
+            }
+            let totals = changes.totals
+            // Snapshots and the like count as files but not lines, as on the Mac.
+            let lead = totals.headline(generated: changes.generatedTotals)
+            if totals.files > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if lead.additions > 0 || lead.deletions == 0 {
+                        Text("+\(lead.additions.formatted())").foregroundStyle(PhoneTheme.added)
+                    }
+                    if lead.deletions > 0 {
+                        Text("−\(lead.deletions.formatted())").foregroundStyle(PhoneTheme.error)
+                    }
+                    Spacer(minLength: 4)
+                    Text("\(totals.files) \(totals.files == 1 ? "file" : "files")")
+                        .font(.subheadline)
+                        .foregroundStyle(PhoneTheme.inkMuted)
+                }
+                .font(.title2.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(totals.files) \(totals.files == 1 ? "file" : "files") changed, \(lead.additions) lines added, \(lead.deletions) removed")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if let branch = changes.branch {
+                    // Not a Label, which a list spaces out like a row's icon.
+                    HStack(spacing: 5) {
+                        Image(benchSymbol: "arrow.triangle.branch")
+                        Text(route(branch)).lineLimit(1).truncationMode(.middle)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(changes.baseRef.map { "\(branch), compared with \($0)" } ?? branch)
+                }
+                if !progress.notes.isEmpty { Text(progress.notes.joined(separator: " · ")) }
+            }
+            .font(.footnote)
+            .foregroundStyle(PhoneTheme.inkMuted)
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// "feat/x → main", with the whole base on main itself, where
+    /// "main → main" would say nothing.
+    private func route(_ branch: String) -> String {
+        guard let base = changes.baseRef, let short = changes.shortBase else { return branch }
+        return "\(branch) → \(branch == short ? base : short)"
+    }
+}
+
+struct CommitRow: View {
     let commit: Commit
 
     var body: some View {
@@ -151,7 +312,7 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: FileIcon.symbol(for: file.fileName))
+            Image(benchSymbol: FileIcon.symbol(for: file.fileName))
                 .font(.subheadline)
                 .foregroundStyle(PhoneTheme.inkMuted)
                 .frame(width: 22)
@@ -295,22 +456,22 @@ struct ChangesControls: View {
             Menu {
                 Section("Compare Against") {
                     Button { client.setBaseRef(projectID: projectID, ref: nil) } label: {
-                        if changes.chosenBase == nil { Label(defaultLabel, systemImage: "checkmark") } else { Text(defaultLabel) }
+                        if changes.chosenBase == nil { Label(defaultLabel, benchSymbol: "checkmark") } else { Text(defaultLabel) }
                     }
                     ForEach((changes.branches ?? []).filter { $0 != changes.branch }, id: \.self) { branch in
                         Button { client.setBaseRef(projectID: projectID, ref: branch) } label: {
-                            if changes.chosenBase == branch { Label(branch, systemImage: "checkmark") } else { Text(branch) }
+                            if changes.chosenBase == branch { Label(branch, benchSymbol: "checkmark") } else { Text(branch) }
                         }
                     }
                 }
             } label: {
                 if showsBase {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.branch")
+                        Image(benchSymbol: "arrow.triangle.branch")
                         Text("vs \(changes.chosenBase ?? changes.baseRef ?? project?.defaultBranch ?? "default")")
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                        Image(benchSymbol: "chevron.up.chevron.down").imageScale(.small)
                     }
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(PhoneTheme.ink)
@@ -319,21 +480,21 @@ struct ChangesControls: View {
                     .background(PhoneTheme.surface, in: Capsule())
                     .touchArea(vertical: 7)
                 } else {
-                    Label("Compare Against", systemImage: "arrow.triangle.branch")
+                    Label("Compare Against", benchSymbol: "arrow.triangle.branch")
                 }
             }
             .accessibilityLabel("Compare Against")
             if showsBase { Spacer(minLength: 8) }
             Button { client.refreshChanges(projectID: projectID) } label: {
                 if showsBase {
-                    Image(systemName: "arrow.clockwise")
+                    Image(benchSymbol: "arrow.clockwise")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(PhoneTheme.ink)
                         .frame(width: 30, height: 30)
                         .background(PhoneTheme.surface, in: Circle())
                         .touchArea(horizontal: 7, vertical: 7)
                 } else {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    Label("Refresh", benchSymbol: "arrow.clockwise")
                 }
             }
             .accessibilityLabel("Refresh")

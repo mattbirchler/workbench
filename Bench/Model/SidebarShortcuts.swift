@@ -4,8 +4,9 @@ import Foundation
 /// What ⌘1 to ⌘9 open: the sidebar's rows, top to bottom, the way they're
 /// shown right now. That's this Mac's Pinned, Active, and Recent projects
 /// (or, with another Mac's pill picked, that Mac's list), each followed by
-/// its agents' worktrees. Inactive projects, and merged worktrees folded
-/// into one line, don't get a number.
+/// its agents' worktrees. Inactive projects, folded groups, folded
+/// projects' worktrees, and merged worktrees folded into one line, don't get
+/// a number.
 enum SidebarShortcuts {
     enum Target: Hashable {
         case local(UUID)
@@ -15,30 +16,76 @@ enum SidebarShortcuts {
     /// Every numbered row in order. Only the first nine have a shortcut.
     static func targets(store: AppStore, macs: RemoteMacs) -> [Target] {
         if let host = store.sidebarHost {
-            return remoteTargets(host: host, macs: macs)
+            return remoteTargets(host: host, store: store, macs: macs)
         }
         var targets: [Target] = []
         for entry in store.numberedEntries {
             if let host = entry.host {
                 targets.append(.remote(host: host, projectID: entry.projectID))
-                let worktrees = macs.client(for: host)?.snapshot?.worktrees(of: entry.projectID) ?? []
+                let worktrees = macs.client(for: host)?.snapshot
+                    .map { store.remoteWorktrees(of: entry.projectID, host: host, in: $0).listed } ?? []
                 targets += worktrees.map { .remote(host: host, projectID: $0.id) }
             } else {
                 targets.append(.local(entry.projectID))
-                // Folded merged worktrees aren't on screen, so they get no number.
+                // Folded worktrees aren't on screen, so they get no number.
                 targets += store.sidebarWorktrees(of: entry.projectID).listed.map { .local($0.id) }
             }
         }
         return targets
     }
 
-    /// Another Mac's list, leaving out its Inactive section like this Mac's.
-    private static func remoteTargets(host: String, macs: RemoteMacs) -> [Target] {
+    /// Another Mac's list, leaving out its Inactive section like this Mac's,
+    /// or, with its custom groups, the ones folded away here.
+    private static func remoteTargets(host: String, store: AppStore, macs: RemoteMacs) -> [Target] {
         guard let snapshot = macs.client(for: host)?.snapshot else { return [] }
-        return snapshot.topLevel
-            .filter { $0.placement != .inactive }
-            .flatMap { [$0] + snapshot.worktrees(of: $0.id) }
+        let rows = snapshot.grouped.map { RemoteGroupFolds.shown($0, host: host) }
+            ?? snapshot.topLevel.filter { $0.placement != .inactive }
+        return rows
+            .flatMap { [$0] + store.remoteWorktrees(of: $0.id, host: host, in: snapshot).listed }
             .map { .remote(host: host, projectID: $0.id) }
+    }
+
+    /// The first nine rows' names, for the ⌘1 to ⌘9 menu items. Worked out
+    /// once per change and shared: each of the nine items used to work out
+    /// the whole list itself every time any project or agent changed.
+    /// Items only redraw when a name actually changes.
+    @Observable
+    final class Titles {
+        private(set) var titles: [String] = []
+        @ObservationIgnored private let store: AppStore
+        @ObservationIgnored private let macs: RemoteMacs
+        @ObservationIgnored private var pending = false
+        @ObservationIgnored private static var instance: Titles?
+
+        static func shared(store: AppStore, macs: RemoteMacs) -> Titles {
+            if let instance, instance.store === store, instance.macs === macs { return instance }
+            let made = Titles(store: store, macs: macs)
+            instance = made
+            return made
+        }
+
+        private init(store: AppStore, macs: RemoteMacs) {
+            self.store = store
+            self.macs = macs
+            update()
+        }
+
+        private func update() {
+            pending = false
+            let next = withObservationTracking {
+                SidebarShortcuts.targets(store: store, macs: macs).prefix(9)
+                    .map { SidebarShortcuts.title(of: $0, store: store, macs: macs) }
+            } onChange: { [weak self] in
+                Task { @MainActor in self?.updateSoon() }
+            }
+            if next != titles { titles = next }
+        }
+
+        private func updateSoon() {
+            guard !pending else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in self?.update() }
+        }
     }
 
     /// Each of the first nine rows and its number, for the hints shown
@@ -57,9 +104,10 @@ enum SidebarShortcuts {
         guard all.indices.contains(index) else { return }
         switch all[index] {
         case .local(let id):
-            store.selectedProjectID = id
+            store.go(to: id)
         case .remote(let host, let id):
             store.selectedRemote = RemoteSelection(host: host, projectID: id)
+            if store.frontWindowID != nil { MainWindow.bringForward() }
         }
     }
 

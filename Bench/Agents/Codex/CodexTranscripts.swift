@@ -21,6 +21,10 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
             || (file.lastPathComponent.hasPrefix("rollout-") && file.pathExtension == "jsonl")
     }
 
+    func sessionID(of path: String) -> String {
+        Self.sessionID(of: URL(fileURLWithPath: path))
+    }
+
     // MARK: Reading lines
 
     private static let event = Data(#""event_msg""#.utf8)
@@ -128,7 +132,11 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
             case "token_count":
                 guard let info = payload["info"] as? [String: Any] else { continue }
                 func tokens(_ usage: Any?, _ key: String) -> Int { ((usage as? [String: Any])?[key] as? NSNumber)?.intValue ?? 0 }
-                let context = tokens(info["last_token_usage"], "input_tokens")
+                // Right after a compaction Codex reports no input, and the
+                // total is the size of the compacted context.
+                let last = info["last_token_usage"]
+                let input = tokens(last, "input_tokens")
+                let context = input > 0 ? input : tokens(last, "total_tokens")
                 stats.seen.insert("token_count")
                 stats.usage.contextTokens = context
                 stats.usage.peakTokens = max(stats.usage.peakTokens, context)

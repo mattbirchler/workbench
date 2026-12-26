@@ -56,17 +56,18 @@ nonisolated enum SettingsTransfer {
         /// tied to this Mac (like the iPhone's pairing) stay behind.
         var preferenceKeys: [String] {
             switch self {
-            case .projects: ["sidebarGrouping", "sidebarLayout", "inactiveCollapsed", "ungroupedCollapsed"]
+            case .projects: ["sidebarGrouping", "sidebarLayout", "inactiveCollapsed", "ungroupedCollapsed", AppStore.foldedProjectsKey]
+                + SidebarItem.allCases.map { $0.shownKey }
             case .shortcuts: ["showsDevButton"]
             case .appearance: ["appearanceMode", "appIcon", "focusRingColor", "motionLevel", "playsSounds", "sound.finished",
                                "sound.needsYou", "themeSource",
                                "builtInLightTheme", "builtInDarkTheme", "matchTerminalTheme",
-                               "chatTextFont", "chatCodeFont", "chatTextScale", "interfaceTextScale"]
-            case .settings: ["newClaudeTabsShowChat", "claudeCommand", "recaps.enabled", "keepsClaudeSessionsAlive",
+                               "chatTextFont", "chatCodeFont", "chatTextScale", "interfaceTextScale", "interfaceFont"]
+            case .settings: ["newClaudeTabsShowChat", "claudeCommand", "codexCommand", "antigravityCommand", "recaps.enabled", "showsLastTurnChanges", "codeChangesStyle", "keepsClaudeSessionsAlive",
                              "resumesClaudeTabsAtLaunch", "autoCleanMergedWorktrees", "worktreesFolder",
                              "trashRemovedWorktrees", "editorBundleID",
                              "installsUpdatesWhenIdle", "monthlyBudget", "planUsageShown", "planUsagePace",
-                             "showsMacActivity", "showsSimulators", "showsMenuBarIcon", "analyticsOptedOut", "fileViewWraps", "inspectorMode",
+                             "showsMacActivity", "showsSimulators", "showsMenuBarIcon", "showsLiveActivity", "analyticsOptedOut", "fileViewWraps", "inspectorMode",
                              "inspectorShowsFiles", "usage.days", "usage.showsTokens",
                              "dictation.enabled", "dictation.key", "dictation.fixesTerms"]
             case .accounts, .pairedMacs: []

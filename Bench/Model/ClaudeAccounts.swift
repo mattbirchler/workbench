@@ -48,11 +48,18 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
         return "Claude Code-credentials-\(hex.prefix(8))"
     }
 
-    /// Where Bench's status line step saves this account's plan numbers.
+    /// Where Bench's status line step saved this account's plan numbers up
+    /// to 0.16, every session writing over the last. Sessions started back
+    /// then still do. `BENCH_STATUS_FILE` still names it, and `statusFolder`
+    /// sits beside it.
     var statusFile: URL {
         isMain ? BenchPaths.support.appendingPathComponent("claude-status.json")
             : BenchPaths.support.appendingPathComponent("claude-status-\(id.uuidString).json")
     }
+
+    /// Where the status line step of each of this account's sessions keeps
+    /// the plan numbers from its own last reply, one file per session.
+    var statusFolder: URL { statusFile.appendingPathExtension("d") }
 
     /// What to type before `claude` to use this account. Empty for the main one.
     var shellPrefix: String {

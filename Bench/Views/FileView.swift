@@ -20,6 +20,17 @@ struct FileView: View {
     @State private var content: FileContent?
     @State private var marks: [Int: ChangeMark] = [:]
     @State private var jump = ChangeJump()
+    /// Counts ⌘F presses while the text shows, to open its find bar.
+    @State private var findRequests = 0
+    /// For a Markdown file, whether it shows as text rather than rendered.
+    @AppStorage("markdownFilesShowSource") private var showsMarkdownSource = false
+    /// The same for an SVG: its source rather than the drawing.
+    @AppStorage("svgFilesShowSource") private var showsSVGSource = false
+    /// The copy on disk of a video, sound, or PDF, which is shown from
+    /// there and never read into `content`.
+    @State private var stamp: FileStamp?
+
+    private var media: MediaKind? { MediaKind(path: path) }
 
     private var url: URL { project.fileURL(forPath: path) }
 
@@ -40,22 +51,55 @@ struct FileView: View {
         ["html", "htm", "xhtml"].contains(url.pathExtension.lowercased())
     }
 
+    /// A Markdown file small enough to render, shown rendered unless
+    /// Source is picked.
+    private var rendersMarkdown: Bool {
+        guard MarkdownFileView.isMarkdown(path), case .text(let text) = shown else { return false }
+        return text.utf8.count <= MarkdownFileView.renderLimit
+    }
+
+    /// An SVG, shown as the drawing unless Source is picked.
+    private var rendersSVG: Bool {
+        guard url.pathExtension.lowercased() == "svg", case .text = shown else { return false }
+        return true
+    }
+
+    private var showsRendered: Bool { rendersMarkdown && !showsMarkdownSource || rendersSVG && !showsSVGSource }
+
     /// This file's entry in the changes panel, if it has changed.
     private var change: FileChange? {
         guard let snapshot = repos.monitor(for: project).snapshot else { return nil }
         return (snapshot.unstaged + snapshot.staged + snapshot.againstBase).first { $0.path == path }
     }
 
+    /// ⌘F opens the text's find bar even before the text has been
+    /// clicked, which is when the menu's Find has nothing to send it to.
+    /// Out of sight: the bar it opens is the control.
+    private var findShortcut: some View {
+        Button("Find") { findRequests += 1 }
+            .keyboardShortcut("f")
+            .disabled(!isFocused)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            FileHeader(path: path, content: shown, badge: isEdited ? "Edited" : nil) {
+            FileHeader(path: path, content: shown, badge: isEdited ? "Edited" : nil, showsWrap: !showsRendered) {
                 if isEdited {
                     Button("Save") { drafts.saveOrExplain(url) }
                         .controlSize(.small)
                         .help("Save your changes (⌘S)")
                 }
+                if rendersMarkdown {
+                    MarkdownModeSwitch(showsSource: $showsMarkdownSource)
+                }
+                if rendersSVG {
+                    MarkdownModeSwitch(showsSource: $showsSVGSource, format: "SVG")
+                }
                 if let change {
-                    if !marks.isEmpty {
+                    if !marks.isEmpty && !showsRendered {
                         ChangeStepButtons(hasKeys: isFocused) { forward in
                             jump = ChangeJump(id: jump.id + 1, forward: forward)
                         }
@@ -73,25 +117,25 @@ struct FileView: View {
                     Button {
                         store.openPreview(url.standardizedFileURL, in: project.id)
                     } label: {
-                        Image(systemName: "globe")
+                        BenchIcon("globe")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.borderlessIcon)
                     .help("Open in a browser tab")
                     .accessibilityLabel("Open in a browser tab")
                 }
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
-                    Image(systemName: "folder")
+                    BenchIcon("folder")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.borderlessIcon)
                 .help("Show in Finder")
                 Button {
                     NSWorkspace.shared.open(url)
                 } label: {
-                    Image(systemName: "arrow.up.forward.app")
+                    BenchIcon("arrow.up.forward.app")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.borderlessIcon)
                 .help("Open in default app")
             }
             Divider()
@@ -102,8 +146,17 @@ struct FileView: View {
             }
             // The marks are for the file on disk, so they'd sit on the
             // wrong lines beside unsaved edits.
-            FileContentView(content: shown, path: path, marks: isEdited ? [:] : marks, jump: jump, onRunOut: runOut,
-                            editor: FileEditor(edit: edit))
+            if let media, let stamp {
+                MediaFileView(kind: media, url: url, stamp: stamp)
+            } else if showsRendered, rendersSVG, case .text(let text) = shown {
+                ImageFileView(data: Data(text.utf8), enlarges: true)
+            } else if showsRendered, case .text(let text) = shown {
+                MarkdownFileView(text: text, folder: url.deletingLastPathComponent(), openFile: openLinked, isFocused: isFocused)
+            } else {
+                FileContentView(content: shown, path: path, marks: isEdited ? [:] : marks, jump: jump, onRunOut: runOut,
+                                editor: FileEditor(edit: edit), findRequests: findRequests, elsewhere: elsewhere)
+                    .background { findShortcut }
+            }
         }
         .background(TerminalTheme.shared.canvas)
         .onDisappear { drafts.release(url) }
@@ -123,6 +176,19 @@ struct FileView: View {
         .task(id: MarksKey(change: change, content: content)) { await loadMarks() }
     }
 
+    /// Where a file too big for the tab can still be seen: a web page in a
+    /// browser tab, which shows the page and not its source, and anything
+    /// else in the app that opens it.
+    private var elsewhere: FileElsewhere {
+        let url = url, store = store, projectID = project.id
+        if isWebPage {
+            return FileElsewhere(title: "Open in a Browser Tab", hint: "The page still opens in a browser tab.") {
+                store.openPreview(url.standardizedFileURL, in: projectID)
+            }
+        }
+        return FileElsewhere(title: "Open in Default App", hint: "") { NSWorkspace.shared.open(url) }
+    }
+
     private struct MarksKey: Equatable {
         var change: FileChange?
         var content: FileContent?
@@ -130,6 +196,11 @@ struct FileView: View {
 
     private func load() async {
         let url = url
+        if media != nil {
+            stamp = FileStamp(url)
+            content = stamp == nil ? .missing : nil
+            return
+        }
         let next = await Task.detached(priority: .userInitiated) { FileReader.read(url) }.value
         if next != content { content = next }
         drafts.diskRead(Self.text(of: next), for: url)
@@ -173,6 +244,15 @@ struct FileView: View {
         if next != marks { marks = next }
     }
 
+    /// A file a Markdown link points to, in its own tab: by its path in
+    /// the project when it's inside it.
+    private func openLinked(_ target: URL) {
+        let root = project.url.standardizedFileURL.path
+        let full = target.path
+        let inside = full.hasPrefix(root + "/") ? String(full.dropFirst(root.count + 1)) : full
+        store.openFile(inside, in: project.id)
+    }
+
     /// Past the last change, on to the next changed file (or back to the
     /// previous one), in this same tab.
     private func runOut(_ forward: Bool) {
@@ -196,15 +276,18 @@ struct FileHeader<Leading: View, Actions: View>: View {
     let content: FileContent?
     /// A word beside the name, like "Edited".
     var badge: String?
+    /// The wrap toggle, which a rendered file has no use for.
+    var showsWrap = true
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let actions: () -> Actions
     @AppStorage("fileViewWraps") private var wraps = false
 
-    init(path: String, content: FileContent?, badge: String? = nil, @ViewBuilder leading: @escaping () -> Leading,
+    init(path: String, content: FileContent?, badge: String? = nil, showsWrap: Bool = true, @ViewBuilder leading: @escaping () -> Leading,
          @ViewBuilder actions: @escaping () -> Actions) {
         self.path = path
         self.content = content
         self.badge = badge
+        self.showsWrap = showsWrap
         self.leading = leading
         self.actions = actions
     }
@@ -216,14 +299,16 @@ struct FileHeader<Leading: View, Actions: View>: View {
             leading()
             if case .text(let text) = content {
                 Text(Self.lineCount(text))
-                    .font(.callout.monospacedDigit())
+                    .font(.ui(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
-                Toggle(isOn: $wraps) {
-                    Image(systemName: "text.word.spacing")
+                if showsWrap {
+                    Toggle(isOn: $wraps) {
+                        Image(benchSymbol: "text.word.spacing")
+                    }
+                    .toggleStyle(.button)
+                    .buttonStyle(.borderless)
+                    .help(wraps ? "Stop wrapping long lines" : "Wrap long lines")
                 }
-                .toggleStyle(.button)
-                .buttonStyle(.borderless)
-                .help(wraps ? "Stop wrapping long lines" : "Wrap long lines")
                 CopyFileButton { text }
             }
             actions()
@@ -250,6 +335,11 @@ struct CopyFileButton: View {
         Button {
             guard let text = text() else {
                 failed = true
+                Toasts.shared.show("Couldn't copy file as text",
+                                   subtitle: "Binary files aren't supported",
+                                   symbol: "exclamationmark.circle",
+                                   tone: .error,
+                                   dedupeKey: "copy-file-error")
                 return
             }
             NSPasteboard.general.clearContents()
@@ -257,7 +347,7 @@ struct CopyFileButton: View {
             failed = false
             copied = true
         } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(benchSymbol: copied ? "checkmark" : "doc.on.doc")
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.borderless)
@@ -294,7 +384,7 @@ struct FileConflictBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(benchSymbol: "exclamationmark.triangle.fill")
                 .font(.ui(size: 13))
                 .foregroundStyle(.yellow)
             Text(conflict == .gone
@@ -327,6 +417,14 @@ struct FileConflictBanner: View {
     }
 }
 
+/// Another place to open a file the tab can't show.
+struct FileElsewhere {
+    var title: String
+    /// A sentence after the reason it isn't shown, or nothing.
+    var hint: String
+    var open: () -> Void
+}
+
 /// Text with line numbers, an image, or why neither can be shown.
 struct FileContentView: View {
     let content: FileContent?
@@ -337,6 +435,10 @@ struct FileContentView: View {
     var onRunOut: (Bool) -> Void = { _ in }
     /// Set to let the text be edited.
     var editor: FileEditor?
+    /// Goes up by one for each request to open the find bar.
+    var findRequests = 0
+    /// Set to offer a file that's too big another place to open.
+    var elsewhere: FileElsewhere?
     @AppStorage("fileViewWraps") private var wraps = false
 
     var body: some View {
@@ -345,31 +447,46 @@ struct FileContentView: View {
             ProgressView().controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .text(let text):
-            CodeTextView(text: text, wraps: wraps, path: path, marks: marks, jump: jump, onRunOut: onRunOut, onEdit: editor?.edit)
+            CodeTextView(text: text, wraps: wraps, path: path, marks: marks, jump: jump, onRunOut: onRunOut, onEdit: editor?.edit,
+                         findRequests: findRequests)
         case .image(let data):
-            if let image = NSImage(data: data) {
-                ScrollView([.vertical, .horizontal]) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: image.size.width, maxHeight: image.size.height)
-                        .padding(20)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("Can't Show This Image", systemImage: "photo")
-            }
+            ImageFileView(data: data)
         case .binary(let size):
-            ContentUnavailableView("Binary File", systemImage: "doc",
-                                   description: Text(size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file."))
+            EmptyState(title: "Binary File", message: size > 0 ? "\(FileContent.size(size)) of data that isn't text." : "This isn't a text file.", symbol: "doc")
         case .tooLarge(let size):
-            ContentUnavailableView("File Too Large", systemImage: "doc",
-                                   description: Text("At \(FileContent.size(size)), it's too big to show here."))
+            EmptyState(title: "File Too Large",
+                       message: ["At \(FileContent.size(size)), it's too big to show here.", elsewhere?.hint ?? ""]
+                           .filter { !$0.isEmpty }.joined(separator: " "),
+                       symbol: "doc", actionTitle: elsewhere?.title, action: elsewhere?.open)
         case .missing:
-            ContentUnavailableView("File Not Found", systemImage: "questionmark.folder",
-                                   description: Text("It may have been moved or deleted."))
+            EmptyState(title: "File Not Found", message: "It may have been moved or deleted.", symbol: "questionmark.folder")
         }
+    }
+}
+
+/// An image file, decoded once for each new copy of its bytes rather than
+/// every time the view draws.
+private struct ImageFileView: View {
+    let data: Data
+    /// Whether a small one grows to fill the space, for drawings.
+    var enlarges = false
+    /// Nil until the first decode. The image is nil when the bytes aren't
+    /// one. A new copy of the file shows the last one until it's decoded.
+    @State private var decoded: NSImage??
+
+    var body: some View {
+        Group {
+            switch decoded {
+            case nil:
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .some(.some(let image)):
+                FittedImageView(image: image, enlarges: enlarges)
+            case .some(.none):
+                EmptyState(title: "Can't Show This Image", symbol: "photo")
+            }
+        }
+        .task(id: data) { decoded = .some(NSImage(data: data)) }
     }
 }
 
@@ -390,11 +507,14 @@ struct CodeTextView: NSViewRepresentable {
     var onRunOut: (Bool) -> Void = { _ in }
     /// Called with the whole text after each edit. Nil is read only.
     var onEdit: ((String) -> Void)?
+    /// Goes up by one for each request to open the find bar.
+    var findRequests = 0
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         /// The text last sent off to be colored.
         var colored: String?
         var jump = 0
+        var findRequests = 0
         var onEdit: ((String) -> Void)?
         weak var container: CodeTextContainer?
         /// The coloring on its way, dropped when more is typed.
@@ -427,6 +547,7 @@ struct CodeTextView: NSViewRepresentable {
         view.setText(text)
         view.setWraps(wraps)
         context.coordinator.container = view
+        context.coordinator.findRequests = findRequests
         return view
     }
 
@@ -449,6 +570,10 @@ struct CodeTextView: NSViewRepresentable {
                 let forward = jump.forward
                 DispatchQueue.main.async { onRunOut(forward) }
             }
+        }
+        if findRequests != context.coordinator.findRequests {
+            context.coordinator.findRequests = findRequests
+            DispatchQueue.main.async { view.showFindBar() }
         }
         guard let path, context.coordinator.colored != text else { return }
         // While typing, wait for a pause rather than coloring every key.
@@ -640,6 +765,15 @@ final class CodeTextContainer: NSView {
         if !scrollView.hasHorizontalScroller {
             textView.textContainer?.containerSize = NSSize(width: scrollView.contentSize.width, height: .greatestFiniteMagnitude)
         }
+    }
+
+    /// Gives the text the keys and opens its find bar, as the menu's Find
+    /// would if the text already had them.
+    func showFindBar() {
+        window?.makeFirstResponder(textView)
+        let action = NSMenuItem()
+        action.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(action)
     }
 
     func setText(_ text: String) {

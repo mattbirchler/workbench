@@ -1,0 +1,61 @@
+[
+  {
+    "at" : 1796864956000,
+    "id" : "step-0",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "In one sentence, what does hello.py do? Don't use any tools."
+  },
+  {
+    "at" : 1796864956000,
+    "id" : "step-1",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "I cannot say what `hello.py` does because I haven't read the file and was asked not to use any tools."
+  },
+  {
+    "at" : 1796864959000,
+    "id" : "step-2",
+    "images" : [
+
+    ],
+    "role" : "user",
+    "text" : "Thanks. Now suggest a better name for the greet function, in a few words."
+  },
+  {
+    "at" : 1796864959000,
+    "detail" : "/Users/me/fixture-app/hello.py",
+    "id" : "step-5/call",
+    "images" : [
+
+    ],
+    "role" : "tool",
+    "text" : "Reading hello.py",
+    "toolName" : "Read",
+    "toolUseID" : "step-5/call"
+  },
+  {
+    "at" : 1796864963000,
+    "id" : "step-5/call/result0",
+    "images" : [
+
+    ],
+    "isError" : false,
+    "resultOf" : "step-5/call",
+    "role" : "tool",
+    "text" : "Showing lines 1-4 of 4\n1: def greet(name):\n2:     return \"Hi, \" + name\n3: \n4: print(greet(\"world\"))"
+  },
+  {
+    "at" : 1796864964000,
+    "id" : "step-6",
+    "images" : [
+
+    ],
+    "role" : "assistant",
+    "text" : "`format_greeting` — clarifies it returns a string rather than printing it."
+  }
+]

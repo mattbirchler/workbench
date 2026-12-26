@@ -22,6 +22,8 @@ struct PhoneCommands: Commands {
             Button("Brain Dump…") { navigator.showsSendTasks = true }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(!client.canSendTasks)
+            Button("Pick Up Linear Tickets…") { navigator.showsPickUpTickets = true }
+                .disabled(!client.canPickUpTickets)
         }
         CommandGroup(after: .sidebar) {
             Button("Next Session Needing You") { jumpToNextNeedingYou() }

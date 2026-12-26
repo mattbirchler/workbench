@@ -15,6 +15,10 @@ public struct ChatTurnStyle: Sendable {
         /// A pill in the accent color, as in Messages. Queued, it's a
         /// dashed outline in the accent, not yet a sent bubble.
         case accent(radius: CGFloat)
+        /// A quiet gray, so the color on screen belongs to what the agent
+        /// is doing. The bottom trailing corner is tucked in. Queued, it
+        /// fades and takes a dashed outline.
+        case neutral(radius: CGFloat, tailRadius: CGFloat)
     }
 
     /// Claude's ✻ beside its words.
@@ -108,7 +112,7 @@ public struct ChatTurnStyle: Sendable {
         lineSpacing: 0,
         indent: 26,
         noticeIndent: 0,
-        userBubble: .accent(radius: 20),
+        userBubble: .neutral(radius: 20, tailRadius: 6),
         userBubblePadding: 10,
         userInset: 48,
         mark: Mark(size: 13, width: 16, spacing: 10, topPadding: 4),

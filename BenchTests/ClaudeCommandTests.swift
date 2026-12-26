@@ -66,4 +66,23 @@ struct ClaudeCommandCheckTests {
         #expect(warnings("claude --continue").contains { $0.contains("--continue") })
         #expect(warnings("claude --resume=abc").contains { $0.contains("--resume") })
     }
+
+    @MainActor @Test func codexAndAntigravityCommandsAreCheckedToo() {
+        let codex = { (command: String) in
+            ClaudeCommandCheck.warnings(for: command, provider: Agents.codex) { $0 == "codex" }
+        }
+        #expect(codex("codex --model o3").isEmpty)
+        #expect(codex("codex exec").contains { $0.contains("exec") })
+        #expect(codex("codex resume abc").contains { $0.contains("resume") })
+        #expect(codex("codex 'unclosed").first?.contains("Codex") == true)
+
+        let agy = { (command: String) in
+            ClaudeCommandCheck.warnings(for: command, provider: Agents.antigravity) { $0 == "agy" }
+        }
+        #expect(agy("agy --model gemini-4-neon").isEmpty)
+        #expect(agy("agy -p hi").contains { $0.contains("-p") })
+        #expect(agy("agy -r abc").contains { $0.contains("-r") })
+        #expect(agy("agy --conversation=abc").contains { $0.contains("--conversation") })
+        #expect(agy("agy | cat").first?.contains("agy") == true)
+    }
 }

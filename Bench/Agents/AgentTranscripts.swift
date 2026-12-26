@@ -15,6 +15,8 @@ nonisolated protocol AgentTranscripts: Sendable {
     var format: any TranscriptFormat { get }
     /// True for a session file this agent wrote, by where it is.
     func owns(_ path: String) -> Bool
+    /// The conversation or session id for a transcript path.
+    func sessionID(of path: String) -> String
 
     // MARK: One session
 
@@ -52,6 +54,12 @@ nonisolated protocol AgentTranscripts: Sendable {
     func ledgerEntries(in file: URL) -> [UsageLedger.Entry]
 }
 
+extension AgentTranscripts {
+    nonisolated func sessionID(of path: String) -> String {
+        URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+    }
+}
+
 /// A turn boiled down to text a recap is written from.
 nonisolated struct RecapTurn: Sendable {
     var text: String
@@ -75,9 +83,8 @@ extension Agents {
         knownTranscripts.first { $0.owns(path) } ?? ClaudeTranscripts()
     }
 
-    /// Every agent's reader: each provider's `transcripts`, listed here as
-    /// well so that background queues can reach them.
-    nonisolated static var knownTranscripts: [any AgentTranscripts] { [ClaudeTranscripts(), CodexTranscripts()] }
+    /// Every agent's reader, in the order of `all`.
+    nonisolated static var knownTranscripts: [any AgentTranscripts] { all.map(\.transcripts) }
 
     /// The readers of the agents on offer. Past sessions, spend and
     /// project suggestions come from these, so an agent that's switched

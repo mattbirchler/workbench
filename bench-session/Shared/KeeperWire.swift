@@ -47,6 +47,10 @@ nonisolated enum KeeperWire {
         /// The macOS login session the keeper runs in (see
         /// `loginSession()`). Nil from keepers older than this field.
         var loginSession: Int32?
+        /// The executable of the Workbench that started the keeper (see
+        /// `SessionKeeper.lostItsApp`). Nil from keepers older than this
+        /// field.
+        var app: String?
     }
 
     /// This process's macOS login session, which a new one replaces each

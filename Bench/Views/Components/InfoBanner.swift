@@ -14,7 +14,7 @@ struct InfoBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.ui(size: 14))
                 .foregroundStyle(Theme.accent)
             Text(text)
@@ -29,7 +29,7 @@ struct InfoBanner: View {
             }
             if let dismiss {
                 Button(action: dismiss) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(.ui(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }

@@ -58,6 +58,18 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
     /// file, whole. Only kept by readers that ask for it
     /// (`TranscriptParser.Options.keepsPatches`), and never sent to a phone.
     public var patch: EditPatch?
+    /// For a warning or error from the agent itself rather than something
+    /// it said, like Codex running low on, or out of, its usage limit.
+    /// `text` is the headline and `detail` the rest. Only sent to clients
+    /// that ask for `CompanionFeature.alerts`.
+    public var alert: Alert?
+
+    public enum Alert: String, Codable, Sendable, Hashable {
+        /// Worth knowing, but the work goes on.
+        case warning
+        /// The work stopped.
+        case error
+    }
 
     public enum QueueEvent: String, Codable, Sendable, Hashable {
         /// You sent it while Claude was busy. Shown as queued.
@@ -74,8 +86,9 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
                 resultOf: String? = nil, isError: Bool? = nil, queue: QueueEvent? = nil,
                 agent: AgentCall? = nil, notice: TaskNotice? = nil, artifact: ArtifactLink? = nil, plan: String? = nil,
                 shell: ShellRun? = nil, worked: TimeInterval? = nil, command: CommandRun? = nil,
-                patch: EditPatch? = nil) {
+                patch: EditPatch? = nil, alert: Alert? = nil) {
         self.patch = patch
+        self.alert = alert
         self.worked = worked
         self.command = command
         self.id = id
@@ -97,7 +110,7 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
         self.shell = shell
     }
 
-    private enum CodingKeys: String, CodingKey { case id, role, text, detail, toolName, at, images, edit, toolUseID, resultOf, isError, queue, agent, notice, artifact, plan, shell, worked, command, patch }
+    private enum CodingKeys: String, CodingKey { case id, role, text, detail, toolName, at, images, edit, toolUseID, resultOf, isError, queue, agent, notice, artifact, plan, shell, worked, command, patch, alert }
 
     // Lenient, so a phone and a Mac a version apart still understand each other.
     public init(from decoder: Decoder) throws {
@@ -122,6 +135,7 @@ public struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable {
         worked = try? c.decodeIfPresent(TimeInterval.self, forKey: .worked)
         command = try? c.decodeIfPresent(CommandRun.self, forKey: .command)
         patch = try? c.decodeIfPresent(EditPatch.self, forKey: .patch)
+        alert = try? c.decodeIfPresent(Alert.self, forKey: .alert)
     }
 }
 
@@ -299,17 +313,23 @@ public struct TranscriptImage: Codable, Sendable, Hashable, Identifiable {
     public var height: Int?
     /// True when `data` is a smaller copy made for the wire.
     public var isPreview: Bool
+    /// For a picture a reply points to in Markdown (`![alt](source)`),
+    /// the source as the reply wrote it, so the reply can draw the picture
+    /// where it named it. Nil for pictures that came in the transcript.
+    public var source: String?
 
-    public init(id: String, mediaType: String, data: Data, width: Int? = nil, height: Int? = nil, isPreview: Bool = false) {
+    public init(id: String, mediaType: String, data: Data, width: Int? = nil, height: Int? = nil, isPreview: Bool = false,
+                source: String? = nil) {
         self.id = id
         self.mediaType = mediaType
         self.data = data
         self.width = width
         self.height = height
         self.isPreview = isPreview
+        self.source = source
     }
 
-    private enum CodingKeys: String, CodingKey { case id, mediaType, data, width, height, isPreview }
+    private enum CodingKeys: String, CodingKey { case id, mediaType, data, width, height, isPreview, source }
 
     // Lenient, so a phone and a Mac a version apart still understand each other.
     public init(from decoder: Decoder) throws {
@@ -320,6 +340,7 @@ public struct TranscriptImage: Codable, Sendable, Hashable, Identifiable {
         width = try? c.decodeIfPresent(Int.self, forKey: .width)
         height = try? c.decodeIfPresent(Int.self, forKey: .height)
         isPreview = (try? c.decodeIfPresent(Bool.self, forKey: .isPreview)) ?? false
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
     }
 
     /// Width over height, when the size is known.
@@ -461,12 +482,17 @@ public enum TranscriptParser {
             switch entry["operation"] as? String {
             case "enqueue":
                 // Claude Code queues its own notes too (task reports); those start with a tag.
-                guard let content, !content.hasPrefix("<"),
+                guard let content, !isClaudeCodeNote(content),
                       var message = userMessage(id: queueID, content: content, at: at) else { return [] }
                 message.queue = .added
                 return [message]
             case "dequeue", "remove":
-                return [TranscriptMessage(id: queueID, role: .system, text: content ?? "", at: at, queue: .left)]
+                // Clean the text up the way `enqueue` did (pasted text loses
+                // its tags), or `TranscriptTurn.group` can't match the two
+                // and the message stays listed as queued. One that didn't
+                // make it into the queue keeps its raw text and matches nothing.
+                let text = content.flatMap { userMessage(id: queueID, content: $0, at: at)?.text } ?? content ?? ""
+                return [TranscriptMessage(id: queueID, role: .system, text: text, at: at, queue: .left)]
             default:
                 // Something that empties the queue, like taking it all back to edit.
                 return [TranscriptMessage(id: queueID, role: .system, text: "", at: at, queue: .cleared)]
@@ -563,7 +589,7 @@ public enum TranscriptParser {
         if let printed = ShellRun.output(inTranscript: text) {
             return TranscriptMessage(id: id, role: .user, text: "", at: at, shell: ShellRun(command: "", stdout: printed.stdout, stderr: printed.stderr))
         }
-        if text.hasPrefix("<") || text.hasPrefix("Caveat:") || text.hasPrefix("[Request interrupted") { return nil }
+        if isClaudeCodeNote(text) || text.hasPrefix("Caveat:") || text.hasPrefix("[Request interrupted") { return nil }
         if isFromTeammate(text) { return nil }
         if !pictures.isEmpty {
             // The pictures show themselves; drop Claude Code's "[Image #1]" tags.
@@ -574,6 +600,18 @@ public enum TranscriptParser {
         }
         guard !text.isEmpty || !pictures.isEmpty else { return nil }
         return TranscriptMessage(id: id, role: .user, text: text, at: at, images: pictures)
+    }
+
+    /// True for a note Claude Code (or a tool around it) saved as a user
+    /// message: `<command-name>`, `<local-command-stdout>`,
+    /// `<system-reminder>`, `<task-notification>`, `<bash-input>` and the
+    /// like. Those open with a lowercase tag whose name has a `-` or `_` in
+    /// it and close it again later. A message of yours that only starts with
+    /// `<` (`<Button> doesn't respond to taps`) is still yours.
+    public static func isClaudeCodeNote(_ text: String) -> Bool {
+        let trimmed = text.drop(while: \.isWhitespace)
+        guard let match = trimmed.prefixMatch(of: #/<([a-z][a-z0-9]*(?:[-_][a-z0-9]+)+)[\s>]/#) else { return false }
+        return trimmed.contains("</\(match.1)>")
     }
 
     /// True for a message an agent-team teammate sent the lead. Claude Code
@@ -640,6 +678,11 @@ public enum ToolWording {
         (input[key] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }
     }
 
+    /// The skill a Skill call loads: "matt", "superpowers:brainstorming".
+    private static func skill(_ input: [String: Any]) -> String? {
+        (input["skill"] as? String).map(oneLine).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// "Editing Theme.swift", "Showing recent commits". Shell commands use
     /// the description Claude gives them, or a plain reading of the command,
     /// so this is for showing progress. Use `literal` when you're being
@@ -676,6 +719,7 @@ public enum ToolWording {
         case "TodoWrite", "TaskCreate", "TaskUpdate": return "Updating its to-do list"
         case "AskUserQuestion": return "Asking you a question"
         case "ExitPlanMode": return "Asking you to approve a plan"
+        case "Skill": return "Loading \(skill(input).map { "the \(clipped($0, 40)) skill" } ?? "a skill")"
         default:
             if tool.hasPrefix("mcp__") { return "Using \(tool.split(separator: "_").last ?? "a tool")" }
             return tool.isEmpty ? "Working" : "Using \(tool)"
@@ -695,6 +739,7 @@ public enum ToolWording {
         "format": ("Formatting", "Formatted"), "generate": ("Generating", "Generated"), "get": ("Getting", "Got"),
         "grep": ("Searching", "Searched"), "inspect": ("Inspecting", "Inspected"), "install": ("Installing", "Installed"),
         "kill": ("Stopping", "Stopped"), "launch": ("Launching", "Launched"), "lint": ("Linting", "Linted"),
+        "load": ("Loading", "Loaded"),
         "list": ("Listing", "Listed"), "locate": ("Locating", "Located"), "look": ("Looking", "Looked"),
         "make": ("Making", "Made"), "merge": ("Merging", "Merged"), "move": ("Moving", "Moved"),
         "open": ("Opening", "Opened"), "print": ("Printing", "Printed"), "pull": ("Pulling", "Pulled"),
@@ -765,6 +810,7 @@ public enum ToolWording {
         case "AskUserQuestion":
             let questions = (input["questions"] as? [[String: Any]])?.compactMap { $0["question"] as? String }
             return clip(questions?.joined(separator: "\n"))
+        case "Skill": return clip(skill(input))
         default:
             guard !input.isEmpty, let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]) else { return nil }
             return clip(String(decoding: data, as: UTF8.self), 300)

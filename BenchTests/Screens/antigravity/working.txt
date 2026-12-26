@@ -1,0 +1,27 @@
+
+     ▄▀▀▄
+    ▀▀▀▀▀▀
+   ▀▀▀▀▀▀▀▀
+  ▄▀▀    ▀▀▄
+ ▄▀▀      ▀▀▄
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Plan)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+> Run this exact shell command and nothing else: sleep 12 && echo one
+
+○ Running (sleep 12 && echo one) (ctrl+o to expand)
+⣟  Running command... 3s
+└ Tip: Use /settings to configure your environment.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                           accept-edits · Gemini 4 Hydrogen · low

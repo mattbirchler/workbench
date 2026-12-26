@@ -31,7 +31,7 @@ struct AddRemoteProjectSheet: View {
                 Button {
                     if let parent = listing?.parent { open(parent) }
                 } label: {
-                    Image(systemName: "chevron.up")
+                    Image(benchSymbol: "chevron.up")
                 }
                 .disabled(listing?.parent == nil)
                 .help("Go to the folder above")
@@ -59,6 +59,7 @@ struct AddRemoteProjectSheet: View {
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Add This Folder", action: add)
                     .buttonStyle(.prominent)
@@ -103,13 +104,13 @@ struct AddRemoteProjectSheet: View {
                                 open((listing.path as NSString).appendingPathComponent(folder))
                             } label: {
                                 HStack(spacing: 7) {
-                                    Image(systemName: "folder")
+                                    Image(benchSymbol: "folder")
                                         .foregroundStyle(.secondary)
                                     Text(folder)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right")
+                                    Image(benchSymbol: "chevron.right")
                                         .font(.ui(size: 9, weight: .semibold))
                                         .foregroundStyle(.tertiary)
                                 }

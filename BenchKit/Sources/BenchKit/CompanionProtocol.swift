@@ -65,6 +65,9 @@ public enum CompanionFeature {
     /// The client can reach the Mac through the Workbench relay, and wants
     /// to hear where (`ServerMessage.relay`).
     public static let relay = "relay"
+    /// Warnings and errors from the agent itself, like running out of its
+    /// usage limit, as rows in the transcript (`TranscriptMessage.alert`).
+    public static let alerts = "alerts"
     /// Everything in a project's right-click menu on the Mac, for another
     /// Mac's sidebar: renaming, icons, hidden worktrees, removing, phone
     /// notifications, and which Claude account it uses.
@@ -79,6 +82,21 @@ public enum CompanionFeature {
     /// a Mac running the app. Nobody can click anything there, so the apps
     /// word things for a server and leave out what one can't do yet.
     public static let headless = "headless"
+    /// Automations: the prompts the Mac sends to a new agent on a schedule
+    /// and how their runs went (`ServerMessage.automations`), with pausing,
+    /// running, saving and removing them from here.
+    public static let automations = "automations"
+    /// Agents and browser tabs: which agent is clicking and typing in a
+    /// tab on the Mac, and which is waiting to be told it may
+    /// (`ServerMessage.pages`), with answering and stopping from here.
+    public static let pages = "pages"
+    /// Pages agents made as files on the Mac: which are open in its tabs
+    /// (`CompanionProject.artifactTabs`), and the pages themselves
+    /// (`ClientMessage.artifactPage`).
+    public static let artifactPages = "artifactPages"
+    /// Files a part at a time (`ClientMessage.readFilePart`), so a video
+    /// can play without all of it being sent first.
+    public static let fileParts = "fileParts"
 }
 
 /// A terminal theme's two main colors, which the rest of a theme is built
@@ -335,6 +353,10 @@ public struct CompanionSession: Codable, Sendable, Hashable, Identifiable {
     public var agent: AgentID?
     public var agentName: String?
     public var catalog: AgentCatalog?
+    /// The opening of the agent's final message as it wrote it, Markdown
+    /// and line breaks kept. nil when `summary` is a recap, and from Macs
+    /// that predate it, whose `summary` can have Markdown in it instead.
+    public var closing: String?
 
     public init(id: UUID, title: String, activity: ActivityKind, prompt: String? = nil, action: String? = nil,
                 question: String? = nil, isAllowOrDeny: Bool = false, summary: String? = nil, stoppedAt: Date? = nil,
@@ -381,7 +403,7 @@ public struct CompanionSession: Codable, Sendable, Hashable, Identifiable {
         case id, title, activity, prompt, action, question, isAllowOrDeny, summary, stoppedAt
         case contextTokens, contextWindow, model, remoteHost, canReply, replyProblem, since, checklist
         case questions, isCompacting, agents, suggestion, trail, note, noteAt, promptAt, effort, command
-        case permissionMode, isStarting, agent, agentName, catalog
+        case permissionMode, isStarting, agent, agentName, catalog, closing
     }
 
     public init(from decoder: Decoder) throws {
@@ -390,7 +412,9 @@ public struct CompanionSession: Codable, Sendable, Hashable, Identifiable {
         agent = try c.decodeIfPresent(AgentID.self, forKey: .agent)
         agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
         catalog = try? c.decodeIfPresent(AgentCatalog.self, forKey: .catalog)
-        title = try c.decode(String.self, forKey: .title)
+        closing = try? c.decodeIfPresent(String.self, forKey: .closing)
+        // Macs up to 0.19 send Claude's title with its mark in front.
+        title = AgentTitle.withoutMark(try c.decode(String.self, forKey: .title))
         activity = try c.decode(ActivityKind.self, forKey: .activity)
         prompt = try c.decodeIfPresent(String.self, forKey: .prompt)
         action = try c.decodeIfPresent(String.self, forKey: .action)
@@ -530,6 +554,15 @@ public struct CompanionProject: Codable, Sendable, Hashable, Identifiable {
     /// and from older Macs.
     public var uncommittedAdditions: Int?
     public var uncommittedDeletions: Int?
+    /// The Linear ticket an agent was started from. Nil otherwise, and
+    /// from older Macs.
+    public var ticket: CompanionTicket?
+    /// Servers listening under the project's tabs, like a dev server an
+    /// agent started, whatever started them. Nil from older Macs.
+    public var servers: [CompanionDevServer]?
+    /// Artifacts made on the Mac that are open in the project's tabs, in
+    /// tab order. Nil when there are none, and from older Macs.
+    public var artifactTabs: [CompanionArtifactTab]?
 
     public var isWorktree: Bool { parentID != nil }
 
@@ -541,7 +574,11 @@ public struct CompanionProject: Codable, Sendable, Hashable, Identifiable {
                 shortcuts: [CompanionShortcut]? = nil, isGit: Bool? = nil,
                 hasCustomName: Bool? = nil, hasCustomIcon: Bool? = nil, hasHiddenWorktrees: Bool? = nil,
                 notifiesPhone: Bool? = nil, claudeAccountID: UUID? = nil,
-                uncommittedAdditions: Int? = nil, uncommittedDeletions: Int? = nil) {
+                uncommittedAdditions: Int? = nil, uncommittedDeletions: Int? = nil, ticket: CompanionTicket? = nil,
+                servers: [CompanionDevServer]? = nil, artifactTabs: [CompanionArtifactTab]? = nil) {
+        self.artifactTabs = artifactTabs
+        self.servers = servers
+        self.ticket = ticket
         self.uncommittedAdditions = uncommittedAdditions
         self.uncommittedDeletions = uncommittedDeletions
         self.isGit = isGit
@@ -619,14 +656,20 @@ public struct ProjectsSnapshot: Codable, Sendable, Hashable {
     /// seconds, which is how far back Recent reaches. Nil from older Macs,
     /// which always use a day.
     public var inactiveAfter: TimeInterval?
+    /// The agents a new tab can run on the Mac, the one it starts by
+    /// default first. Nil from Macs that predate choosing one, which
+    /// always start their default.
+    public var agents: [CompanionAgentOption]?
 
     public init(projects: [CompanionProject], selectedProjectID: UUID? = nil, groups: [CompanionGroup]? = nil,
-                claudeAccounts: [CompanionClaudeAccount]? = nil, inactiveAfter: TimeInterval? = nil) {
+                claudeAccounts: [CompanionClaudeAccount]? = nil, inactiveAfter: TimeInterval? = nil,
+                agents: [CompanionAgentOption]? = nil) {
         self.projects = projects
         self.selectedProjectID = selectedProjectID
         self.groups = groups
         self.claudeAccounts = claudeAccounts
         self.inactiveAfter = inactiveAfter
+        self.agents = agents
     }
 
     /// The words beside the Recent header, like "Last day" or "Last week".
@@ -637,6 +680,57 @@ public struct ProjectsSnapshot: Codable, Sendable, Hashable {
     /// Projects that aren't worktrees, in order.
     public var topLevel: [CompanionProject] { projects.filter { !$0.isWorktree } }
     public func worktrees(of id: UUID) -> [CompanionProject] { projects.filter { $0.parentID == id } }
+
+    /// The top-level projects laid out in the Mac's own groups: each
+    /// group's projects in its order, then the rest by name. Nil when the
+    /// Mac sorts by activity. A project listed in two groups counts in
+    /// the first.
+    public var grouped: GroupedProjects? {
+        guard let groups else { return nil }
+        let top = topLevel
+        let byID = Dictionary(top.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var placed: Set<UUID> = []
+        let sections = groups.map { group in
+            GroupedProjects.Section(group: group, projects: group.projectIDs.compactMap { id in
+                placed.insert(id).inserted ? byID[id] : nil
+            })
+        }
+        let ungrouped = top.filter { !placed.contains($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return GroupedProjects(sections: sections, ungrouped: ungrouped)
+    }
+}
+
+/// A Mac's top-level projects in its custom groups, then the ones in none.
+public struct GroupedProjects: Sendable, Hashable {
+    public struct Section: Sendable, Hashable, Identifiable {
+        public var group: CompanionGroup
+        public var projects: [CompanionProject]
+        public var id: UUID { group.id }
+    }
+
+    public var sections: [Section]
+    public var ungrouped: [CompanionProject]
+
+    /// Every project, top to bottom: each group's, then the ungrouped.
+    public var listed: [CompanionProject] { sections.flatMap(\.projects) + ungrouped }
+}
+
+/// An agent the Mac can start a tab with: what to call it and its SF Symbol.
+public struct CompanionAgentOption: Codable, Sendable, Hashable, Identifiable {
+    public var id: AgentID
+    public var name: String
+    public var symbol: String
+    /// Its models and effort levels, for picking what an automation runs
+    /// on. Nil from Macs that predate that.
+    public var catalog: AgentCatalog?
+
+    public init(id: AgentID, name: String, symbol: String, catalog: AgentCatalog? = nil) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.catalog = catalog
+    }
 }
 
 /// A Claude account on the Mac: its name, and the email it's signed in
@@ -706,6 +800,9 @@ public enum ClientMessage: Codable, Sendable {
     case unwatchFiles(projectID: UUID)
     /// One file's contents, by its path in the project.
     case readFile(projectID: UUID, path: String)
+    /// Some of a file's bytes, at most `FilePart.limit` of them. Only to a
+    /// Mac that offers the fileParts feature. Answered with `filePart`.
+    case readFilePart(projectID: UUID, path: String, offset: Int, length: Int)
     /// The phone's push token, so the Mac can notify it.
     /// `sealed` is true when the phone can open sealed notifications
     /// (see NotificationSeal); older phones leave it out.
@@ -722,12 +819,17 @@ public enum ClientMessage: Codable, Sendable {
     /// Pick a past conversation back up in a Claude tab (or switch to the
     /// tab it's already open in).
     case resumeSession(projectID: UUID, sessionID: String)
-    /// Open a new Claude tab, optionally with a first prompt.
-    case newClaudeTab(projectID: UUID, prompt: String?)
+    /// Open a new agent tab, optionally with a first prompt. `agent` is
+    /// one of the snapshot's `agents`; nil starts the Mac's default. Macs
+    /// that predate it ignore it and start their default.
+    case newClaudeTab(projectID: UUID, prompt: String?, agent: AgentID? = nil)
     /// Start an agent on its own branch and worktree. An empty branch name
     /// means suggest one from the prompt; an empty base means the branch
     /// the Mac's own New Agent sheet would pick (usually main).
-    case newAgent(parentID: UUID, prompt: String, branch: String, base: String?)
+    /// `ticket` names one of your Linear tickets to start from: the Mac
+    /// reads it, hands it to the agent, and uses Linear's branch when
+    /// `branch` is empty. Only to a Mac that offers the linearScopes feature.
+    case newAgent(parentID: UUID, prompt: String, branch: String, base: String?, ticket: String? = nil)
     /// Put the top-level projects in this order; worktrees stay under their project.
     case reorderProjects(ids: [UUID])
     /// The features from the Mac's welcome that this client uses. Only
@@ -769,6 +871,20 @@ public enum ClientMessage: Codable, Sendable {
     /// Start an agent for each task, as checked on the phone. Needs the
     /// sendTasks feature.
     case startTasks([DraftTask])
+    /// The Linear tickets assigned to whoever connected Linear on the
+    /// Mac. Needs the linearTickets feature. A `scope` asks for another
+    /// list (nobody's, or a whole team's), from a Mac that offers the
+    /// linearScopes feature; older Macs answer with your own whatever it says.
+    case linearTickets(scope: LinearScope? = nil)
+    /// Work out which project each of these tickets belongs to, by
+    /// identifier, without starting anything. Needs the linearTickets
+    /// feature. `scope` is the list they were picked from, nil for your own.
+    case matchTickets([String], scope: LinearScope? = nil)
+    /// Start an agent for each ticket, as checked on the phone. The Mac
+    /// reads each ticket from Linear again itself. Needs the linearTickets
+    /// feature. Tickets from a `scope` other than your own may be nobody's
+    /// or a teammate's.
+    case startTickets([PickupTicket], scope: LinearScope? = nil)
     /// Compare a project's changes against this branch, or nil for the
     /// default branch. Needs the branchControls feature.
     case setBaseRef(projectID: UUID, ref: String?)
@@ -827,6 +943,28 @@ public enum ClientMessage: Codable, Sendable {
     case browseFolder(path: String?)
     /// Add this folder on the Mac as a project. Answered with `projectAdded`.
     case addProject(path: String)
+    /// A step of a preview's tunnel stream (see `TunnelMux`). Only to a
+    /// Mac that offers the previews feature.
+    case tunnel(TunnelFrame)
+    /// The Mac's automations, sent again. It sends them by itself after
+    /// `features` and whenever they change, so this is only for a refresh.
+    /// Needs the automations feature, as do the four below.
+    case automations
+    /// Pause an automation, or set it going again.
+    case setAutomationPaused(id: UUID, paused: Bool)
+    /// Run an automation now, whatever its schedule says.
+    case runAutomation(id: UUID)
+    /// Add an automation, or replace the one with the same id.
+    case saveAutomation(Automation)
+    case removeAutomation(id: UUID)
+    /// Answer an agent that's asking to use a browser tab. Needs the pages
+    /// feature, as does the one below.
+    case answerPage(tab: UUID, answer: PageAnswer)
+    /// Interrupt the agent using a browser tab.
+    case stopPage(tab: UUID)
+    /// One of the pages an agent made as a file in this project, by its
+    /// `ArtifactLink` address. Needs the artifactPages feature.
+    case artifactPage(projectID: UUID, url: String)
 }
 
 /// Mac to phone.
@@ -867,6 +1005,8 @@ public enum ServerMessage: Codable, Sendable {
     case fileRevision(projectID: UUID, revision: Int)
     /// The file that was asked for.
     case file(projectID: UUID, path: String, content: FileContent)
+    /// The answer to `readFilePart`, or `problem` says why there isn't one.
+    case filePart(projectID: UUID, path: String, offset: Int, length: Int, part: FilePart?, problem: String?)
     /// What to color in a text file that was just sent, for clients with
     /// the codeReview feature. Not sent for languages the Mac can't read.
     case fileCode(projectID: UUID, path: String, runs: [CodeRun])
@@ -901,6 +1041,14 @@ public enum ServerMessage: Codable, Sendable {
     /// Which of the tasks sent with `ClientMessage.startTasks` didn't
     /// start, by task id, and why. Empty means every agent started.
     case tasksStarted(failures: [UUID: String])
+    /// Your Linear tickets, for `ClientMessage.linearTickets`.
+    case linearTickets(LinearTicketList)
+    /// The tickets with a project each, for `ClientMessage.matchTickets`.
+    case ticketsMatched(TicketMatchResult)
+    /// Which of the tickets sent with `ClientMessage.startTickets` didn't
+    /// start, by ticket identifier, and why. Empty means every agent
+    /// started.
+    case ticketsStarted(failures: [String: String])
     /// A watched session's side question as it's answered, or nil once
     /// it's closed. Sent to clients with the sideQuestions feature.
     case sideQuestion(sessionID: UUID, question: SideQuestion?)
@@ -911,6 +1059,17 @@ public enum ServerMessage: Codable, Sendable {
     /// The answer to `addProject`: the project, new or already there, or
     /// `problem` says why not.
     case projectAdded(path: String, projectID: UUID?, problem: String?)
+    /// A step of a preview's tunnel stream (see `TunnelMux`). Only to
+    /// clients that asked for the previews feature.
+    case tunnel(TunnelFrame)
+    /// The Mac's automations and their latest runs, to clients with the
+    /// automations feature: after `features`, and whenever they change.
+    case automations(AutomationList)
+    /// What agents are doing in the Mac's browser tabs, to clients with
+    /// the pages feature: whenever it changes, and empty when nothing is.
+    case pages([PageActivity])
+    /// The page asked for with `ClientMessage.artifactPage`.
+    case artifactPage(projectID: UUID, page: ArtifactPage)
 }
 
 /// A past conversation, as Bench's Past Sessions popover lists it.

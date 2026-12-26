@@ -21,6 +21,10 @@ nonisolated struct GitSnapshot: Sendable, Equatable {
     var unpulled: Int?
     /// When anything was last fetched into this repository.
     var lastFetch: Date?
+    /// Everything the branch has over its base, committed or not.
+    var total: ChangeTotals?
+    /// The part of `total` in snapshots, lockfiles and other generated files.
+    var generatedTotal: ChangeTotals?
     var isRepository = true
     var error: String?
 
@@ -34,7 +38,8 @@ nonisolated struct GitSnapshot: Sendable, Equatable {
                         againstBase: againstBase, commits: commits, isRepository: isRepository, error: error,
                         aheadOfBase: aheadOfBase, behindBase: behindBase, forkedAt: forkedAt, upstream: upstream,
                         unpushed: unpushed, unpulled: unpulled, lastFetch: lastFetch,
-                        branches: Array(branches.prefix(40)), chosenBase: chosenBase)
+                        branches: Array(branches.prefix(40)), chosenBase: chosenBase, total: total,
+                        generatedTotal: generatedTotal)
     }
 }
 
@@ -46,7 +51,14 @@ nonisolated struct GitClient: Sendable {
         var description: String
     }
 
-    nonisolated func run(_ args: [String], okExitCodes: Set<Int32> = [0]) async throws -> Data {
+    /// Foundation's NSConcreteTask throws an uncatchable ObjC NSInvalidArgumentException
+    /// when `Process.arguments` exceeds 4,096 entries, even via `try process.run()`.
+    static let maxProcessArguments = 4096
+
+    /// `timeout` stops git after that many seconds, for commands that reach
+    /// the network.
+    nonisolated func run(_ args: [String], input: Data? = nil, okExitCodes: Set<Int32> = [0],
+                         timeout: TimeInterval? = nil) async throws -> Data {
         let root = root
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -54,14 +66,21 @@ nonisolated struct GitClient: Sendable {
                     continuation.resume(throwing: Failure(description: "git isn't installed. Install Apple's command line tools from Workbench's Setup settings."))
                     return
                 }
+                let arguments = ["-c", "core.quotepath=off", "--no-optional-locks"] + args
+                guard arguments.count <= Self.maxProcessArguments else {
+                    continuation.resume(throwing: Failure(description: "git \(args.first ?? "") had too many arguments (\(arguments.count))"))
+                    return
+                }
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: git)
-                process.arguments = ["-c", "core.quotepath=off", "--no-optional-locks"] + args
+                process.arguments = arguments
                 process.currentDirectoryURL = root
                 var env = ProcessInfo.processInfo.environment
                 env["GIT_TERMINAL_PROMPT"] = "0"
                 env["LC_ALL"] = "C"
                 process.environment = env
+                let inputPipe = input.map { _ in Pipe() }
+                if let inputPipe { process.standardInput = inputPipe }
                 let out = Pipe()
                 let err = Pipe()
                 process.standardOutput = out
@@ -72,9 +91,27 @@ nonisolated struct GitClient: Sendable {
                     continuation.resume(throwing: error)
                     return
                 }
+                let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop) }
+                defer { stop.cancel() }
+                let io = DispatchGroup()
+                if let input, let writer = inputPipe?.fileHandleForWriting {
+                    // Don't let an early git exit (e.g. non-repo) kill the app with SIGPIPE,
+                    // and write concurrently with reading stdout so large inputs can't deadlock.
+                    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    io.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        defer {
+                            try? writer.close()
+                            io.leave()
+                        }
+                        try? writer.write(contentsOf: input)
+                    }
+                }
                 // Read before waiting so large outputs can't fill the pipe and deadlock.
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 let errData = err.fileHandleForReading.readDataToEndOfFile()
+                io.wait()
                 process.waitUntilExit()
                 if okExitCodes.contains(process.terminationStatus) {
                     continuation.resume(returning: data)
@@ -84,6 +121,38 @@ nonisolated struct GitClient: Sendable {
                 }
             }
         }
+    }
+
+    /// Which of these folders (relative, ending in "/") git ignores.
+    /// Passes paths over stdin with NUL separators so large bursts (like a
+    /// React build or install) never hit NSTask's 4,096-argument limit.
+    nonisolated func ignoredFolders(_ folders: [String]) async -> Set<String> {
+        guard !folders.isEmpty else { return [] }
+        var stdin = Data()
+        for folder in folders {
+            stdin.append(contentsOf: folder.utf8)
+            stdin.append(0)
+        }
+        guard let data = try? await run(["check-ignore", "--stdin", "-z"], input: stdin, okExitCodes: [0, 1]) else { return [] }
+        return Set(Self.nulFields(data))
+    }
+
+    /// Which of `paths` (relative to `root`) have uncommitted changes in git,
+    /// or nil when `root` isn't a git repository or git fails. Chunks paths so
+    /// large edit lists stay well below NSTask's 4,096-argument limit.
+    nonisolated func changedPaths(among paths: [String], chunkSize: Int = 500) async -> Set<String>? {
+        guard !paths.isEmpty else { return [] }
+        let step = max(1, chunkSize)
+        var changed: Set<String> = []
+        for start in stride(from: 0, to: paths.count, by: step) {
+            let chunk = Array(paths[start..<min(start + step, paths.count)])
+            guard let data = try? await run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"] + chunk) else {
+                return nil
+            }
+            let status = Self.parseStatus(data)
+            changed.formUnion((status.staged + status.unstaged).map(\.path))
+        }
+        return changed
     }
 
     nonisolated func string(_ args: [String]) async throws -> String {
@@ -182,7 +251,8 @@ nonisolated struct GitClient: Sendable {
 
         let base: String? = if let baseOverride { baseOverride } else { await defaultBase() }
         snapshot.baseRef = base
-        if let base, let mergeBase = await mergeBase(base) {
+        let fork: String? = if let base { await mergeBase(base) } else { nil }
+        if let base, let mergeBase = fork {
             let nums = await numstat(["diff", "--numstat", "-z", "-M", mergeBase, "HEAD"])
             let kinds = await nameStatus(["diff", "--name-status", "-z", "-M", mergeBase, "HEAD"])
             snapshot.againstBase = kinds.map { path, info in
@@ -210,7 +280,46 @@ nonisolated struct GitClient: Sendable {
             }
         }
         snapshot.lastFetch = await lastFetchDate()
+        let marks = await generatedMarks((snapshot.staged + snapshot.unstaged + snapshot.againstBase).map(\.path))
+        if !marks.isEmpty {
+            for list in [\GitSnapshot.staged, \.unstaged, \.againstBase] {
+                for index in snapshot[keyPath: list].indices {
+                    snapshot[keyPath: list][index].markedGenerated = marks[snapshot[keyPath: list][index].path]
+                }
+            }
+        }
+        if let changes = await changes(of: snapshot, since: fork ?? "HEAD", marks: marks) {
+            snapshot.total = ChangeTotals(changes)
+            snapshot.generatedTotal = ChangeTotals(changes.filter(\.isGenerated))
+        }
         return snapshot
+    }
+
+    /// What .gitattributes says about which of these are generated, for the
+    /// ones it mentions.
+    private nonisolated func generatedMarks(_ paths: [String]) async -> [String: Bool] {
+        guard !paths.isEmpty else { return [:] }
+        var stdin = Data()
+        for path in Set(paths) {
+            stdin.append(contentsOf: path.utf8)
+            stdin.append(0)
+        }
+        guard let data = try? await run(["check-attr", "--stdin", "-z", "linguist-generated"], input: stdin) else { return [:] }
+        return GeneratedFiles.parseAttributes(data)
+    }
+
+    /// The working copy against `fork`, untracked files included. With
+    /// nothing uncommitted that's what's on the branch, already counted.
+    /// nil when git can't say, as in a repository with no commits.
+    private nonisolated func changes(of snapshot: GitSnapshot, since fork: String, marks: [String: Bool]) async -> [FileChange]? {
+        guard !(snapshot.staged.isEmpty && snapshot.unstaged.isEmpty) else { return snapshot.againstBase }
+        guard let data = try? await run(["diff", "--numstat", "-z", "-M", fork]) else { return nil }
+        let tracked = Self.parseNumstat(data)
+        let untracked = snapshot.unstaged.filter { $0.kind == .untracked && tracked[$0.path] == nil }
+        return untracked + tracked.map { path, stat in
+            FileChange(path: path, kind: .modified, additions: stat.0, deletions: stat.1, isBinary: stat.2,
+                       section: .againstBase, markedGenerated: marks[path])
+        }
     }
 
     /// "N\tM" from rev-list: commits only on the left side, only on the right.
@@ -226,8 +335,24 @@ nonisolated struct GitClient: Sendable {
     private nonisolated func lastFetchDate() async -> Date? {
         guard let common = await optionalString(["rev-parse", "--git-common-dir"]) else { return nil }
         let dir = common.hasPrefix("/") ? URL(fileURLWithPath: common) : root.appendingPathComponent(common)
-        let fetchHead = dir.appendingPathComponent("FETCH_HEAD")
-        return (try? FileManager.default.attributesOfItem(atPath: fetchHead.path))?[.modificationDate] as? Date
+        // Each worktree notes its own fetches, but they share the branches
+        // that were fetched, so the newest one counts for all of them.
+        let worktrees = dir.appendingPathComponent("worktrees")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: worktrees.path)) ?? []
+        return ([dir] + names.map { worktrees.appendingPathComponent($0) }).compactMap { folder -> Date? in
+            guard let file = try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent("FETCH_HEAD").path),
+                  // A fetch that failed leaves it empty.
+                  (file[.size] as? Int ?? 0) > 0 else { return nil }
+            return file[.modificationDate] as? Date
+        }.max()
+    }
+
+    /// Gets what's new from the branch's remote. False when there's no
+    /// remote to ask. Changes nothing in the working files.
+    nonisolated func fetch(timeout: TimeInterval = 60) async throws -> Bool {
+        guard await optionalString(["remote"]) != nil else { return false }
+        _ = try await run(["fetch", "--quiet"], timeout: timeout)
+        return true
     }
 
     nonisolated func commits(range: String, limit: Int = 200) async -> [Commit] {

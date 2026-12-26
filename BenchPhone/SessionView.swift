@@ -1,13 +1,24 @@
 import BenchKit
+import PhotosUI
 import SwiftUI
 
-/// A project, tapped from the list: its Claude session as a conversation.
-/// With several Claude tabs open, picks between them first.
+/// A project, tapped from the list: the tab that most needs a look (or
+/// the one asked for), with the project's tabs across the top as on the
+/// Mac. With no tabs, or after the plus, it's the New Tab page.
 struct ProjectScreen: View {
     @Environment(CompanionClient.self) private var client
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.isSplitLayout) private var isSplitLayout
     let projectID: UUID
-    /// A session to show instead of the list, when there are several.
+    /// A session to show, when one was asked for.
     var sessionID: UUID?
+    /// Shows the New Tab page under the project's tabs.
+    var newTab = false
+    /// The artifact tab to show, while it's still open on the Mac.
+    var artifactTab: UUID?
+    /// The tabs open when the New Tab page appeared: one the Mac adds after
+    /// that is the one started here, and takes the page's place.
+    @State private var tabsBefore: Set<UUID>?
 
     private var project: CompanionProject? {
         client.snapshot?.projects.first { $0.id == projectID }
@@ -18,43 +29,38 @@ struct ProjectScreen: View {
             if client.isShowingSaved {
                 // The Mac is out of reach: queue prompts for when it's back.
                 OfflineProjectView(projectID: projectID)
-            } else if let sessionID, project.sessions.contains(where: { $0.id == sessionID }) {
-                SessionView(projectID: projectID, sessionID: sessionID)
-            } else if project.sessions.count == 1, let session = project.sessions.first {
-                SessionView(projectID: projectID, sessionID: session.id)
-            } else if project.sessions.isEmpty {
-                ProjectStartView(project: project)
-                .navigationTitle(project.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ProjectMenu(projectID: projectID) }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(project.sessions) { session in
-                            NavigationLink(value: SessionRoute(projectID: projectID, sessionID: session.id)) {
-                                HStack(spacing: 12) {
-                                    ActivityMark(activity: session.activity, size: 16)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(session.title).font(.system(.body, design: .rounded, weight: .semibold)).foregroundStyle(PhoneTheme.ink)
-                                        Text(session.actionText ?? session.question ?? session.summary ?? PhoneTheme.label(for: session.activity))
-                                            .font(.subheadline).foregroundStyle(PhoneTheme.inkMuted).lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(PhoneTheme.inkMuted)
-                                }
-                                .padding(14)
-                                .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(PhoneTheme.hairline))
-                            }
-                            .buttonStyle(.cardPress)
-                        }
-                    }
-                    .padding(16)
+            } else if !newTab, let tab = client.artifactTabs(in: project).first(where: { $0.id == artifactTab }) {
+                VStack(spacing: 0) {
+                    ProjectTabRow(project: project, current: tab.id,
+                                  select: { navigator.switchTab(projectID: projectID, sessionID: $0, isSplit: isSplitLayout) },
+                                  newTab: { navigator.newTab(projectID: projectID, isSplit: isSplitLayout) })
+                    ArtifactPageView(projectID: projectID, url: tab.url, title: tab.title, revision: tab.revision).id(tab.url)
                 }
-                .background(PhoneTheme.canvas)
+                .navigationTitle(tab.title)
+                .navigationSubtitle(project.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ProjectMenu(projectID: projectID) }
+            } else if !newTab, let shown = shownSession(in: project) {
+                // Each tab is a screen of its own: without the id, switching
+                // tabs kept the last one's draft and conversation.
+                SessionView(projectID: projectID, sessionID: shown).id(shown)
+            } else {
+                VStack(spacing: 0) {
+                    if !project.sessions.isEmpty || !client.artifactTabs(in: project).isEmpty {
+                        ProjectTabRow(project: project, current: nil,
+                                      select: { navigator.switchTab(projectID: projectID, sessionID: $0, isSplit: isSplitLayout) },
+                                      newTab: {})
+                    }
+                    ProjectStartView(project: project)
+                }
                 .navigationTitle(project.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ProjectMenu(projectID: projectID) }
+                .onAppear { if tabsBefore == nil { tabsBefore = Set(project.sessions.map(\.id)) } }
+                .onChange(of: project.sessions.map(\.id)) { _, ids in
+                    guard newTab, let before = tabsBefore, let started = ids.first(where: { !before.contains($0) }) else { return }
+                    navigator.switchTab(projectID: projectID, sessionID: started, isSplit: isSplitLayout)
+                }
             }
         } else if client.snapshot == nil {
             // Nothing from the Mac yet (a cold launch straight into this
@@ -62,9 +68,16 @@ struct ProjectScreen: View {
             LoadingState(text: client.status == .connected ? "Loading your projects" : "Connecting to your Mac")
                 .background(PhoneTheme.canvas)
         } else {
-            ContentUnavailableView("Project closed", systemImage: "folder",
+            ContentUnavailableView("Project closed", benchSymbol: "folder",
                                    description: Text("It's no longer in Workbench's sidebar."))
         }
+    }
+
+    /// The tab asked for, else the one open here last, else the one that
+    /// most needs a look, else the first. Nil with no tabs open.
+    private func shownSession(in project: CompanionProject) -> UUID? {
+        if let sessionID, project.sessions.contains(where: { $0.id == sessionID }) { return sessionID }
+        return Navigator.lastTab(in: project) ?? (project.leadSession ?? project.sessions.first)?.id
     }
 }
 
@@ -97,11 +110,27 @@ struct SessionView: View {
     /// push too, so coming back from a file read the whole conversation again.
     @State private var lease = SessionLease()
     @FocusState private var composing: Bool
+    @State private var expandedEditor = false
+    @State private var showsChecklist = false
+    @State private var resumeEditing = false
+    @State private var selection: TextSelection?
+    @State private var savedSelection: TextSelection?
+    @State private var shortWindow = false
+    // The outgoing stack can receive the new size class before disappearing.
+    @State private var splitOnEntry: Bool?
+    @State private var resuming: Navigator.EditorPosition?
+
+    private var combinedHeader: Bool {
+        guard shortWindow || composing, let project, session != nil else { return false }
+        return project.sessions.count == 1 && client.artifactTabs(in: project).isEmpty
+    }
+
     /// On an iPhone Duo, closed or open and turned sideways, the bar runs
     /// down the side: the header's buttons go there and the header keeps
     /// only the name and status.
     @Environment(\.hasVerticalBar) private var hasVerticalBar
     @Environment(\.toggleSidebar) private var toggleSidebar
+    @Environment(\.isSplitLayout) private var isSplitLayout
     /// What was just sent and when. Dictation that's still running when
     /// you send puts its text back in the field a moment later.
     @State private var lastSent: (text: String, at: Date)?
@@ -110,6 +139,13 @@ struct SessionView: View {
     /// True while that list shows, opened from the header's model or by
     /// sending `/model`.
     @State private var showsModels = false
+    /// False while another screen covers this one.
+    @State private var isOnScreen = false
+    /// True once the agent has been starting for long enough to look stuck.
+    @State private var startsSlowly = false
+    /// How long a start gets before the message box says why it might not
+    /// be getting anywhere. The Mac waits as long.
+    private static let startingGrace: Double = 8
 
     init(projectID: UUID, sessionID: UUID) {
         self.projectID = projectID
@@ -121,6 +157,19 @@ struct SessionView: View {
         #endif
         _attachments = State(initialValue: Drafts.load("\(sessionID).attachments") ?? [])
     }
+
+    /// The phone's type sizes, with your messages in the Mac's bubble: a
+    /// soft tint of the accent with the corner tucked in.
+    static let turnStyle: ChatTurnStyle = {
+        var style = ChatTurnStyle.phone
+        style.userBubble = .tail(radius: 20, tailRadius: 6)
+        return style
+    }()
+
+    static let dockCards = DockCardStyle(
+        radius: PhoneTheme.Radius.card, borderWidth: 1,
+        title: .subheadline.weight(.semibold), heading: .body, body: .callout, caption: .caption, action: .body,
+        compactActions: false)
 
     /// How wide the conversation gets on an iPad, so lines stay readable.
     static let column: CGFloat = 760
@@ -145,10 +194,12 @@ struct SessionView: View {
     @ViewBuilder private var header: some View {
         if let project, let session {
             SessionHeader(project: project, session: session, icon: client.icons[project.parentID ?? project.id],
-                          buttonsInBar: hasVerticalBar, inTitleRow: headerInBar, request: $modelRequest,
+                          buttonsInBar: hasVerticalBar, inTitleRow: headerInBar,
+                          combined: combinedHeader, newTab: newTab, request: $modelRequest,
                           switching: $switchingModel,
                           switchModel: { client.reply(sessionID: sessionID, text: $0.command, attachments: []) },
-                          setEffort: { client.reply(sessionID: sessionID, text: $0.command, attachments: []) })
+                          setEffort: { client.reply(sessionID: sessionID, text: $0.command, attachments: []) },
+                          setMode: { client.setPermissionMode(sessionID: sessionID, mode: $0) })
         } else {
             // The tab is gone from the Mac (or hasn't been heard of yet,
             // while connecting): keep a way back.
@@ -157,74 +208,168 @@ struct SessionView: View {
         }
     }
 
-    var body: some View {
-        conversationView
-            .modifier(SessionHaptics(answersSent: answersSent, activity: session?.activity, model: session?.model))
-            // The bar lives in the scroll view's safe area, so the scroll
-            // view knows where its visible bottom is: the last message
-            // lands above the bar, not under it, and the bar's height can
-            // change (a growing draft, a permission card) without guessing.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 10) {
-                    // One thing above the message box: a question or a
-                    // permission first, else the checklist (with the agents
-                    // counted on it), else the agents, else a note.
-                    if let session, let questions = session.questions {
-                        QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: messages), agentName: session.agentTitle) { answers in
-                            answersSent += 1
-                            client.answerQuestions(sessionID: sessionID, answers: answers)
-                        }
-                        .id(questions)
-                        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                        .transition(ChatMotion.card)
-                    } else if let session, session.isAllowOrDeny {
-                        PermissionCard(session: session, reply: { composing = true }) { allow in
-                            client.answer(sessionID: sessionID, allow: allow)
-                        }
-                        .transition(ChatMotion.card)
-                    } else if let session, let items = session.checklist, !items.isEmpty {
-                        ChecklistBar(items: items, session: session, agents: session.pinnedAgents)
-                            .transition(ChatMotion.card)
-                    } else if let session, let agents = session.pinnedAgents {
-                        AgentsBar(agents: agents)
-                            .transition(ChatMotion.card)
-                    } else if let session, session.isCompacting {
-                        CompactingBanner()
-                            .transition(ChatMotion.card)
-                    }
-                    // Asked for just now, so it shows alongside whatever else is up.
-                    if let question = client.sideQuestions[sessionID] {
-                        SideQuestionCard(question: question, maxHeight: 220) { client.dismissSideQuestion(sessionID: sessionID) }
-                            .id(question.id)
-                            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                            .transition(ChatMotion.card)
-                    }
-                    if let session { composeBar(session) }
-                }
-                .frame(maxWidth: Self.column)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                .background {
-                    // Text scrolls under the glass; fade it so the note
-                    // above the field stays readable.
-                    LinearGradient(colors: [PhoneTheme.canvas.opacity(0), PhoneTheme.canvas], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
-                        .ignoresSafeArea(edges: .bottom)
-                }
-                .animation(ChatMotion.dock, value: session?.isAllowOrDeny)
-                .animation(ChatMotion.dock, value: session?.questions)
-                .animation(ChatMotion.dock, value: session?.isCompacting)
-                .animation(ChatMotion.dock, value: session?.checklist?.isEmpty ?? true)
-                .animation(ChatMotion.dock, value: session?.pinnedAgents == nil)
-                .animation(ChatMotion.dock, value: client.sideQuestions[sessionID]?.id)
-            }
-            .background(PhoneTheme.canvas)
-            .imageDrop(enabled: session?.canReply ?? false) { attachments += $0 }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !headerInBar { header }
+    private var editorPosition: Navigator.EditorPosition {
+        .init(sessionID: sessionID, split: isSplitLayout, text: draft, selection: selection,
+              focused: composing, expanded: expandedEditor)
+    }
+
+    private func restoreEditor() {
+        splitOnEntry = isSplitLayout
+        guard let position = navigator.editorPosition else { return }
+        guard position.sessionID == sessionID, position.split != isSplitLayout,
+              position.text == draft, session?.canReply == true else {
+            navigator.editorPosition = nil
+            return
         }
-        .toolbar(hasVerticalBar ? .visible : .hidden, for: .navigationBar)
+        resuming = position
+        expandedEditor = position.expanded
+    }
+
+    private func newTab() {
+        navigator.newTab(projectID: projectID, isSplit: isSplitLayout)
+    }
+
+    @ViewBuilder
+    private func cards(_ session: CompanionSession) -> some View {
+        // One thing above the message box: a question or a
+        // permission first, else the checklist (with the agents
+        // counted on it), else the agents, else a note.
+        // The agent and a browser tab on the Mac: asking to use
+        // one, or using it.
+        if let activity = client.pageActivity(for: sessionID) {
+            PageActivityCard(activity: activity, answer: { client.answerPage(tab: activity.id, answer: $0) },
+                             stop: { client.stopPage(tab: activity.id) })
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                .transition(ChatMotion.card)
+        }
+        if let questions = session.questions {
+            QuestionCard(questions: questions, plan: PlanText.forApproval(questions, in: messages), agentName: session.agentTitle, since: session.since) { answers in
+                answersSent += 1
+                client.answerQuestions(sessionID: sessionID, answers: answers)
+            }
+            .id(questions)
+            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+            .transition(ChatMotion.card)
+        } else if session.isAllowOrDeny {
+            if composing {
+                Button { composing = false } label: {
+                    HStack {
+                        Image(systemName: "hand.raised").foregroundStyle(PhoneTheme.waiting)
+                        Text(session.permissionTitle).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("Review").fontWeight(.semibold).foregroundStyle(PhoneTheme.accent)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Hides the keyboard and shows the full request")
+            } else {
+                PermissionCard(session: session, reply: { composing = true }) { allow in
+                    client.answer(sessionID: sessionID, allow: allow)
+                }
+            }
+        } else if let items = session.checklist, !items.isEmpty {
+            ChecklistBar(items: items, session: session, compact: composing) {
+                resumeEditing = composing
+                savedSelection = selection
+                showsChecklist = true
+            }
+        } else if let agents = session.pinnedAgents {
+            AgentsBar(agents: agents)
+                .transition(ChatMotion.card)
+        } else if session.isCompacting {
+            CompactingBanner()
+                .transition(ChatMotion.card)
+        }
+        // Asked for just now, so it shows alongside whatever else is up.
+        if let question = client.sideQuestions[sessionID] {
+            SideQuestionCard(question: question, maxHeight: 220) { client.dismissSideQuestion(sessionID: sessionID) }
+                .id(question.id)
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                .transition(ChatMotion.card)
+        }
+    }
+
+    @ViewBuilder
+    private func dock(_ session: CompanionSession, height: CGFloat) -> some View {
+        if !session.canReply && (session.questions != nil || session.isAllowOrDeny) {
+            DockPanels(maxHeight: height) { cards(session) }
+        } else {
+            composeBar(session, height: height)
+        }
+    }
+
+    /// The geometry here is inside the header inset and above the system
+    /// keyboard. A floating or hardware keyboard needs no special casing.
+    private var chat: some View {
+        GeometryReader { area in
+            conversationView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(expandedEditor ? 0 : 1)
+                .accessibilityHidden(expandedEditor)
+                .allowsHitTesting(!expandedEditor)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let session {
+                        dock(session, height: max(0, area.size.height - 16))
+                            .frame(maxWidth: Self.column)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background {
+                                LinearGradient(colors: [PhoneTheme.canvas.opacity(0), PhoneTheme.canvas],
+                                               startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
+                                    .ignoresSafeArea(edges: .bottom)
+                            }
+                            .environment(\.dockCardStyle, Self.dockCards)
+                    }
+                }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !expandedEditor {
+                VStack(spacing: 0) {
+                    if !headerInBar { header }
+                    if !combinedHeader, let project, session != nil {
+                        ProjectTabRow(project: project, current: sessionID,
+                                      select: { navigator.switchTab(projectID: projectID, sessionID: $0, isSplit: isSplitLayout) },
+                                      newTab: newTab)
+                    }
+                }
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.height < 700 } action: { shortWindow = $0 }
+        .background(PhoneTheme.canvas)
+        .imageDrop(enabled: session?.canReply ?? false) { attachments += $0 }
+    }
+
+    var body: some View {
+        chat
+        .environment(\.openURL, OpenURLAction { url in
+            guard client.canPreview, let route = PreviewRoute(link: url, projectID: projectID) else { return .systemAction }
+            navigator.push(route)
+            return .handled
+        })
+        .modifier(SessionHaptics(answersSent: answersSent, activity: session?.activity, model: session?.model))
+        .sheet(isPresented: $showsChecklist, onDismiss: {
+            if resumeEditing, session?.canReply == true {
+                composing = true
+                selection = savedSelection
+            }
+            savedSelection = nil
+            resumeEditing = false
+        }) {
+            ChecklistSheet(items: session?.checklist ?? [])
+        }
+        .onChange(of: session?.canReply) { _, canReply in
+            if canReply != true { expandedEditor = false }
+        }
+        .onChange(of: editorPosition) { _, position in
+            guard isOnScreen, resuming == nil, position.split == splitOnEntry else { return }
+            navigator.editorPosition = position.focused || position.expanded ? position : nil
+        }
+        .toolbar(hasVerticalBar && !expandedEditor ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if hasVerticalBar {
                 // The name and status sit in the bar's own title row, as
@@ -241,6 +386,27 @@ struct SessionView: View {
         .toolbarBackground(PhoneTheme.canvas, for: .navigationBar)
         .toolbarBackground(headerInBar ? .visible : .hidden, for: .navigationBar)
         .keepsSwipeBack()
+        .onAppear {
+            isOnScreen = true
+            restoreEditor()
+        }
+        .task(id: resuming) {
+            guard let position = resuming else { return }
+            // The replacement navigation stack can appear twice while the
+            // display changes. Focus only once its field is on screen.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            resuming = nil
+            guard navigator.editorPosition == position, session?.canReply == true,
+                  position.text == draft, !showsChecklist else { return }
+            composing = position.focused
+            selection = position.selection
+            navigator.editorPosition = editorPosition
+        }
+        .onDisappear {
+            isOnScreen = false
+            composing = false
+        }
+        .onChange(of: project.map { client.artifactTabs(in: $0).map(\.id) } ?? []) { old, _ in openNewArtifact(besides: old) }
         .task(id: client.status) {
             lease.end = { [client] in client.unwatch(sessionID: sessionID) }
             if client.status == .connected {
@@ -271,6 +437,16 @@ struct SessionView: View {
         }
     }
 
+    /// A page this session's agent just made opens by itself, as it does on
+    /// the Mac. Not while you're writing, or with something else on top:
+    /// its tab is there when you're ready.
+    private func openNewArtifact(besides old: [UUID]) {
+        guard isOnScreen, !composing, !expandedEditor, !showsChecklist, draft.isEmpty, attachments.isEmpty, !showsModels, let project,
+              let tab = client.artifactTabs(in: project).last(where: { !old.contains($0.id) && $0.isNew() }),
+              tab.sessionID == nil || tab.sessionID == sessionID else { return }
+        navigator.showArtifact(projectID: projectID, tabID: tab.id, isSplit: isSplitLayout)
+    }
+
     @ViewBuilder
     private var conversationView: some View {
         if !conversation.isLoaded, session == nil, client.snapshot != nil {
@@ -297,7 +473,9 @@ struct SessionView: View {
         } else if conversation.turns.isEmpty {
             EmptyStateScaffold(title: "Ready when you are",
                                message: "Tell \(session?.agentTitle ?? "your agent") what to work on. Type `/` to see its commands.") {
-                ConversationEmptyIllustration(appeared: $0)
+                // The typing starts as the light around the message box
+                // closes, or once a slow start has let the light go.
+                ConversationEmptyIllustration(appeared: $0 && !(session?.isStarting == true && session?.canReply != true && !startsSlowly))
             }
         } else {
             // Equatable, so the Mac's once-a-second snapshot (which redraws
@@ -308,6 +486,7 @@ struct SessionView: View {
                              earlier: client.earlierPages[sessionID] ?? .none,
                              loadEarlier: { client.requestEarlier(sessionID: sessionID) })
                 .equatable()
+                .environment(\.chatTurnStyle, Self.turnStyle)
                 // A finished turn lists the files it changed. Tapping one
                 // goes to the project's changes, where its diff is.
                 .environment(\.turnReview, turnReview)
@@ -316,15 +495,22 @@ struct SessionView: View {
 
     /// The message box, apart from the screen's body, which is already as
     /// much as the compiler will type-check.
-    private func composeBar(_ session: CompanionSession) -> some View {
+    private func composeBar(_ session: CompanionSession, height: CGFloat) -> some View {
         let setMode: ((PermissionMode) -> Void)? = session.permissionMode == nil ? nil
             : { client.setPermissionMode(sessionID: sessionID, mode: $0) }
         let stop: (() -> Void)? = client.canInterrupt ? { client.interrupt(sessionID: sessionID) } : nil
         let commands = (client.slashCommands[projectID] ?? []).filter { !$0.opensInTerminal }
-        return ComposeBar(session: session, draft: $draft, attachments: $attachments, focused: $composing,
+        return ComposeBar(session: session, height: height, expanded: $expandedEditor, selection: $selection,
+                          cards: { cards(session) }, draft: $draft, attachments: $attachments, focused: $composing,
                           modelRequest: $modelRequest, showsModels: $showsModels,
                           switchingModel: switchingModel, setMode: setMode, files: mentionFiles,
-                          commands: commands, stop: stop) { send() }
+                          commands: commands, startsSlowly: startsSlowly, stop: stop) { send() }
+            .task(id: session.isStarting) {
+                startsSlowly = false
+                guard session.isStarting else { return }
+                try? await Task.sleep(for: .seconds(Self.startingGrace))
+                if !Task.isCancelled { startsSlowly = true }
+            }
             .onChange(of: draft) { old, text in
                 clearDictationEcho(text, was: old)
                 continueList(text, was: old)
@@ -340,10 +526,41 @@ struct SessionView: View {
     private var turnReview: TurnReviewActions? {
         guard let project, project.isGit != false, !client.isShowingSaved else { return nil }
         let navigator = navigator, projectID = projectID
-        return TurnReviewActions(root: project.path) { _, _ in
-            navigator.push(ChangesRoute(projectID: projectID))
+        let client = client, root = project.path
+        return TurnReviewActions(root: project.path) { _, file in
+            Self.openDiff(of: file, root: root, projectID: projectID, client: client, navigator: navigator)
         } reviewAll: { _ in
             navigator.push(ChangesRoute(projectID: projectID))
+        }
+    }
+
+    /// Opens what a turn did to a file: its diff, from the project's
+    /// changes. The phone asks for those first when it doesn't have them.
+    /// A file with nothing left to show (committed since, say) opens the
+    /// project's changes instead.
+    private static func openDiff(of file: TurnChanges.File, root: String?, projectID: UUID,
+                                 client: CompanionClient, navigator: Navigator) {
+        let path = TurnChanges.shownPath(file.path, root: root)
+        func change() -> FileChange? {
+            guard let snapshot = client.changes[projectID] else { return nil }
+            return (snapshot.unstaged + snapshot.staged + snapshot.againstBase).first { $0.path == path }
+        }
+        func open() {
+            if let change = change() {
+                navigator.show(.diff(DiffRoute(projectID: projectID, change: change)))
+            } else {
+                navigator.push(ChangesRoute(projectID: projectID))
+            }
+        }
+        guard client.changes[projectID] == nil, client.status == .connected else { return open() }
+        let watching = client.isWatchingChanges(projectID)
+        if !watching { client.watchChanges(projectID: projectID) }
+        Task { @MainActor in
+            for _ in 0..<12 where client.changes[projectID] == nil {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            if !watching { client.unwatchChanges(projectID: projectID) }
+            open()
         }
     }
 
@@ -371,12 +588,14 @@ struct SessionView: View {
             } else if question.isEmpty {
                 problem = "Type a question after /btw."
             } else {
+                expandedEditor = false
                 client.askSideQuestion(sessionID: sessionID, question: question)
                 draft = ""
                 composing = false
             }
             return
         }
+        expandedEditor = false
         conversation.send(text: text, images: attachments.map(\.companion.data), queued: isBusy)
         client.reply(sessionID: sessionID, text: text, attachments: attachments.map(\.companion))
         Task {
@@ -511,7 +730,7 @@ private struct EarlierButton: View {
                 if isLoading {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "arrow.up").font(.caption.weight(.semibold))
+                    Image(benchSymbol: "arrow.up").font(.caption.weight(.semibold))
                 }
                 Text(isLoading ? "Loading earlier messages" : "Earlier messages")
             }
@@ -574,7 +793,7 @@ struct ChangesButton: View {
     var body: some View {
         if let inspector {
             if inBar {
-                Button(inspector.isShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right", action: inspector.toggle)
+                Button(inspector.isShown ? "Hide Inspector" : "Show Inspector", benchSymbol: "sidebar.right", action: inspector.toggle)
             } else {
                 Button(action: inspector.toggle) {
                     circle("sidebar.right", on: inspector.isShown)
@@ -584,7 +803,7 @@ struct ChangesButton: View {
         } else if project.isGit != false, !client.isHeadless {
             NavigationLink(value: ChangesRoute(projectID: project.id)) {
                 if inBar {
-                    Label("Changes", systemImage: "plus.forwardslash.minus")
+                    Label("Changes", benchSymbol: "plus.forwardslash.minus")
                 } else {
                     circle("plus.forwardslash.minus", on: false)
                 }
@@ -594,12 +813,12 @@ struct ChangesButton: View {
     }
 
     private func circle(_ symbol: String, on: Bool) -> some View {
-        Image(systemName: symbol)
+        Image(benchSymbol: symbol)
             .font(.body.weight(.semibold))
             .foregroundStyle(on ? PhoneTheme.accent : PhoneTheme.ink)
-            .frame(width: 36, height: 36)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .touchArea(horizontal: 4, vertical: 4)
+            .frame(width: 44, height: 44)
+            .phonePlate(in: Circle())
+            .contentShape(Circle())
     }
 }
 
@@ -611,13 +830,9 @@ private struct SessionBackButton: View {
 
     var body: some View {
         Button { if let toggleSidebar { toggleSidebar() } else { dismiss() } } label: {
-            Image(systemName: toggleSidebar == nil ? "chevron.left" : "sidebar.left")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(PhoneTheme.ink)
-                .frame(width: 36, height: 36)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .touchArea(horizontal: 4, vertical: 4)
+            PlateCircle(symbol: toggleSidebar == nil ? "chevron.left" : "sidebar.left")
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(toggleSidebar == nil ? "Back" : "Show or Hide Projects")
     }
 }
@@ -667,7 +882,7 @@ private struct ClosedSessionHeader: View {
                     if isLoading {
                         ActivityMark(activity: .working, size: 11)
                     } else {
-                        Image(systemName: "xmark.square")
+                        Image(benchSymbol: "xmark.square")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(PhoneTheme.inkMuted)
                     }
@@ -692,6 +907,8 @@ private struct SessionHeader: View {
     var buttonsInBar = false
     /// The header itself is in the bar's title row, which is its background.
     var inTitleRow = false
+    let combined: Bool
+    let newTab: () -> Void
     /// Set by the `/model` list to switch, after asking first if the
     /// conversation is long.
     @Binding var request: ModelRequest?
@@ -699,13 +916,124 @@ private struct SessionHeader: View {
     @Binding var switching: ModelChoice?
     let switchModel: (ModelChoice) -> Void
     let setEffort: (EffortLevel) -> Void
+    /// Switches the permission mode, from the Bypass warning.
+    let setMode: (PermissionMode) -> Void
 
     private var tint: Color { PhoneTheme.color(for: session.activity) ?? PhoneTheme.inkMuted }
 
+    /// Bypass is the one mode worth a warning on screen. It sits up here
+    /// with the session's status, not in the message box, where it took
+    /// room from what you type. Tap it to pick another mode.
+    @ViewBuilder private func bypassPill(compact: Bool, bare: Bool = false) -> some View {
+        if session.permissionMode.flatMap(PermissionMode.init(rawValue:)) == .bypass {
+            ModePill(mode: .bypass, set: setMode, compact: compact, bare: bare)
+        }
+    }
+
+    /// On an iPad the inspector's button sits beside the details button.
+    @Environment(\.inspector) private var inspector
+
     var body: some View {
-        header
+        Group {
+            if combined {
+                HStack(spacing: 8) {
+                    if !buttonsInBar { SessionBackButton() }
+                    CompanionProjectIcon(project: project, icon: icon, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                            .font(.subheadline.weight(.semibold))
+                        HStack(spacing: 5) {
+                            ActivityMark(activity: session.activity, size: 11)
+                            Text(session.title).font(.caption).foregroundStyle(PhoneTheme.inkMuted)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    bypassPill(compact: true, bare: true)
+                    NewTabButton(projectID: project.id, newTab: newTab)
+                    if !buttonsInBar {
+                        if inspector != nil { ChangesButton(project: project) }
+                        ProjectMenuButton(projectID: project.id, session: session)
+                    }
+                }
+                .headerChrome(inBar: inTitleRow, leading: buttonsInBar ? 16 : 12, rule: PhoneTheme.hairline)
+            } else if buttonsInBar || inTitleRow { header } else { floating }
+        }
             .modelSwitching($request, switching: $switching, model: session.model,
                             switchModel: switchModel, setEffort: setEffort)
+    }
+
+    /// Floating over the conversation: Back, a pill that says who this is
+    /// and what it's doing, and the way to everything else.
+    private var floating: some View {
+        HStack(spacing: 8) {
+            SessionBackButton()
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                CompanionProjectIcon(project: project, icon: icon, size: 32, outlined: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(PhoneTheme.ink)
+                            .lineLimit(1)
+                    }
+                    HStack(spacing: 4) {
+                        Text(pillStatus)
+                            .foregroundStyle(session.activity == .idle ? PhoneTheme.inkMuted : PhoneTheme.palette.ink(for: session.activity))
+                            .contentTransition(.opacity)
+                        if let since = session.since, [.working, .remoteWorking, .waiting].contains(session.activity) {
+                            ActiveTimer(since: since, activity: session.activity)
+                        }
+                        if let place = pillPlace {
+                            Text("· \(place)")
+                                .foregroundStyle(PhoneTheme.inkMuted)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                }
+                bypassPill(compact: true, bare: true)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 16)
+            .frame(height: 44)
+            .phonePlate(in: Capsule())
+            .accessibilityElement(children: .combine)
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            if inspector != nil { ChangesButton(project: project) }
+            // The Mac's session menu. Details is the first thing in it.
+            ProjectMenuButton(projectID: project.id, session: session)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .background {
+            // The conversation scrolls under the header and fades out behind it.
+            LinearGradient(colors: [PhoneTheme.canvas, PhoneTheme.canvas.opacity(0)],
+                           startPoint: .init(x: 0.5, y: 0.6), endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+        }
+        .animation(.easeInOut(duration: 0.3), value: session.activity)
+    }
+
+    /// A word for the pill. What it's doing in full is at the foot of the
+    /// conversation, where there's room for it.
+    private var pillStatus: String {
+        switch session.activity {
+        case .working, .remoteWorking: "Working"
+        case .waiting: "Needs you"
+        case .done: "Done" + (session.stoppedAt.map { " " + $0.formatted(.relative(presentation: .named)) } ?? "")
+        case .attention: "Needs attention"
+        case .idle: "Idle"
+        }
+    }
+
+    /// A worktree's name is its branch, so it says which project it's in.
+    private var pillPlace: String? {
+        project.isWorktree ? project.repoName : project.branch
     }
 
     /// Who this is on one row, what it's doing on the next. The status
@@ -717,17 +1045,19 @@ private struct SessionHeader: View {
                 if !buttonsInBar { SessionBackButton() }
                 CompanionProjectIcon(project: project, icon: icon, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                        .font(.system(.body, design: .rounded, weight: .semibold))
-                        .foregroundStyle(PhoneTheme.ink)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                            .font(.system(.body, design: .rounded, weight: .semibold))
+                            .foregroundStyle(PhoneTheme.ink)
+                            .lineLimit(1)
+                    }
                     if inTitleRow {
                         // No second row in the bar's title row: the status
                         // stays under the name there.
                         status
                     } else if let place {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.branch")
+                            Image(benchSymbol: "arrow.triangle.branch")
                                 .font(.caption2.weight(.semibold))
                             Text(place)
                                 .font(.caption.monospaced())
@@ -763,6 +1093,7 @@ private struct SessionHeader: View {
                 .lineLimit(1)
                 .contentTransition(.opacity)
             if !inTitleRow { Spacer(minLength: 6) }
+            bypassPill(compact: inTitleRow)
             // Kept whole: the status beside it gives way first.
             if let tokens = session.contextTokens, let window = session.contextWindow {
                 if !inTitleRow {
@@ -782,7 +1113,8 @@ private struct SessionHeader: View {
     /// name is its branch) the repo and its pull request.
     private var place: String? {
         if project.isWorktree {
-            return [project.repoName, project.pullRequest.map { "#\($0.number)" }].compactMap { $0 }.joined(separator: " · ")
+            return [project.ticket?.identifier, project.repoName, project.pullRequest.map { "#\($0.number)" }]
+                .compactMap { $0 }.joined(separator: " · ")
         }
         return project.branch
     }
@@ -824,7 +1156,7 @@ struct AgentsBar: View {
             } label: {
                 HStack(spacing: 8) {
                     if running.isEmpty {
-                        Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(StepColors.added)
+                        Image(benchSymbol: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(StepColors.added)
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -841,7 +1173,7 @@ struct AgentsBar: View {
                             .contentTransition(.opacity)
                     }
                     Spacer(minLength: 6)
-                    Image(systemName: "chevron.up")
+                    Image(benchSymbol: "chevron.up")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PhoneTheme.inkMuted)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
@@ -928,7 +1260,7 @@ private struct FileSuggestions: View {
                 if index > 0 { Divider().padding(.leading, 14) }
                 Button { pick(mention) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: mention.isDirectory ? "folder" : "doc")
+                        Image(benchSymbol: mention.isDirectory ? "folder" : "doc")
                             .font(.footnote)
                             .foregroundStyle(PhoneTheme.inkMuted)
                             .frame(width: 18)
@@ -955,7 +1287,7 @@ private struct FileSuggestions: View {
             }
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .phonePlate(in: RoundedRectangle(cornerRadius: 20, style: .continuous), level: .panel)
     }
 }
 
@@ -982,6 +1314,8 @@ private struct ModePill: View {
     let set: (PermissionMode) -> Void
     /// Only its symbol, where there's no room for its name.
     var compact = false
+    /// Only the symbol, with no capsule or arrows, for the tightest spots.
+    var bare = false
     @State private var switching: PermissionMode?
 
     private var shown: PermissionMode { switching ?? mode }
@@ -995,7 +1329,7 @@ private struct ModePill: View {
                         Text(option.name)
                         Text(option.detail)
                     } icon: {
-                        Image(systemName: option.symbol)
+                        Image(benchSymbol: option.symbol)
                     }
                     .tag(option)
                 }
@@ -1003,8 +1337,14 @@ private struct ModePill: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
+            if bare {
+                Image(benchSymbol: shown.symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(shown == .bypass ? PhoneTheme.error : PhoneTheme.inkMuted)
+                    .touchArea(horizontal: 8, vertical: 10)
+            } else {
             HStack(spacing: 4) {
-                Image(systemName: shown.symbol)
+                Image(benchSymbol: shown.symbol)
                     .imageScale(.small)
                 if !compact {
                     Text(shown.name)
@@ -1013,13 +1353,14 @@ private struct ModePill: View {
                 if switching != nil {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(benchSymbol: "chevron.up.chevron.down")
                         .imageScale(.small)
                 }
             }
             .foregroundStyle(shown == .bypass ? PhoneTheme.error : PhoneTheme.inkMuted)
             .composerPill(fill: shown == .bypass ? PhoneTheme.error.opacity(0.14) : PhoneTheme.ink.opacity(0.07))
             .animation(.easeInOut(duration: 0.15), value: shown)
+            }
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: shown)
@@ -1040,82 +1381,10 @@ private struct ModePill: View {
     }
 }
 
-/// Claude's checklist, pinned above the message box like the terminal's.
-/// Folded, it's one line: how long the turn has run, the current step, and
-/// steps done over a progress bar. Tap to open the whole list above it.
-struct ChecklistBar: View {
-    let items: [ChecklistItem]
-    let session: CompanionSession
-    /// Subagents at work, counted on the folded line since the bar takes
-    /// the agents bar's place.
-    var agents: [AgentStatus]? = nil
-    @AppStorage("checklistExpanded") private var expanded = false
-
-    private var tint: Color { PhoneTheme.color(for: session.activity) ?? PhoneTheme.hairline }
-
-    var body: some View {
-        // A soft tick as each step is checked off.
-        card.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: items.doneCount) { old, new in new > old }
-    }
-
-    private var card: some View {
-        VStack(spacing: 0) {
-            if expanded {
-                ChecklistRows(items: items, textSize: 15, spacing: 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
-                    // Just a fade: the bar growing is what reveals them.
-                    .transition(.opacity)
-                Divider().overlay(PhoneTheme.hairline)
-            }
-            Button {
-                withAnimation(ChatMotion.dock) { expanded.toggle() }
-            } label: {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        ActivityMark(activity: session.activity, size: 13)
-                        if let since = session.since {
-                            ActiveTimer(since: since, activity: session.activity)
-                        }
-                        Text(items.current?.label ?? "Every step done")
-                            .foregroundStyle(PhoneTheme.ink.opacity(0.85))
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        if let running = agents?.filter(\.isRunning).count, running > 0 {
-                            Label("\(running)", systemImage: "person.2")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(PhoneTheme.inkMuted)
-                                .accessibilityLabel("\(running) agents working")
-                        }
-                        Image(systemName: "chevron.up")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PhoneTheme.inkMuted)
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
-                    }
-                    .font(.subheadline)
-                    // The same segments as the project list and the Mac, with
-                    // the count at the end.
-                    ChecklistStepsBar(items: items, activity: session.activity)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Checklist, \(items.doneCount) of \(items.count) steps done")
-            .accessibilityHint(expanded ? "Hides the list" : "Shows every step")
-        }
-        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(tint.opacity(0.45)))
-        .clipShape(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-    }
-}
-
-/// The ⋯ menu as a glass button, for the custom header.
+/// The ⋯ menu as a round button, for the custom header.
 private struct ProjectMenuButton: View {
     @Environment(CompanionClient.self) private var client
+    @Environment(Navigator.self) private var navigator
     let projectID: UUID
     let session: CompanionSession
     var inBar = false
@@ -1148,17 +1417,24 @@ private struct ProjectMenuButton: View {
     /// back to the top, so the menu redraws only when this changes.
     private var menuModel: ProjectMenuModel {
         ProjectMenuModel(
+            sessionID: session.id,
             canRunCommand: session.canRunCommand,
+            canStop: client.canInterrupt && session.activity == .working,
+            canBrowseFiles: client.canBrowseFiles,
             agentName: session.agentTitle,
             quickCommands: session.agentCatalog.quickCommands,
             canListArtifacts: client.canListArtifacts,
             artifactCount: artifacts?.count,
             branchLine: branchLine,
+            ticket: project?.ticket,
             shortcuts: client.canRunShortcuts ? (project?.shortcuts ?? []) : [],
+            servers: client.canPreview ? (project?.servers ?? []) : [],
+            canPreview: client.canPreview,
             canManageAgents: client.canManageAgents,
             isRemovableAgent: project?.isWorktree == true && project?.isExternalWorktree != true,
             hasCleanup: project?.cleanup != nil,
-            showsChanges: !client.isHeadless
+            showsChanges: !client.isHeadless,
+            agents: client.snapshot?.agents
         )
     }
 
@@ -1175,7 +1451,7 @@ private struct ProjectMenuButton: View {
             }
             .agentActionConfirmation($pendingAgentAction)
             .sheet(isPresented: $showsArtifacts) {
-                ArtifactsSheet(links: artifacts)
+                ArtifactsSheet(projectID: projectID, links: artifacts)
                     .presentationDetents([.medium, .large])
             }
             // Keeps the count current; new pages turn up as Claude publishes them.
@@ -1198,14 +1474,22 @@ private struct ProjectMenuButton: View {
         switch request {
         case .command(let command):
             if command.confirmation != nil { confirming = command } else { run(command) }
+        case .stop:
+            client.interrupt(sessionID: session.id)
         case .artifacts:
             showsArtifacts = true
         case .runShortcut(let id):
             client.runShortcut(projectID: projectID, shortcutID: id)
         case .stopShortcut(let id):
             client.stopShortcut(projectID: projectID, shortcutID: id)
-        case .newTab:
-            client.newClaudeTab(projectID: projectID, prompt: nil)
+        case .runAndPreview(let id):
+            // The preview waits for the server's port, then opens it.
+            if let shortcut = project?.shortcuts?.first(where: { $0.id == id }) {
+                client.startServer(projectID: projectID, shortcut: shortcut)
+            }
+            navigator.push(PreviewRoute(projectID: projectID, port: nil, shortcutID: id))
+        case .newTab(let agent):
+            client.newClaudeTab(projectID: projectID, prompt: nil, agent: agent)
         case .closeTab:
             let current = project?.sessions.first { $0.id == session.id } ?? session
             pendingAgentAction = .closeSession(projectID: projectID, session: current)
@@ -1218,27 +1502,40 @@ private struct ProjectMenuButton: View {
 }
 
 private struct ProjectMenuModel: Equatable {
+    var sessionID: UUID
     var canRunCommand: Bool
+    /// True while the agent works and can be stopped from here.
+    var canStop: Bool
+    var canBrowseFiles: Bool
     /// What to call the session's agent, and its quick commands.
     var agentName: String
     var quickCommands: [QuickCommand]
     var canListArtifacts: Bool
     var artifactCount: Int?
     var branchLine: String?
+    /// The Linear ticket the agent was started from.
+    var ticket: CompanionTicket?
     var shortcuts: [CompanionShortcut]
+    /// Servers running in the project's tabs, to preview.
+    var servers: [CompanionDevServer]
+    var canPreview: Bool
     var canManageAgents: Bool
     var isRemovableAgent: Bool
     var hasCleanup: Bool
     /// False for a server, which doesn't send changes yet.
     var showsChanges = true
+    /// The agents a new tab can run, the default first.
+    var agents: [CompanionAgentOption]?
 }
 
 private enum ProjectMenuRequest {
     case command(QuickCommand)
+    case stop
     case artifacts
     case runShortcut(String)
     case stopShortcut(String)
-    case newTab
+    case runAndPreview(String)
+    case newTab(AgentID?)
     case closeTab
     case cleanUp
     case discard
@@ -1260,26 +1557,52 @@ private struct ProjectMenuList: View, Equatable {
 
     var body: some View {
         Menu {
+            NavigationLink(value: SessionDetailsRoute(projectID: projectID, sessionID: model.sessionID)) {
+                Label("Session Details", benchSymbol: "info.circle")
+            }
             Section(model.canRunCommand ? model.agentName : "\(model.agentName) (once it finishes)") {
                 ForEach(model.quickCommands) { command in
-                    Button(command.title, systemImage: command.symbol) { perform(.command(command)) }
+                    Button(command.title, benchSymbol: command.symbol) { perform(.command(command)) }
                         .disabled(!model.canRunCommand)
+                }
+                if model.canStop {
+                    Button("Stop", benchSymbol: "stop.circle", role: .destructive) { perform(.stop) }
                 }
             }
             if model.canListArtifacts, inspector == nil {
                 Button { perform(.artifacts) } label: {
-                    Label("Artifacts", systemImage: "doc.richtext")
+                    Label("Artifacts", benchSymbol: "doc.richtext")
                     if let count = model.artifactCount, count > 0 { Text(count == 1 ? "1 page" : "\(count) pages") }
                 }
             }
             Section(model.branchLine ?? "") {
                 if inspector == nil, model.showsChanges {
                     NavigationLink(value: ChangesRoute(projectID: projectID)) {
-                        Label("Changes", systemImage: "plus.forwardslash.minus")
+                        Label("Changes", benchSymbol: "plus.forwardslash.minus")
+                    }
+                }
+                if model.canBrowseFiles, inspector == nil {
+                    NavigationLink(value: FilesRoute(projectID: projectID)) {
+                        Label("Files", benchSymbol: "folder")
                     }
                 }
                 NavigationLink(value: PastSessionsRoute(projectID: projectID)) {
-                    Label("Past Sessions", systemImage: "clock.arrow.circlepath")
+                    Label("Past Sessions", benchSymbol: "clock.arrow.circlepath")
+                }
+                if let ticket = model.ticket {
+                    Link(destination: ticket.url) {
+                        Label("Open \(ticket.identifier) in Linear", benchSymbol: "ticket")
+                    }
+                }
+            }
+            if !model.servers.isEmpty {
+                Section("Preview") {
+                    ForEach(model.servers) { server in
+                        NavigationLink(value: PreviewRoute(projectID: projectID, port: server.port)) {
+                            Label("localhost:\(String(server.port))", benchSymbol: "safari")
+                            if let tab = server.tabTitle { Text(tab) }
+                        }
+                    }
                 }
             }
             if !model.shortcuts.isEmpty {
@@ -1287,39 +1610,42 @@ private struct ProjectMenuList: View, Equatable {
                     ForEach(model.shortcuts) { shortcut in
                         if shortcut.isRunning {
                             Button(role: .destructive) { perform(.stopShortcut(shortcut.id)) } label: {
-                                Label("Stop \(shortcut.name)", systemImage: "stop.fill")
+                                Label("Stop \(shortcut.name)", benchSymbol: "stop.fill")
                                 Text(shortcut.ports.isEmpty ? "Running" : "Running on port " + shortcut.ports.map { String($0) }.joined(separator: ", "))
                             }
                         } else {
-                            Button(shortcut.name, systemImage: shortcut.symbol) { perform(.runShortcut(shortcut.id)) }
+                            Button(shortcut.name, benchSymbol: shortcut.symbol) { perform(.runShortcut(shortcut.id)) }
+                            if model.canPreview, shortcut.looksLikeServer {
+                                Button("Run and Preview", benchSymbol: "safari") { perform(.runAndPreview(shortcut.id)) }
+                            }
                         }
                     }
                 }
             }
             Divider()
-            Button("New Agent Tab", systemImage: "plus.square") { perform(.newTab) }
+            NewAgentTabButtons(agents: model.agents) { perform(.newTab($0)) }
             NavigationLink(value: NewAgentRoute(projectID: projectID)) {
-                Label("New Agent on a Branch…", systemImage: "arrow.triangle.branch")
+                Label("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch")
             }
             if model.canManageAgents {
                 Divider()
-                Button("Close Tab", systemImage: "xmark.square", role: .destructive) { perform(.closeTab) }
+                Button("Close Tab", benchSymbol: "xmark.square", role: .destructive) { perform(.closeTab) }
                 if model.isRemovableAgent {
                     if model.hasCleanup {
-                        Button("Clean Up", systemImage: "checkmark.circle") { perform(.cleanUp) }
+                        Button("Clean Up", benchSymbol: "checkmark.circle") { perform(.cleanUp) }
                     }
-                    Button("Discard Agent", systemImage: "trash", role: .destructive) { perform(.discard) }
+                    Button("Discard Agent", benchSymbol: "trash", role: .destructive) { perform(.discard) }
                 }
             }
         } label: {
             if inBar {
-                Label("More", systemImage: "ellipsis")
+                Label("More", benchSymbol: "ellipsis")
             } else {
-                Image(systemName: "ellipsis")
+                Image(benchSymbol: "ellipsis")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(PhoneTheme.ink)
-                    .frame(width: 36, height: 36)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(width: 44, height: 44)
+                    .phonePlate(in: Circle())
                     .touchArea(horizontal: 4, vertical: 4)
             }
         }
@@ -1329,16 +1655,18 @@ private struct ProjectMenuList: View, Equatable {
 /// How full the context is: a small ring that fills clockwise, warming up
 /// to orange and then red as it nears the limit. Matches the Mac's message
 /// box. VoiceOver reads the numbers.
-private struct ContextRing: View {
+struct ContextRing: View {
     let tokens: Int
     let window: Int
     /// Grows with the status text beside it.
-    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
+    @ScaledMetric(relativeTo: .caption) private var scale: CGFloat = 1
+    var size: CGFloat = 12
 
     private var fraction: Double { min(1, Double(tokens) / Double(max(1, window))) }
     private var color: Color { fraction >= 0.85 ? PhoneTheme.error : fraction >= 0.7 ? PhoneTheme.waiting : PhoneTheme.inkMuted }
 
     var body: some View {
+        let size = size * scale
         let line = max(2, size * 0.2)
         ZStack {
             Circle()
@@ -1369,7 +1697,8 @@ private struct PermissionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(PhoneTheme.waiting)
+                Circle().fill(PhoneTheme.waiting).frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
                 Text(session.permissionTitle)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
                     .foregroundStyle(PhoneTheme.ink)
@@ -1396,16 +1725,72 @@ private struct PermissionCard: View {
                     .accessibilityHint("Puts the cursor in the message box")
             }
         }
-        .padding(14)
-        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(PhoneTheme.waiting.opacity(0.6), lineWidth: 1.5))
+        .padding(16)
+        .background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(PhoneTheme.hairline))
         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
     }
 }
 
-private struct ComposeBar: View {
+/// Only the content above the editor scrolls. Measuring its unconstrained
+/// height lets a short card hug the composer without reserving empty space.
+private struct DockPanels<Content: View>: View {
+    let maxHeight: CGFloat
+    var measured: (CGFloat) -> Void = { _ in }
+    @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8, content: content)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    height = $0
+                    measured($0)
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollClipDisabled(height <= maxHeight)
+        .frame(height: min(height, maxHeight))
+    }
+}
+
+/// The light that grows around the message box while the agent starts, and
+/// closes at the send button when it's ready, as on the Mac. You can type
+/// from that moment: the ending plays around you.
+private struct StartingLight: ViewModifier {
+    /// The message box's own coordinates, which the mark is measured in.
+    static let space = "composerBox"
+    let shows: Bool
+    let closes: Bool
+    /// The middle of the turning mark, where it sets off from.
+    let mark: CGPoint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if shows, !reduceMotion {
+                    StartingLoop(color: UIColor(PhoneTheme.accent), mark: mark,
+                                 // The bottom padding and half the button.
+                                 sendInset: 25, cornerRadius: PhoneTheme.Radius.field, closes: closes)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.5), value: shows)
+    }
+}
+
+private struct ComposeBar<Cards: View>: View {
     let session: CompanionSession
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    let height: CGFloat
+    @Binding var expanded: Bool
+    @Binding var selection: TextSelection?
+    @ViewBuilder let cards: () -> Cards
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 23
+    @State private var panelContent: CGFloat = 0
     @Binding var draft: String
     @Binding var attachments: [PendingAttachment]
     var focused: FocusState<Bool>.Binding
@@ -1423,215 +1808,225 @@ private struct ComposeBar: View {
     @State private var mentionList: [FileMention] = []
     /// Slash commands to suggest while you type one.
     var commands: [SlashCommand] = []
+    /// True once the agent has been starting for a while, when the light
+    /// around the box stops and the box says what the Mac thinks is wrong.
+    var startsSlowly = false
     /// Stops Claude, when the Mac can.
     let stop: (() -> Void)?
     let send: () -> Void
     /// The effort level shown in the list, and whether you changed it.
     @State private var pickerEffort: EffortLevel?
     @State private var effortChanged = false
+    /// The + button's sheet, and the pickers it leads to.
+    @State private var showsSheet = ProcessInfo.processInfo.environment["BENCH_SHOW_COMPOSER_SHEET"] != nil
+    @State private var showsPhotos = false
+    @State private var showsFiles = false
+    @State private var picked: [PhotosPickerItem] = []
     /// Counts sends and stops, for the tap that goes with each.
     @State private var sends = 0
     @State private var stops = 0
 
-    var body: some View {
-        VStack(spacing: 6) {
-            if !attachments.isEmpty {
-                AttachmentStrip(attachments: $attachments)
+    /// The agent is starting on the Mac, so there's nothing to type to yet.
+    private var isStarting: Bool { session.isStarting && !session.canReply }
+    /// The light around the box was growing, so it closes when the agent is
+    /// ready. Not for a tab that was ready all along.
+    @State private var startedLoop = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The middle of the turning mark, where the light sets off from.
+    @State private var startingMark = CGPoint.zero
+
+    /// Whether the light around the box is showing, and closing.
+    private var startingLoop: (shows: Bool, closes: Bool) {
+        if isStarting { return (!startsSlowly, false) }
+        return (startedLoop && session.canReply, true)
+    }
+
+    /// The editor and action row keep their identity across both sizes.
+    /// The allowance covers the row, its padding and the gap above the box.
+    private var layout: ChatComposerLayout {
+        ChatComposerLayout(height: height, lineHeight: lineHeight, controls: 80,
+                           panelContent: panelContent, expanded: expanded)
+    }
+
+    @ViewBuilder private var panels: some View {
+        if !expanded { cards() }
+        if !attachments.isEmpty {
+            AttachmentStrip(attachments: $attachments)
+        }
+        if let suggestion = session.suggestion, session.canReply, draft.isEmpty, !focused.wrappedValue, !expanded {
+            // Claude Code's guess at what you'll say next: tap to use it.
+            Button {
+                draft = suggestion
+                focused.wrappedValue = true
+            } label: {
+                Label(suggestion, benchSymbol: "arrow.turn.down.right")
+                    .font(.subheadline)
+                    .foregroundStyle(PhoneTheme.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .phonePlate(in: Capsule())
             }
-            if let note {
-                HStack(spacing: 6) {
-                    if session.activity == .working { ActivityMark(activity: .working, size: 11) }
-                    Text(note)
-                    Spacer(minLength: 8)
-                    // With nothing typed the send button is Stop (below).
-                    // With a draft it's Send again, so Stop comes up here.
-                    if let stop, session.activity == .working, !showsStop {
-                        Button { stops += 1; stop() } label: {
-                            Label("Stop", systemImage: "stop.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(PhoneTheme.ink)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .touchArea(horizontal: 4, vertical: 8)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Interrupts \(session.agentTitle), like pressing Escape in its terminal")
-                    }
-                }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHint("Puts \(session.agentTitle)'s suggested message in the message box")
+            .glassList(from: .bottomLeading)
+        }
+        if isShellCommand {
+            // As in Claude Code's own prompt: `! make test` runs in the
+            // shell on the Mac, and Claude sees what it printed.
+            Label("Runs in the shell on the Mac. \(session.agentTitle) sees what it prints.", benchSymbol: "terminal")
                 .font(.caption)
-                .foregroundStyle(PhoneTheme.inkMuted)
+                .foregroundStyle(shellTint)
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
-                .transition(.opacity)
-            }
-            if let suggestion = session.suggestion, session.canReply, draft.isEmpty {
-                // Claude Code's guess at what you'll say next: tap to use it.
-                Button {
-                    draft = suggestion
-                    focused.wrappedValue = true
-                } label: {
-                    Label(suggestion, systemImage: "arrow.turn.down.right")
-                        .font(.subheadline)
-                        .foregroundStyle(PhoneTheme.ink)
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(.plain)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if isSideQuestion {
+            Label("\(session.agentTitle) answers on the side. It isn't added to the conversation.", benchSymbol: "arrow.turn.down.right")
+                .font(.caption)
+                .foregroundStyle(PhoneTheme.accent)
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHint("Puts \(session.agentTitle)'s suggested message in the message box")
-                .glassList(from: .bottomLeading)
+                .padding(.horizontal, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        if showsModels {
+            ModelPicker(catalog: session.agentCatalog, agentName: session.agentTitle, current: session.model, canSwitch: session.canRunCommand, effort: pickerEffort) { choice in
+                showsModels = false
+                guard !choice.matches(session.model) else { return }
+                // A new model brings its own effort level, so one you
+                // just picked goes in again after the switch.
+                modelRequest = ModelRequest(model: choice, effort: effortChanged ? pickerEffort : nil)
+            } pickEffort: { level in
+                pickerEffort = level
+                effortChanged = true
+                modelRequest = ModelRequest(effort: level)
+            } close: {
+                showsModels = false
             }
-            if isShellCommand {
-                // As in Claude Code's own prompt: `! make test` runs in the
-                // shell on the Mac, and Claude sees what it printed.
-                Label("Runs in the shell on the Mac. \(session.agentTitle) sees what it prints.", systemImage: "terminal")
-                    .font(.caption)
-                    .foregroundStyle(shellTint)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if isSideQuestion {
-                Label("\(session.agentTitle) answers on the side. It isn't added to the conversation.", systemImage: "arrow.turn.down.right")
-                    .font(.caption)
-                    .foregroundStyle(PhoneTheme.accent)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            .glassList()
+        } else if session.canReply, let matches = SlashCommand.matches(for: draft, in: commands, limit: 5), !matches.isEmpty {
+            CommandSuggestions(commands: matches) { command in
+                if command.name == "model" {
+                    openModels()
+                    return
+                }
+                draft = command.completion
+                focused.wrappedValue = true
             }
-            if showsModels {
-                ModelPicker(catalog: session.agentCatalog, agentName: session.agentTitle, current: session.model, canSwitch: session.canRunCommand, effort: pickerEffort) { choice in
-                    showsModels = false
-                    guard !choice.matches(session.model) else { return }
-                    // A new model brings its own effort level, so one you
-                    // just picked goes in again after the switch.
-                    modelRequest = ModelRequest(model: choice, effort: effortChanged ? pickerEffort : nil)
-                } pickEffort: { level in
-                    pickerEffort = level
-                    effortChanged = true
-                    modelRequest = ModelRequest(effort: level)
-                } close: {
-                    showsModels = false
-                }
-                .glassList()
-            } else if session.canReply, let matches = SlashCommand.matches(for: draft, in: commands, limit: 5), !matches.isEmpty {
-                CommandSuggestions(commands: matches) { command in
-                    if command.name == "model" {
-                        openModels()
-                        return
-                    }
-                    draft = command.completion
-                    focused.wrappedValue = true
-                }
-                .glassList()
-            } else if session.canReply, let token = mentionToken,
-                      case let matches = FileMention.matches(query: token.query, in: mentionList, limit: 5), !matches.isEmpty {
-                FileSuggestions(mentions: matches) { mention in
-                    draft.replaceSubrange(token.range, with: mention.insertion)
-                    focused.wrappedValue = true
-                }
-                .glassList()
+            .glassList()
+        } else if session.canReply, let token = mentionToken,
+                  case let matches = FileMention.matches(query: token.query, in: mentionList, limit: 5), !matches.isEmpty {
+            FileSuggestions(mentions: matches) { mention in
+                draft.replaceSubrange(token.range, with: mention.insertion)
+                focused.wrappedValue = true
             }
-            GlassEffectContainer(spacing: 8) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    AttachmentControls(attachments: $attachments)
-                        .disabled(!session.canReply)
-                    VStack(alignment: .leading, spacing: 9) {
-                    HStack(alignment: .top, spacing: 8) {
-                        if isShellCommand {
-                            // Stands for the `!` you typed, so there's no
-                            // space to think about after it. Tap it to go
-                            // back to a message, keeping what you typed.
-                            Button {
-                                draft = ShellDraft.leaving(draft)
-                            } label: {
-                                Text("!")
-                                    .font(.body.monospaced().weight(.bold))
-                                    .foregroundStyle(shellTint)
-                                    .padding(.horizontal, 9)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(shellTint.opacity(0.2)))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Shell command")
-                            .accessibilityHint("Goes back to a message for \(session.agentTitle), keeping what you typed")
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                        } else if isSideQuestion {
-                            // Stands for the `/btw` you typed. Tap it to go
-                            // back to a message, keeping what you typed.
-                            Button {
-                                draft = ComposerDraft.leaving(draft)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "bubble.left.and.text.bubble.right")
-                                        .font(.footnote.weight(.semibold))
-                                    Text("btw")
-                                        .font(.body.weight(.semibold))
-                                }
-                                .foregroundStyle(PhoneTheme.accent)
-                                .padding(.horizontal, 9)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PhoneTheme.accent.opacity(0.18)))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Side question")
-                            .accessibilityHint("Goes back to a message for \(session.agentTitle), keeping what you typed")
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                        }
-                        TextField(isShellCommand ? "Command to run" : isSideQuestion ? "Ask a side question" : !session.canReply ? "Can't send right now" : session.activity == .working ? "Queue a message for \(session.agentTitle)" : "Message \(session.agentTitle)",
-                                  text: $field, axis: .vertical)
-                            // An iPad has room for a pasted paragraph or two;
-                            // an iPhone keeps it short, above the keyboard.
-                            .lineLimit(1...(horizontalSizeClass == .regular ? 14 : 6))
-                            .textFieldStyle(.plain)
-                            .font(isShellCommand ? .body.monospaced() : .body)
-                            .foregroundStyle(PhoneTheme.ink)
-                            .tint(isShellCommand ? shellTint : nil)
-                            // A command is typed as it is: no capital
-                            // letter to start it, no corrected words.
-                            .textInputAutocapitalization(isShellCommand ? .never : .sentences)
-                            .autocorrectionDisabled(isShellCommand)
-                            .focused(focused)
-                            .disabled(!session.canReply)
-                            // With a hardware keyboard (an iPad's, usually),
-                            // Return sends and Shift-Return starts a new line,
-                            // as on the Mac. The on-screen keyboard is unchanged.
-                            .onKeyPress(.return, phases: .down) { press in
-                                guard !press.modifiers.contains(.shift), !press.modifiers.contains(.option) else { return .ignored }
-                                if canSend { submit() }
-                                return .handled
-                            }
-                            // Also with a hardware keyboard: Escape, or
-                            // Delete in the empty box, leaves shell mode.
-                            .onKeyPress(keys: [.escape, .delete], phases: .down) { press in
-                                guard ComposerDraft.mode(of: draft) != .message,
-                                      press.key == .escape || ComposerDraft.isEmpty(draft) else { return .ignored }
-                                draft = ComposerDraft.leaving(draft)
-                                return .handled
-                            }
+            .glassList()
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DockPanels(maxHeight: layout.panelHeight, measured: { panelContent = $0 }) { panels }
+                .padding(.bottom, panelContent > 0 ? 8 : 0)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    chip
+                    textField
+                }
+                // While the agent starts, the box says so where you'll type,
+                // and hands over to the field once it's ready: the label
+                // clears first, so the two never show through each other.
+                .opacity(isStarting ? 0 : 1)
+                .animation(.easeOut(duration: 0.18).delay(isStarting ? 0 : 0.12), value: isStarting)
+                .accessibilityHidden(isStarting)
+                .overlay(alignment: .topLeading) {
+                    if isStarting { startingLabel }
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
+                .frame(maxWidth: .infinity, minHeight: 36, maxHeight: expanded ? .infinity : nil, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused.wrappedValue = true }
+                controls
+            }
+            .padding(8)
+            .coordinateSpace(.named(StartingLight.space))
+            .modifier(StartingLight(shows: startingLoop.shows, closes: startingLoop.closes, mark: startingMark))
+            // A short one each time the cursor comes to the box, as on the Mac.
+            .focusLight(isFocused: focused.wrappedValue, isOff: startingLoop.shows || reduceMotion,
+                        color: UIColor(isShellCommand ? shellTint : PhoneTheme.accent),
+                        sendInset: 25, cornerRadius: PhoneTheme.Radius.field)
+            // A slow start has already let the light go, so there's none to close.
+            .onChange(of: isStarting && !startsSlowly, initial: true) { _, grows in
+                if grows { startedLoop = true } else if isStarting { startedLoop = false }
+            }
+            .task(id: startingLoop.shows && startingLoop.closes) {
+                guard startingLoop.shows, startingLoop.closes else { return }
+                try? await Task.sleep(for: .seconds(StartingLoop.ending))
+                if !Task.isCancelled { startedLoop = false }
+            }
+            // Inside the plate: drawn after it, a border doesn't show.
+            .overlay {
+                if isShellCommand {
+                    RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(shellTint.opacity(0.55))
+                } else if isSideQuestion {
+                    RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(PhoneTheme.accent.opacity(0.55))
+                } else if focused.wrappedValue {
+                    RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(PhoneTheme.ink.opacity(0.16))
+                }
+            }
+            .phonePlate(in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous), level: .panel)
+            // With a hardware keyboard, Command-period stops Claude, as
+            // on the Mac.
+            .background {
+                Button("Stop \(session.agentTitle)") { stops += 1; stop?() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(stop == nil || session.activity != .working)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+            .sheet(isPresented: $showsSheet) {
+                ComposerSheet(session: session, switchingModel: switchingModel, mode: mode, setMode: setMode) { action in
+                    switch action {
+                    case .photos: showsPhotos = true
+                    case .files: showsFiles = true
+                    case .models: openModels()
+                    case .effort(let level): modelRequest = ModelRequest(effort: level)
+                    case .commands:
+                        draft = "/"
+                        focused.wrappedValue = true
+                    case .shell:
+                        draft = ShellDraft.draft(forCommand: ComposerDraft.fieldText(for: draft))
+                        focused.wrappedValue = true
+                    case .sideQuestion:
+                        draft = ComposerDraft.draft(forQuestion: ComposerDraft.fieldText(for: draft))
+                        focused.wrappedValue = true
                     }
-                    if showsPills { pills }
+                }
+            }
+            .photosPicker(isPresented: $showsPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
+            .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+                let urls = (try? result.get()) ?? []
+                Task {
+                    for url in urls {
+                        if let attachment = await PendingAttachment.load(fileAt: url) { attachments.append(attachment) }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    // Inside the glass: drawn after it, a border doesn't show.
-                    .overlay {
-                        if isShellCommand {
-                            RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(shellTint.opacity(0.55))
-                        } else if isSideQuestion {
-                            RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous).strokeBorder(PhoneTheme.accent.opacity(0.55))
-                        }
+                }
+            }
+            .onChange(of: picked) { _, items in
+                guard !items.isEmpty else { return }
+                picked = []
+                Task {
+                    for item in items {
+                        if let attachment = await PendingAttachment.load(item) { attachments.append(attachment) }
                     }
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.field, style: .continuous))
-                    sendButton
                 }
             }
         }
-        // The note and Stop come and go with each turn. Unanimated, the
-        // bar and the conversation above it jumped every time.
-        .animation(ChatMotion.dock, value: note)
+        .frame(height: expanded ? height : nil)
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .animation(.snappy, value: attachments.map(\.id))
@@ -1654,6 +2049,163 @@ private struct ComposeBar: View {
         }
         .onChange(of: field) { _, text in fieldChanged(to: text) }
         .onChange(of: draft, initial: true) { _, new in draftChanged(to: new) }
+    }
+
+    /// The turning mark in the theme's accent, like the light around the
+    /// box, which sets off from it. Not the working color: nothing is at
+    /// work yet.
+    private var startingLabel: some View {
+        HStack(spacing: 8) {
+            ActivityMark(activity: .working, size: 14, tint: PhoneTheme.accent)
+                .onGeometryChange(for: CGPoint.self) {
+                    let frame = $0.frame(in: .named(StartingLight.space))
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { startingMark = $0 }
+            Text("Starting \(session.agentTitle)")
+                .font(.body)
+                .foregroundStyle(PhoneTheme.inkMuted)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .transition(.opacity.animation(.easeOut(duration: 0.12)))
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
+            plusButton
+            if session.canReply {
+                Button {
+                    expanded.toggle()
+                    if expanded { focused.wrappedValue = true }
+                } label: {
+                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 34, height: 34)
+                        .touchArea(horizontal: 4, vertical: 5)
+                }
+                .accessibilityLabel(expanded ? "Collapse editor" : "Expand editor")
+            }
+            if focused.wrappedValue {
+                Button { focused.wrappedValue = false } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .frame(width: 34, height: 34)
+                        .touchArea(horizontal: 4, vertical: 5)
+                }
+                .accessibilityLabel("Hide keyboard")
+            }
+            if isStarting, !startsSlowly {
+                // The box says it's starting. Why it might be stuck only
+                // comes up if this goes on long enough to look it.
+                Spacer(minLength: 0)
+            } else if !session.canReply, let problem = session.replyProblem {
+                Text(problem).font(.caption).lineLimit(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            } else if session.activity == .working && !showsStop {
+                Spacer(minLength: 0)
+            } else if showsPills {
+                pills
+            } else {
+                Spacer(minLength: 0)
+            }
+            if !focused.wrappedValue, let tokens = session.contextTokens, let window = session.contextWindow, window > 0 {
+                ContextRing(tokens: tokens, window: window)
+                    .padding(.horizontal, 4)
+            }
+            if let stop, session.activity == .working, !showsStop {
+                Button { stops += 1; stop() } label: {
+                    Image(benchSymbol: "stop.fill")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 34, height: 34)
+                        .background(PhoneTheme.ink.opacity(0.08), in: Circle())
+                        .touchArea(horizontal: 4, vertical: 5)
+                }
+                .accessibilityLabel("Stop \(session.agentTitle)")
+            }
+            sendButton
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PhoneTheme.inkMuted)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Stands for the `!` or `/btw` you typed, so there's no space to
+    /// think about after it. Tap it to go back to a message, keeping what
+    /// you typed.
+    @ViewBuilder private var chip: some View {
+        if isShellCommand {
+            Button {
+                draft = ShellDraft.leaving(draft)
+            } label: {
+                Text("!")
+                    .font(.body.monospaced().weight(.bold))
+                    .foregroundStyle(shellTint)
+                    .padding(.horizontal, 9)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(shellTint.opacity(0.2)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Shell command")
+            .accessibilityHint("Goes back to a message for \(session.agentTitle), keeping what you typed")
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+        } else if isSideQuestion {
+            Button {
+                draft = ComposerDraft.leaving(draft)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(benchSymbol: "bubble.left.and.text.bubble.right")
+                        .font(.footnote.weight(.semibold))
+                    Text("btw")
+                        .font(.body.weight(.semibold))
+                }
+                .foregroundStyle(PhoneTheme.accent)
+                .padding(.horizontal, 9)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PhoneTheme.accent.opacity(0.18)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Side question")
+            .accessibilityHint("Goes back to a message for \(session.agentTitle), keeping what you typed")
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+        }
+    }
+
+    private var textField: some View {
+        TextField(isShellCommand ? "Command to run" : isSideQuestion ? "Ask a side question" : !session.canReply ? "Can't send right now" : session.activity == .working ? "Queue a message for \(session.agentTitle)" : "Message \(session.agentTitle)",
+                  text: $field, selection: $selection, axis: .vertical)
+            .lineLimit(layout.lines, reservesSpace: expanded)
+            .textFieldStyle(.plain)
+            .font(isShellCommand ? .body.monospaced() : .body)
+            .foregroundStyle(PhoneTheme.ink)
+            .tint(isShellCommand ? shellTint : nil)
+            // A command is typed as it is: no capital letter to start it,
+            // no corrected words.
+            .textInputAutocapitalization(isShellCommand ? .never : .sentences)
+            .autocorrectionDisabled(isShellCommand)
+            .focused(focused)
+            .disabled(!session.canReply)
+            // With a hardware keyboard (an iPad's, usually), Return sends
+            // and Shift-Return (or Option-Return) starts a new line, as on
+            // the Mac. The field adds no line itself, and ends editing on
+            // any hardware Return even when it's handled here, so the line
+            // goes in from here and the field is focused again. (Sending
+            // puts the keyboard away, as before.) The on-screen keyboard
+            // is unchanged.
+            .onKeyPress(.return, phases: .down) { press in
+                if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
+                    insertNewline()
+                    // After the field lets go: a moment later.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focused.wrappedValue = true }
+                } else if canSend {
+                    submit()
+                }
+                return .handled
+            }
+            // Also with a hardware keyboard: Escape, or Delete in the empty
+            // box, leaves shell mode or a side question.
+            .onKeyPress(keys: [.escape, .delete], phases: .down) { press in
+                guard ComposerDraft.mode(of: draft) != .message,
+                      press.key == .escape || ComposerDraft.isEmpty(draft) else { return .ignored }
+                draft = ComposerDraft.leaving(draft)
+                return .handled
+            }
     }
 
     /// The `@` word being typed at the end of a message, which the
@@ -1711,7 +2263,7 @@ private struct ComposeBar: View {
         } label: {
             HStack(spacing: 4) {
                 if costly {
-                    Image(systemName: "flame.fill")
+                    Image(benchSymbol: "flame.fill")
                         .foregroundStyle(ModelChoice.costlyColor)
                 }
                 Text(ModelChoice.label(model: session.model, switching: switchingModel))
@@ -1721,7 +2273,7 @@ private struct ComposeBar: View {
                     ProgressView()
                         .controlSize(.mini)
                 } else {
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(benchSymbol: "chevron.up.chevron.down")
                         .imageScale(.small)
                         .foregroundStyle(PhoneTheme.inkMuted)
                 }
@@ -1745,25 +2297,54 @@ private struct ComposeBar: View {
     /// One button for sending and stopping: an arrow that sends, and a
     /// square that stops while Claude works and there's nothing to send.
     private var sendButton: some View {
+        let queued = session.activity == .working && !showsStop && !isShellCommand && !isSideQuestion
         let symbol = showsStop ? "stop.fill" : isShellCommand ? "return" : "arrow.up"
         let ink: Color = showsStop ? PhoneTheme.ink : canSend ? (isShellCommand ? PhoneTheme.canvas : PhoneTheme.onAccent) : PhoneTheme.inkMuted
-        let glass: Glass = showsStop ? .regular.interactive()
-            : canSend ? .regular.tint(isShellCommand ? shellTint : PhoneTheme.accent).interactive() : .regular
+        let fill: Color = showsStop ? PhoneTheme.ink.opacity(0.14)
+            : canSend ? (isShellCommand ? shellTint : PhoneTheme.accent) : PhoneTheme.ink.opacity(0.07)
         return Button {
             if showsStop { stops += 1; stop?() } else { submit() }
         } label: {
-            Image(systemName: symbol)
-                .font(showsStop ? .footnote.weight(.bold) : .body.weight(.bold))
-                .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(ink)
-                .frame(width: 42, height: 42)
-                .glassEffect(glass, in: .circle)
+            HStack(spacing: 5) {
+                if queued {
+                    Text("Queue").font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                Image(benchSymbol: symbol)
+                    .font(showsStop ? .caption.weight(.bold) : .subheadline.weight(.bold))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, queued ? 12 : 0)
+            .frame(minWidth: 34, minHeight: 34)
+            .background(fill, in: Capsule())
+            .touchArea(horizontal: 4, vertical: 5)
         }
-        .accessibilityLabel(showsStop ? "Stop \(session.agentTitle)" : isShellCommand ? "Run" : isSideQuestion ? "Ask" : "Send")
-        .accessibilityHint(showsStop ? "Interrupts \(session.agentTitle), like pressing Escape in its terminal" : "")
+        .buttonStyle(.plain)
+        .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityLabel(showsStop ? "Stop \(session.agentTitle)" : isShellCommand ? "Run" : isSideQuestion ? "Ask" : queued ? "Queue message" : "Send")
+        .accessibilityHint(showsStop ? "Interrupts \(session.agentTitle), like pressing Escape in its terminal" : queued ? "Your message waits for the current step to finish" : "")
         .disabled(!canSend && !showsStop)
         .animation(.easeOut(duration: 0.15), value: canSend)
         .animation(.snappy(duration: 0.22), value: showsStop)
+    }
+
+    /// Opens the sheet with attachments, the model and the rest.
+    private var plusButton: some View {
+        Button {
+            focused.wrappedValue = false
+            showsSheet = true
+        } label: {
+            Image(benchSymbol: "plus")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(PhoneTheme.ink)
+                .frame(width: 34, height: 34)
+                .background(PhoneTheme.ink.opacity(0.07), in: Circle())
+                .touchArea(horizontal: 5, vertical: 5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
+        .accessibilityHint("Attach a picture, run a command, or ask a side question")
     }
 
     /// Sends, unless the message is just `/model`: that opens the list of
@@ -1780,15 +2361,6 @@ private struct ComposeBar: View {
     private func openModels() {
         draft = ""
         showsModels = true
-    }
-
-    private var note: String? {
-        if !session.canReply { return session.replyProblem }
-        // With nothing typed, the box itself says a message will wait and
-        // its button is Stop. Once you type, this line says it, and
-        // carries Stop.
-        if session.activity == .working, !showsStop { return "Working. Your message waits for the current step to finish." }
-        return nil
     }
 
     private var canSend: Bool {
@@ -1813,6 +2385,21 @@ private struct ComposeBar: View {
     /// typed has landed in what it's bound to. Bound to the draft through
     /// a mapping, it kept showing the `!` beside the chip.
     @State private var field = ""
+    /// Puts a line break in place of what's selected, or at the cursor,
+    /// and leaves the cursor after it. With no cursor known, it goes at
+    /// the end.
+    private func insertNewline() {
+        var text = field
+        var range = text.endIndex..<text.endIndex
+        if case .selection(let selected)? = selection?.indices,
+           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
+            range = selected
+        }
+        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
+        text.replaceSubrange(range, with: "\n")
+        field = text
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset + 1))
+    }
 
     /// Works the draft out from what was typed, then takes the `!` (and a
     /// space typed after it out of habit) back out of the field.
@@ -1867,7 +2454,7 @@ private struct ModelPicker: View {
                 }
                 Spacer(minLength: 8)
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(PhoneTheme.inkMuted)
                         .frame(width: 28, height: 28)
@@ -1891,7 +2478,7 @@ private struct ModelPicker: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(PhoneTheme.ink)
                                 if choice.isEconomy {
-                                    Image(systemName: "leaf.fill")
+                                    Image(benchSymbol: "leaf.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(PhoneTheme.done)
                                         .accessibilityHidden(true)
@@ -1902,7 +2489,7 @@ private struct ModelPicker: View {
                                 .foregroundStyle(PhoneTheme.inkMuted)
                                 .lineLimit(1)
                             if choice.usesLimitsFaster {
-                                Label(ModelChoice.usesLimitsFasterNote, systemImage: "flame.fill")
+                                Label(ModelChoice.usesLimitsFasterNote, benchSymbol: "flame.fill")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(ModelChoice.costlyColor)
                                     .lineLimit(1)
@@ -1910,7 +2497,7 @@ private struct ModelPicker: View {
                         }
                         Spacer(minLength: 8)
                         if isCurrent {
-                            Image(systemName: "checkmark")
+                            Image(benchSymbol: "checkmark")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(PhoneTheme.accent)
                         }
@@ -1929,7 +2516,7 @@ private struct ModelPicker: View {
             effortRow
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .phonePlate(in: RoundedRectangle(cornerRadius: 20, style: .continuous), level: .panel)
     }
 
     /// Effort, as five steps to tap. A tap sets it right away.
@@ -1967,13 +2554,10 @@ private struct ModelPicker: View {
 }
 
 private extension View {
-    /// A glass list above the message box coming and going. Glass can't
-    /// fade (the conversation shows through it until the fade lands), so
-    /// the list grows a little out of the box, in a glass group of its own
-    /// so the glass and what's on it move as one piece.
+    /// A list above the message box coming and going: it grows a little out
+    /// of the box, as the Mac's do.
     func glassList(from corner: UnitPoint = .bottom) -> some View {
-        GlassEffectContainer { self }
-            .transition(ChatMotion.glassList(from: corner))
+        transition(ChatMotion.glassList(from: corner))
     }
 }
 
@@ -2018,7 +2602,7 @@ private struct CommandSuggestions: View {
             }
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .phonePlate(in: RoundedRectangle(cornerRadius: 20, style: .continuous), level: .panel)
     }
 }
 
@@ -2026,6 +2610,7 @@ private struct CommandSuggestions: View {
 /// The checklist bar over a bare canvas, for screenshots in the simulator.
 struct ChecklistPreview: View {
     var expanded: Bool
+    @State private var showList = false
 
     var body: some View {
         let titles = [("Read how race data reaches the race screen", "Reading how race data reaches the race screen"),
@@ -2044,9 +2629,10 @@ struct ChecklistPreview: View {
                                        since: Date(timeIntervalSinceNow: -1094), checklist: items)
         VStack {
             Spacer()
-            ChecklistBar(items: items, session: session)
+            ChecklistBar(items: items, session: session, compact: false) { showList = true }
                 .padding(.horizontal, 12)
-                .onAppear { UserDefaults.standard.set(expanded, forKey: "checklistExpanded") }
+                .onAppear { showList = expanded }
+                .sheet(isPresented: $showList) { ChecklistSheet(items: items) }
         }
         .background(PhoneTheme.canvas)
     }

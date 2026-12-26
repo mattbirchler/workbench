@@ -8,8 +8,17 @@ final class RepoMonitor {
     let projectID: UUID
     let client: GitClient
     private(set) var snapshot: GitSnapshot?
-    private(set) var isRefreshing = false
-    private(set) var lastRefresh: Date?
+    /// Goes up when something shown may have changed: the snapshot did, or
+    /// a changed file was written to again (its diff can change while its
+    /// line counts don't). Views that reload diffs key on this. A refresh
+    /// that finds nothing new leaves it alone, so they don't run git again.
+    private(set) var revision = 0
+    @ObservationIgnored private(set) var isRefreshing = false
+    @ObservationIgnored private(set) var lastRefresh: Date?
+    /// While `fetch` asks the remote what's new.
+    private(set) var isFetching = false
+    /// Why the last `fetch` didn't work, in git's words.
+    private(set) var fetchProblem: String?
     /// Local and remote branches, most recently committed first, for the base picker.
     private(set) var branches: [String] = []
 
@@ -22,6 +31,11 @@ final class RepoMonitor {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAnotherRefresh = false
+    /// Paths the file watch reported since the last refresh.
+    @ObservationIgnored private var touched: Set<String> = []
+    /// Folders (relative, ending in "/") and whether git ignores them, so
+    /// build output and installs don't each start a round of git commands.
+    @ObservationIgnored private var ignoredFolders: [String: Bool] = [:]
 
     init(project: Project) {
         projectID = project.id
@@ -53,18 +67,94 @@ final class RepoMonitor {
         isRefreshing = true
         let client = client
         let base = baseOverride
+        let touched = touched
+        self.touched = []
         refreshTask = Task { [weak self] in
+            defer {
+                if let self {
+                    self.isRefreshing = false
+                    self.refreshTask = nil
+                    if self.needsAnotherRefresh {
+                        self.needsAnotherRefresh = false
+                        self.refresh()
+                    }
+                }
+            }
+            let files = await self?.filesThatMatter(touched) ?? []
+            // Only ignored files changed (build output, node_modules): git
+            // wouldn't show anything new.
+            if !touched.isEmpty, files.isEmpty { return }
             let result = await client.snapshot(baseOverride: base)
             guard let self else { return }
-            if self.snapshot != result { self.snapshot = result }
-            self.lastRefresh = .now
-            self.isRefreshing = false
-            self.refreshTask = nil
-            if self.needsAnotherRefresh {
-                self.needsAnotherRefresh = false
-                self.refresh()
+            let changedFiles = (result.staged + result.unstaged).map(\.path)
+            let rewritten = files.contains { file in changedFiles.contains { file.hasSuffix("/" + $0) } }
+            if self.snapshot != result {
+                self.snapshot = result
+                self.revision += 1
+            } else if rewritten {
+                self.revision += 1
             }
+            self.lastRefresh = .now
         }
+    }
+
+    /// The refresh button: asks the remote what's new, then looks at the
+    /// repo again. One at a time, and it shows for long enough to be seen.
+    func fetch() {
+        guard !isFetching else { return }
+        isFetching = true
+        let client = client
+        Task { [weak self] in
+            async let shown: Void? = try? Task.sleep(for: .milliseconds(600))
+            var problem: String?
+            do { _ = try await client.fetch() } catch { problem = "\(error)" }
+            self?.refresh()
+            self?.loadBranches()
+            while let refreshing = self?.refreshTask { await refreshing.value }
+            _ = await shown
+            self?.fetchProblem = problem
+            self?.isFetching = false
+        }
+    }
+
+    /// The project folder as the file watch may spell it: as given, and
+    /// with symlinks resolved (/var is really /private/var).
+    @ObservationIgnored private lazy var rootPaths: [String] = {
+        let given = client.root.standardizedFileURL.path
+        let real = realpath(given, nil).map { pointer in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        }
+        return Array(Set([given, real].compactMap { $0 })).map { $0 + "/" }
+    }()
+
+    /// The touched paths worth a refresh: anything in git's own folder,
+    /// and working files outside folders git ignores. A `.gitignore`
+    /// change forgets what was learned about folders.
+    private func filesThatMatter(_ touched: Set<String>) async -> Set<String> {
+        var working: [String: String] = [:]
+        var matter: Set<String> = []
+        for path in touched {
+            if path.hasSuffix("/.gitignore") { ignoredFolders = [:] }
+            guard let root = rootPaths.first(where: { path.hasPrefix($0) }),
+                  !path.contains("/.git/"), !path.hasSuffix("/.git") else {
+                matter.insert(path)
+                continue
+            }
+            let relative = String(path.dropFirst(root.count))
+            guard let slash = relative.lastIndex(of: "/") else {
+                matter.insert(path)
+                continue
+            }
+            working[path] = String(relative[...slash])
+        }
+        let unknown = Set(working.values).filter { ignoredFolders[$0] == nil }
+        if !unknown.isEmpty {
+            let ignored = await client.ignoredFolders(Array(unknown))
+            for folder in unknown { ignoredFolders[folder] = ignored.contains(folder) }
+        }
+        for (path, folder) in working where ignoredFolders[folder] != true { matter.insert(path) }
+        return matter
     }
 
     // MARK: Watching
@@ -73,7 +163,7 @@ final class RepoMonitor {
         let client = client
         Task { [weak self] in
             let list = await client.branches()
-            self?.branches = list
+            if let self, self.branches != list { self.branches = list }
         }
     }
 
@@ -92,9 +182,12 @@ final class RepoMonitor {
             let monitor = Unmanaged<RepoMonitor>.fromOpaque(info).takeUnretainedValue()
             let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
             // Object database churn (fetch, gc) doesn't change anything we show.
-            let relevant = list.prefix(count).contains { !$0.contains("/.git/objects/") && !$0.contains("/.git/logs/") }
-            guard relevant else { return }
-            MainActor.assumeIsolated { monitor.refreshSoon() }
+            let relevant = list.prefix(count).filter { !$0.contains("/.git/objects/") && !$0.contains("/.git/logs/") }
+            guard !relevant.isEmpty else { return }
+            MainActor.assumeIsolated {
+                monitor.touched.formUnion(relevant)
+                monitor.refreshSoon()
+            }
         }
         // A worktree's index and HEAD live in the main repo's .git folder,
         // so watch that too, or commits there wouldn't refresh the panel.
@@ -139,10 +232,29 @@ final class RepoMonitors {
         return monitor
     }
 
-    /// Only the selected project's repo is watched; others refresh when selected.
+    /// The project the main window watches.
+    @ObservationIgnored private var focused: UUID?
+    /// Projects in windows of their own, watched for as long as they are.
+    @ObservationIgnored var windowed: Set<UUID> = [] {
+        didSet { if windowed != oldValue { watch() } }
+    }
+
+    /// Only the repos on screen are watched: the main window's project and
+    /// any in windows of their own. Others refresh when selected.
     func focus(on projectID: UUID?) {
-        for (id, monitor) in monitors where id != projectID { monitor.stopWatching() }
-        if let projectID, let monitor = monitors[projectID] { monitor.startWatching() }
+        // A project's own window asking doesn't take the main window's turn.
+        if let projectID, windowed.contains(projectID) {
+            monitors[projectID]?.startWatching()
+            return
+        }
+        focused = projectID
+        watch()
+    }
+
+    private func watch() {
+        for (id, monitor) in monitors {
+            if id == focused || windowed.contains(id) { monitor.startWatching() } else { monitor.stopWatching() }
+        }
     }
 
     func prune(keeping ids: Set<UUID>) {

@@ -190,6 +190,10 @@ let keeperInstance = UUID().uuidString
 /// The login session this keeper started in, reported with every reply.
 let keeperLoginSession = KeeperWire.loginSession()
 
+/// The executable of the Workbench that started this keeper, as it said
+/// with `--app`, reported with every reply.
+var keeperApp: String?
+
 // MARK: - Session
 
 final class Session {
@@ -372,6 +376,7 @@ final class Client {
         var reply = reply
         reply.keeper = keeperInstance
         reply.loginSession = keeperLoginSession
+        reply.app = keeperApp
         guard var line = try? JSONEncoder().encode(reply) else { return }
         line.append(UInt8(ascii: "\n"))
         send(line)

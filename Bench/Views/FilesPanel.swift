@@ -8,7 +8,7 @@ import SwiftUI
 struct NotRepositoryBar: View {
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "folder")
+            Image(benchSymbol: "folder")
                 .font(.ui(size: 11, weight: .semibold))
             Text("Not a Git repository")
                 .font(.ui(size: 12, weight: .medium))
@@ -92,7 +92,7 @@ struct FileTreeList: View {
 
     private var filterField: some View {
         HStack(spacing: 5) {
-            Image(systemName: "line.3.horizontal.decrease")
+            Image(benchSymbol: "line.3.horizontal.decrease")
                 .font(.ui(size: 10))
                 .foregroundStyle(.secondary)
             TextField("Filter", text: $query)
@@ -102,7 +102,7 @@ struct FileTreeList: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(benchSymbol: "xmark.circle.fill").foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
@@ -115,7 +115,7 @@ struct FileTreeList: View {
                 Button {
                     expanded = []
                 } label: {
-                    Image(systemName: "rectangle.compress.vertical").foregroundStyle(.secondary)
+                    Image(benchSymbol: "rectangle.compress.vertical").foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
@@ -216,7 +216,7 @@ private struct FileTreeRow: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if row.entry.isDirectory {
-                    Image(systemName: "chevron.right")
+                    Image(benchSymbol: "chevron.right")
                         .font(.ui(size: 8, weight: .bold))
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -224,7 +224,7 @@ private struct FileTreeRow: View {
                 } else {
                     Color.clear.frame(width: 10, height: 1)
                 }
-                Image(systemName: row.entry.isDirectory ? "folder.fill" : FileIcon.symbol(for: row.entry.name))
+                Image(benchSymbol: row.entry.isDirectory ? "folder.fill" : FileIcon.symbol(for: row.entry.name))
                     .font(.ui(size: 10))
                     .foregroundStyle(row.entry.isDirectory ? AnyShapeStyle(Theme.accent.opacity(0.75)) : AnyShapeStyle(.secondary))
                     .frame(width: 14)
@@ -273,13 +273,8 @@ struct CopyPathButtons: View {
 
     var body: some View {
         if let root {
-            Button("Copy Path") { Self.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path) }
+            Button("Copy Path") { Toasts.shared.copy(URL(fileURLWithPath: root).appendingPathComponent(path).path, saying: "Path copied") }
         }
-        Button("Copy Relative Path") { Self.copy(path) }
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Button("Copy Relative Path") { Toasts.shared.copy(path, saying: "Relative path copied") }
     }
 }

@@ -5,6 +5,8 @@ import Foundation
 /// passes its hooks, and the account's usage endpoint, asked with the
 /// sign-in Claude Code keeps in the Keychain.
 nonisolated struct ClaudePlanLimits: AgentPlanLimits {
+    var followsAccounts: Bool { true }
+
     func limits(fromStatusLine limits: [String: Any]) -> [PlanLimit] { Self.statusLimits(limits) }
 
     static func statusLimits(_ limits: [String: Any]) -> [PlanLimit] {
@@ -52,10 +54,20 @@ nonisolated struct ClaudePlanLimits: AgentPlanLimits {
 
     /// An account's Claude Code sign-in, from the Keychain item it keeps.
     /// Read with `security`, as Claude Code itself does, so there's no prompt.
+    ///
+    /// Claude Code files its item under your Mac user name, so that's asked
+    /// for first. Other items can share the service name (one filed under
+    /// "unknown", holding only MCP sign-ins, turned up in November 2026), and
+    /// asking by service alone can get one of those instead, so the plain
+    /// lookup is only the fallback.
     private static func accessToken(service: String) -> String? {
+        token(["-s", service, "-a", NSUserName()]) ?? token(["-s", service])
+    }
+
+    private static func token(_ query: [String]) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = ["find-generic-password", "-s", service, "-w"]
+        process.arguments = ["find-generic-password"] + query + ["-w"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice

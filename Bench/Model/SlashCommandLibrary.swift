@@ -14,6 +14,7 @@ final class SlashCommandLibrary {
     /// What's known for a project now, and a fresh look if the last one is
     /// more than half a minute old.
     func commands(forProject path: String) -> [SlashCommand] {
+        guard !path.isEmpty else { return SlashCommand.builtIn }
         refresh(path: path)
         return commands[path] ?? SlashCommand.builtIn
     }
@@ -57,12 +58,16 @@ final class SlashCommandLibrary {
 
     /// `name.md` files, with folders becoming "folder:name".
     nonisolated private static func commands(in folder: URL, source: SlashCommand.Source, prefix: String = "") -> [SlashCommand] {
+        // The folder itself is often a link to one kept elsewhere.
+        let folder = folder.resolvingSymlinksInPath()
         guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
                                                               options: [.skipsHiddenFiles]) else { return [] }
         var found: [SlashCommand] = []
         for case let file as URL in enumerator where file.pathExtension == "md" {
-            let relative = file.path.dropFirst(folder.path.count + 1).dropLast(3)
-            let name = prefix + relative.replacingOccurrences(of: "/", with: ":")
+            // Counted from the file's end, since the paths handed back
+            // needn't start the way the folder's does (/var, /private/var).
+            let relative = file.deletingPathExtension().pathComponents.suffix(max(enumerator.level, 1))
+            let name = prefix + relative.joined(separator: ":")
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             let meta = frontmatter(text)
             found.append(SlashCommand(name: name, description: meta.fields["description"] ?? firstLine(meta.body) ?? "",
@@ -73,6 +78,9 @@ final class SlashCommandLibrary {
 
     /// Folders with a SKILL.md, named by its frontmatter or the folder.
     nonisolated private static func skills(in folder: URL, source: SlashCommand.Source, prefix: String = "") -> [SlashCommand] {
+        // The folder itself is often a link to one kept elsewhere, and
+        // listing a link gives nothing.
+        let folder = folder.resolvingSymlinksInPath()
         let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
                                                                     options: [.skipsHiddenFiles])) ?? []
         return folders.compactMap { skill(at: $0, source: source, prefix: prefix) }

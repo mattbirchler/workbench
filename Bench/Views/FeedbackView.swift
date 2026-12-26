@@ -41,7 +41,7 @@ struct FeedbackView: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(height: 160)
-                .flatField(focused: messageFocused)
+                .flatField(focused: messageFocused, fill: Color(nsColor: .textBackgroundColor))
                 .overlay(alignment: .topLeading) {
                     if message.isEmpty {
                         Text("What happened, and what did you expect?")
@@ -65,7 +65,7 @@ struct FeedbackView: View {
                     .focused($emailFocused)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .flatField(focused: emailFocused)
+                    .flatField(focused: emailFocused, fill: Color(nsColor: .textBackgroundColor))
                 Text("Leave your email if you'd like a reply. Your Workbench and macOS versions are included so problems are easier to track down.")
                     .font(.ui(size: 11))
                     .foregroundStyle(.secondary)
@@ -82,6 +82,7 @@ struct FeedbackView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button {
                     send()
@@ -102,7 +103,7 @@ struct FeedbackView: View {
         }
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent, lineWidth: 2).padding(-8)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-8)
                     .allowsHitTesting(false)
             }
         }
@@ -124,7 +125,7 @@ struct FeedbackView: View {
                     }
                 }
                 if screenshots.count < FeedbackScreenshot.maxCount {
-                    Button("Add Screenshot…", systemImage: "paperclip", action: pickScreenshots)
+                    Button("Add Screenshot…", benchSymbol: "paperclip", action: pickScreenshots)
                 }
             }
             Text("Add up to \(FeedbackScreenshot.maxCount) by choosing, dragging, or pasting. Check they don't show anything private, like code or names.")
@@ -177,7 +178,7 @@ struct FeedbackView: View {
 
     private var thanks: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
+            Image(benchSymbol: "checkmark.circle.fill")
                 .font(.ui(size: 34))
                 .foregroundStyle(Theme.accent)
             Text("Thanks for the feedback")
@@ -228,12 +229,12 @@ private struct ScreenshotThumbnail: View {
     let remove: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         Group {
             if let thumbnail = screenshot.thumbnail {
                 Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                Image(benchSymbol: "photo").foregroundStyle(.secondary)
             }
         }
         .frame(width: 56, height: 56)
@@ -241,7 +242,7 @@ private struct ScreenshotThumbnail: View {
         .overlay(shape.strokeBorder(Color.primary.opacity(0.12)))
         .overlay(alignment: .topTrailing) {
             Button(action: remove) {
-                Image(systemName: "xmark.circle.fill")
+                Image(benchSymbol: "xmark.circle.fill")
                     .font(.ui(size: 16))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(Color.primary, Color(nsColor: .windowBackgroundColor))

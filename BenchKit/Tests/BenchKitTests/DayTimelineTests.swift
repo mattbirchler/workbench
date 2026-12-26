@@ -129,3 +129,28 @@ private func timeline(_ messages: [TranscriptMessage]) -> SessionTimeline {
     let hours = day.hours(calendar: Calendar(identifier: .gregorian))
     #expect(hours.end.timeIntervalSince(hours.start) >= 6 * 3600)
 }
+
+@Test func closedAgentsDrawAsOneRow() {
+    var first = ProjectDay(id: UUID()), second = ProjectDay(id: UUID())
+    first.work = [DaySpan(kind: .working, start: at(0), end: at(30))]
+    first.finishes = [DayFinish(at: at(30))]
+    second.work = [DaySpan(kind: .working, start: at(20), end: at(50))]
+    second.waits = [DaySpan(kind: .waiting, start: at(25), end: at(28))]
+    second.finishes = [DayFinish(at: at(10))]
+    let one = ProjectDay.combined([first, second])
+    #expect(one.work.map(\.start) == [at(0)])
+    #expect(one.work.map(\.end) == [at(50)])
+    #expect(one.waits == second.waits)
+    #expect(one.finishes.map(\.at) == [at(10), at(30)])
+}
+
+@Test func aDayFromAnOlderMacStillReads() throws {
+    var project = ProjectDay(id: UUID())
+    project.work = [DaySpan(kind: .working, start: at(0), end: at(30))]
+    let day = CompanionDay(daysBack: 0, start: at(0), readAt: at(45), rows: [.init(name: "Blog", day: project)])
+    // Unset, the new fields aren't sent, which is what an older Mac does.
+    let sent = try CompanionCoding.encoder.encode(day)
+    #expect(!String(decoding: sent, as: UTF8.self).contains("isClosed"))
+    #expect(!String(decoding: sent, as: UTF8.self).contains("projectCount"))
+    #expect(try CompanionCoding.decoder.decode(CompanionDay.self, from: sent) == day)
+}

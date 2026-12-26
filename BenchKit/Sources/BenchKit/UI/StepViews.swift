@@ -20,7 +20,8 @@ extension EnvironmentValues {
     @Entry public var stepFonts = StepFonts.phone
     /// The type for Markdown's blocks: headings, code, and tables.
     @Entry public var markdownFonts = MarkdownFonts.standard
-    /// True to fold an edit's lines away until tapped, for small screens.
+    /// True to fold an edit's lines away until asked for: on small screens,
+    /// and where changes show as a summary.
     @Entry public var collapsesDiffs = false
     /// The other project a file Claude edited is in, by its full path, or
     /// nil when it's in the conversation's own project (or none).
@@ -206,12 +207,15 @@ enum StepRunLayout {
         /// Edits to one file, back to back: one line with a count.
         case edit([TranscriptMessage])
         case command(TranscriptMessage)
+        /// Loading a skill. A line of its own that never folds, so you
+        /// can see the skill you installed being used.
+        case skill(TranscriptMessage)
 
         var id: String {
             switch self {
             case .quiet(let steps): "q-" + (steps.first?.id ?? "")
             case .edit(let steps): "e-" + (steps.first?.id ?? "")
-            case .command(let step): step.id
+            case .command(let step), .skill(let step): step.id
             }
         }
     }
@@ -260,6 +264,8 @@ enum StepRunLayout {
                 }
             } else if step.tool == .shell, !step.isShellRead {
                 thread.append(.command(step))
+            } else if step.tool == .skill {
+                thread.append(.skill(step))
             } else if case .quiet(let quiet) = thread.last {
                 thread[thread.count - 1] = .quiet(quiet + [step])
             } else {
@@ -271,19 +277,37 @@ enum StepRunLayout {
     }
 }
 
-/// A step that joins a run already on screen fades in rather than
-/// popping. Steps in a run that's merely scrolling into view don't: only
-/// the one under way when it first appears counts as new.
+/// A step that joins a run already on screen grows in and fades, rather
+/// than popping: its line opens out over a moment, so the chat above it
+/// rises smoothly and doesn't step up a line at a time. Steps in a run
+/// that's merely scrolling into view don't: only the one under way when it
+/// first appears counts as new. With motion off, it only fades.
 private struct FadesInWhenNew: ViewModifier {
     @State private var shown: Bool
+    @State private var grown: Bool
+    /// All there, so nothing needs cutting off any more.
+    @State private var settled: Bool
+    @Environment(\.motionLevel) private var motionLevel
 
-    init(isNew: Bool) { _shown = State(initialValue: !isNew) }
+    init(isNew: Bool) {
+        _shown = State(initialValue: !isNew)
+        _grown = State(initialValue: !isNew)
+        _settled = State(initialValue: !isNew)
+    }
 
     func body(content: Content) -> some View {
         content
+            .grownIn(grown ? 1 : 0, clips: !settled)
             .opacity(shown ? 1 : 0)
             .onAppear {
-                if !shown { withAnimation(.easeOut(duration: 0.15)) { shown = true } }
+                guard !shown else { return }
+                if motionLevel == .still {
+                    grown = true
+                    settled = true
+                } else {
+                    withAnimation(ChatMotion.step) { grown = true } completion: { settled = true }
+                }
+                withAnimation(ChatMotion.status) { shown = true }
             }
     }
 }
@@ -323,6 +347,12 @@ private struct StepThread: View {
                 case .command(let step):
                     CommandRow(step: step, result: step.toolUseID.flatMap { results[$0] }, isRunning: step.id == liveID)
                         .fadesIn(ifNew: step.id == liveID)
+                case .skill(let step):
+                    let result = step.toolUseID.flatMap { results[$0] }
+                    TimelineRow(step: step, result: result,
+                                failed: result.map { $0.isError == true && !$0.wasDeclined } ?? false,
+                                isLive: step.id == liveID)
+                        .fadesIn(ifNew: step.id == liveID)
                 }
             }
         }
@@ -334,29 +364,153 @@ private struct StepThread: View {
     }
 }
 
+#if os(macOS)
+/// Consecutive finished lookups can share one line. A live operation,
+/// failure, interruption or a different kind of work breaks the run so
+/// the details always expand in the order they happened.
+struct LookupGroup: Identifiable {
+    let id: String
+    private(set) var steps: [TranscriptMessage] = []
+    private var reads = 0
+    private var searches = 0
+    private var checks = 0
+
+    var summary: String? {
+        guard steps.count > 1 else { return nil }
+        var parts: [String] = []
+        if reads > 0 { parts.append(reads == 1 ? "1 read" : "\(reads) reads") }
+        if searches > 0 { parts.append(searches == 1 ? "1 search" : "\(searches) searches") }
+        if checks > 0 { parts.append(checks == 1 ? "1 check" : "\(checks) checks") }
+        return parts.joined(separator: " · ")
+    }
+
+    static func groups(_ steps: [TranscriptMessage], results: [String: TranscriptMessage], liveID: String?) -> [Self] {
+        var groups: [Self] = []
+        var current: Self?
+        for step in steps {
+            let result = step.toolUseID.flatMap { results[$0] }
+            let canGroup = step.id != liveID || result != nil
+            let lookup: Bool
+            switch step.tool {
+            case .read, .search, .find, .webFetch, .webSearch: lookup = true
+            case .shell: lookup = step.isShellRead
+            default: lookup = false
+            }
+            guard canGroup, lookup, result?.isError != true else {
+                if let current { groups.append(current) }
+                current = nil
+                groups.append(Self(id: step.id, steps: [step]))
+                continue
+            }
+            if current == nil { current = Self(id: step.id) }
+            current?.steps.append(step)
+            switch step.tool {
+            case .read, .webFetch: current?.reads += 1
+            case .search, .webSearch, .find: current?.searches += 1
+            default:
+                switch step.detail.flatMap(ShellStep.read)?.symbol {
+                case "magnifyingglass": current?.searches += 1
+                case "doc.text": current?.reads += 1
+                default: current?.checks += 1
+                }
+            }
+        }
+        if let current { groups.append(current) }
+        return groups
+    }
+}
+
+private struct LookupRows: View {
+    let group: LookupGroup
+    let results: [String: TranscriptMessage]
+    let liveID: String?
+    @Environment(\.companionPalette) private var palette
+    @Environment(\.stepFonts) private var fonts
+    @Environment(\.motionLevel) private var motion
+    @State private var expanded = false
+
+    var body: some View {
+        let title = group.summary
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Button {
+                    withAnimation(motion == .still ? nil : ChatMotion.disclosure) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(benchSymbol: "checkmark")
+                            .font(.system(size: 10 * fonts.scale, weight: .semibold))
+                            .frame(width: 14)
+                        Text(title).font(fonts.text).contentTransition(.numericText())
+                        StepChevron(isOpen: expanded)
+                    }
+                    .foregroundStyle(palette.inkMuted)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .help(expanded ? "Hide individual steps" : "Show individual steps")
+                .transition(.opacity)
+                Fold(isOpen: expanded) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(group.steps) { step in row(step) }
+                    }
+                }
+            } else if let step = group.steps.first {
+                row(step)
+                    .transition(.opacity)
+            }
+        }
+        .animation(motion == .still ? nil : ChatMotion.status, value: title)
+    }
+
+    private func row(_ step: TranscriptMessage) -> some View {
+        let result = step.toolUseID.flatMap { results[$0] }
+        let live = step.id == liveID && result == nil
+        return TimelineRow(step: step, result: result,
+                           failed: result?.isError == true && result?.wasDeclined != true, isLive: live)
+            .fadesIn(ifNew: live)
+    }
+}
+#endif
+
 /// Reading, searching and the like, one line each. Long stretches fold
 /// after a few.
 private struct QuietRows: View {
     @Environment(\.stepFonts) private var fonts
+    @Environment(\.companionPalette) private var palette
     let steps: [TranscriptMessage]
     let results: [String: TranscriptMessage]
     let liveID: String?
+    #if os(macOS)
+    @Environment(\.motionLevel) private var motion
+    #else
     @State private var showsAll = false
-
     private static let folded = 4
+    #endif
 
     var body: some View {
+        #if os(macOS)
+        let groups = LookupGroup.groups(steps, results: results, liveID: liveID)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(groups) { group in
+                LookupRows(group: group, results: results, liveID: liveID)
+                    .transition(.opacity)
+            }
+        }
+        .animation(motion == .still ? nil : ChatMotion.step, value: groups.map(\.id))
+        #else
         // Folded, it keeps the newest steps in view, so the one under way
         // is never hidden behind "more".
         let shown = showsAll || steps.count <= Self.folded + 1 ? steps : Array(steps.suffix(Self.folded))
         VStack(alignment: .leading, spacing: 0) {
             if shown.count < steps.count {
                 Button("\(steps.count - shown.count) earlier") {
-                    withAnimation(.snappy(duration: 0.2)) { showsAll = true }
+                    withAnimation(ChatMotion.disclosure) { showsAll = true }
                 }
                 .buttonStyle(.pressable)
                 .font(fonts.text)
-                .foregroundStyle(StepColors.link)
+                .foregroundStyle(palette.accent)
                 .padding(.vertical, 3)
             }
             ForEach(shown) { step in
@@ -367,6 +521,7 @@ private struct QuietRows: View {
                     .fadesIn(ifNew: step.id == liveID)
             }
         }
+        #endif
     }
 }
 
@@ -399,18 +554,24 @@ private struct TimelineRow: View {
     private var line: some View {
         let wording = StepWording(step: step, isLive: isLive)
         return HStack(spacing: 8) {
-            Image(systemName: wording.symbol)
+            Image(benchSymbol: wording.symbol)
                 .font(.system(size: 11 * fonts.scale))
                 .foregroundStyle(failed ? StepColors.removed : palette.inkMuted)
                 .frame(width: 14)
             Text(wording.verb)
+                #if os(macOS)
+                .foregroundStyle(isLive ? palette.ink : palette.inkMuted)
+                .fontWeight(isLive ? .medium : .regular)
+                .contentTransition(.opacity)
+                #else
                 .foregroundStyle(palette.inkMuted)
+                #endif
             if let target = wording.target {
                 if let path = wording.path, let openFile {
                     Button(target) { openFile(path) }
                         .buttonStyle(.pressable)
                         .font(fonts.monoSmall)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.code)
                         .help("Open \(path)")
                 } else {
                     Text(target)
@@ -429,11 +590,14 @@ private struct TimelineRow: View {
                 // No icon of its own: the row's symbol has already turned red.
                 Text("Failed").foregroundStyle(StepColors.removed)
             }
+            #if os(macOS)
+            if result?.wasDeclined == true { Text("Stopped").foregroundStyle(palette.inkMuted) }
+            #endif
             if isLive {
                 ProgressView().controlSize(.mini)
             }
             if opens {
-                Image(systemName: "chevron.right")
+                Image(benchSymbol: "chevron.right")
                     .font(.system(size: 8.5 * fonts.scale, weight: .bold))
                     .foregroundStyle(palette.inkMuted.opacity(0.7))
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
@@ -443,7 +607,7 @@ private struct TimelineRow: View {
         .padding(.vertical, 3)
         .contentShape(Rectangle())
         .onTapGesture {
-            if opens { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } }
+            if opens { withAnimation(ChatMotion.disclosure) { isOpen.toggle() } }
         }
         .help(step.detail.map(ShellStep.withoutCD) ?? step.text)
     }
@@ -538,9 +702,19 @@ struct StepWording {
             self.init(symbol: "questionmark.bubble", verb: "Asked you a question")
         case .planApproval:
             self.init(symbol: "list.bullet.clipboard", verb: "Asked you to approve a plan")
+        case .skill:
+            self.init(symbol: "puzzlepiece.extension", verb: isLive ? "Loading skill" : "Loaded skill", target: Self.skillName(detail))
         default:
             self.init(symbol: "wrench.adjustable", verb: step.text)
         }
+    }
+
+    /// The skill's name from a Skill step's detail. A Mac from before
+    /// skills had a line of their own sends the call's input as JSON.
+    static func skillName(_ detail: String?) -> String? {
+        guard let detail, detail.hasPrefix("{") else { return detail }
+        let input = try? JSONSerialization.jsonObject(with: Data(detail.utf8)) as? [String: Any]
+        return input?["skill"] as? String
     }
 
     init(symbol: String, verb: String, target: String? = nil, path: String? = nil) {
@@ -569,7 +743,7 @@ private struct EditRow: View {
     @State private var chosen: Bool?
     @State private var isHovering = false
 
-    /// On a phone the lines stay folded until asked for.
+    /// On a phone, and in Summary, the lines stay folded until asked for.
     private var isOpen: Bool { chosen ?? (isNewest && !collapses) }
 
     private var hasLines: Bool {
@@ -590,7 +764,7 @@ private struct EditRow: View {
         let failure = failure
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: isNewFile ? "doc.badge.plus" : "pencil")
+                Image(benchSymbol: isNewFile ? "doc.badge.plus" : "pencil")
                     .font(.system(size: 11 * fonts.scale, weight: .medium))
                     .foregroundStyle(failure == nil ? palette.ink.opacity(0.75) : StepColors.removed)
                     .frame(width: 14)
@@ -600,7 +774,7 @@ private struct EditRow: View {
                     Button(name) { openFile(path) }
                         .buttonStyle(.pressable)
                         .font(fonts.mono)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.code)
                         .help("Open \(path)")
                 } else {
                     Text(name).font(fonts.mono).foregroundStyle(palette.ink)
@@ -633,22 +807,22 @@ private struct EditRow: View {
             .font(fonts.text)
             .lineLimit(1)
             .stepLine(opens: hasLines, isHovering: $isHovering) {
-                withAnimation(.snappy(duration: 0.2)) { chosen = !isOpen }
+                withAnimation(ChatMotion.disclosure) { chosen = !isOpen }
             }
             .accessibilityLabel("\(isNewFile ? "Wrote" : "Edited") \(name), \(added) added, \(removed) removed")
             .accessibilityValue(hasLines ? (isOpen ? "Showing its lines" : "Lines hidden") : "")
-            if isOpen, hasLines {
+            // Folded away a frame at a time, so when the next step arrives
+            // the chat settles with it. An animation on this row alone
+            // moved only the row: everything around it jumped.
+            Fold(isOpen: isOpen && hasLines) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(edits) { EditLines(step: $0) }
                 }
                 .padding(.leading, 22)
                 .padding(.top, 2)
                 .padding(.bottom, 5)
-                .transition(.opacity)
             }
         }
-        // Folding as the next step arrives is a change of its own.
-        .animation(.snappy(duration: 0.2), value: isNewest)
     }
 }
 
@@ -679,11 +853,11 @@ private struct EditLines: View {
                     let label = "\(hidden) more \(hidden == 1 ? "line" : "lines")"
                     if step.plan != nil {
                         Button(showsAll ? "Show fewer lines" : "Show \(label)") {
-                            withAnimation(.snappy(duration: 0.2)) { showsAll.toggle() }
+                            withAnimation(ChatMotion.disclosure) { showsAll.toggle() }
                         }
                         .buttonStyle(.pressable)
                         .font(fonts.monoSmall)
-                        .foregroundStyle(StepColors.link)
+                        .foregroundStyle(palette.accent)
                         .padding(.horizontal, 10)
                         .padding(.top, 3)
                     } else {
@@ -729,7 +903,7 @@ private struct StepChevron: View {
     let isOpen: Bool
 
     var body: some View {
-        Image(systemName: "chevron.right")
+        Image(benchSymbol: "chevron.right")
             .font(.system(size: 8.5 * fonts.scale, weight: .bold))
             .foregroundStyle(palette.inkMuted.opacity(0.7))
             .rotationEffect(.degrees(isOpen ? 90 : 0))
@@ -821,7 +995,7 @@ private struct CommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "terminal")
+                Image(benchSymbol: "terminal")
                     .font(.system(size: 11 * fonts.scale))
                     .foregroundStyle(failed ? StepColors.removed : palette.ink.opacity(0.75))
                     .frame(width: 14)
@@ -849,7 +1023,7 @@ private struct CommandRow: View {
             .font(fonts.text)
             .lineLimit(1)
             .stepLine(opens: opens, isHovering: $isHovering) {
-                withAnimation(.snappy(duration: 0.2)) { chosen = !isOpen }
+                withAnimation(ChatMotion.disclosure) { chosen = !isOpen }
             }
             .help(step.detail ?? command)
             if isOpen, opens {
@@ -877,15 +1051,15 @@ private struct CommandRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if folds {
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) { showsAll.toggle() }
+                            withAnimation(ChatMotion.disclosure) { showsAll.toggle() }
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: "chevron.right")
+                                Image(benchSymbol: "chevron.right")
                                     .font(.system(size: 8.5 * fonts.scale, weight: .bold))
                                     .rotationEffect(.degrees(showsAll ? 90 : 0))
                                 Text(showsAll ? "Show less" : "Show all \(output.count) lines")
                             }
-                            .foregroundStyle(StepColors.link)
+                            .foregroundStyle(palette.accent)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
@@ -924,7 +1098,7 @@ private struct CommandRow: View {
                     // No icon of its own: the line's symbol has already turned red.
                     Text("Failed").foregroundStyle(StepColors.removed)
                 } else {
-                    Image(systemName: "checkmark")
+                    Image(benchSymbol: "checkmark")
                         .font(.system(size: 9 * fonts.scale, weight: .bold))
                         .foregroundStyle(StepColors.added)
                         .accessibilityLabel("Done")
@@ -997,7 +1171,7 @@ private struct ArtifactCard: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: ArtifactPublish.symbol(for: link?.icon))
+            Image(benchSymbol: ArtifactPublish.symbol(for: link?.icon))
                 .font(.system(size: 14 * fonts.scale, weight: .semibold))
                 .foregroundStyle(palette.accent)
                 .frame(width: 32, height: 32)
@@ -1011,10 +1185,12 @@ private struct ArtifactCard: View {
                     .font(fonts.caption)
                     .foregroundStyle(palette.inkMuted)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
             }
             Spacer(minLength: 8)
             if let link, let url = URL(string: link.url) {
                 Button("Open") { openURL(url) }
+                    .transition(.opacity)
                     .font(fonts.caption.weight(.semibold))
                     .buttonStyle(.pressable)
                     .foregroundStyle(palette.ink)
@@ -1030,6 +1206,8 @@ private struct ArtifactCard: View {
         .padding(.vertical, 9)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.hairline))
+        // "Publishing…" fades into "Published" and its Open button.
+        .animation(ChatMotion.status, value: status)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(status)")
     }
@@ -1038,6 +1216,7 @@ private struct ArtifactCard: View {
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        ClipboardFeedback.copied("Link copied", symbol: "link")
         #else
         UIPasteboard.general.string = text
         #endif
@@ -1061,8 +1240,11 @@ private struct PlanCard: View {
 
     /// In the colors meant for small text: the palette's amber and green
     /// are for fills, and too light to read at this size.
-    private var status: (text: String, color: Color) {
-        guard let result else { return ("Waiting for you", palette.waitingInk) }
+    /// Nil while it waits for an answer: the question card below already
+    /// says so, and saying it here too made the plan read as a second
+    /// thing to deal with.
+    private var status: (text: String, color: Color)? {
+        guard let result else { return nil }
         if result.isError == true || result.wasDeclined { return ("Not approved", palette.inkMuted) }
         return ("Approved", StepColors.added)
     }
@@ -1072,17 +1254,21 @@ private struct PlanCard: View {
         let folds = height > folded + 40
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "list.bullet.clipboard")
+                Image(benchSymbol: "list.bullet.clipboard")
                     .font(.system(size: 12 * fonts.scale, weight: .medium))
                     .foregroundStyle(palette.accent)
                 Text("Plan")
                     .font(fonts.text.weight(.semibold))
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 8)
-                Text(status.text)
-                    .font(fonts.caption.weight(.medium))
-                    .foregroundStyle(status.color)
+                if let status {
+                    Text(status.text)
+                        .font(fonts.caption.weight(.medium))
+                        .foregroundStyle(status.color)
+                        .transition(.opacity)
+                }
             }
+            .animation(ChatMotion.status, value: status?.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.hairline).frame(height: 1) }
@@ -1106,11 +1292,11 @@ private struct PlanCard: View {
                 }
             if folds {
                 Button(isOpen ? "Show Less" : "Show Full Plan") {
-                    withAnimation(.snappy(duration: 0.25)) { isOpen.toggle() }
+                    withAnimation(ChatMotion.dock) { isOpen.toggle() }
                 }
                 .buttonStyle(.pressable)
                 .font(fonts.text.weight(.medium))
-                .foregroundStyle(StepColors.link)
+                .foregroundStyle(palette.accent)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
                 .padding(.top, 2)
@@ -1119,6 +1305,6 @@ private struct PlanCard: View {
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.hairline))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan, \(status.text)")
+        .accessibilityLabel("Plan, \(status?.text ?? "waiting for your answer")")
     }
 }

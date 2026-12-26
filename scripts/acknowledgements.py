@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds Bench/Resources/Acknowledgements.json from the license files of
-everything Bench ships: Sparkle, PostHog, libghostty, and the libraries and fonts
-compiled into libghostty. Run after scripts/build-ghostty.sh or a Sparkle
+everything Bench ships: Sparkle, PostHog, libghostty, the libraries and fonts
+compiled into libghostty, the welcome's DM Sans and the chat's Instrument Sans and
+IBM Plex Mono. Run after scripts/build-ghostty.sh or a Sparkle
 update; the output is committed because vendor/ isn't."""
 import glob, json, os, sys
 
@@ -37,17 +38,19 @@ items = [
     ("Ghostty", "MIT", "https://github.com/ghostty-org/ghostty", os.path.join(ghostty, "LICENSE")),
     ("Sparkle", "MIT", "https://sparkle-project.org", package("Sparkle")),
     ("PostHog", "MIT", "https://github.com/PostHog/posthog-ios", package("posthog-ios")),
-    ("Breakpad", "BSD 3-Clause", "https://chromium.googlesource.com/breakpad/breakpad", find("N-V-__8AALw2uwF_*/LICENSE")),
     ("Dear ImGui", "MIT", "https://github.com/ocornut/imgui", find("N-V-__8AAEbOf*/LICENSE.txt")),
+    ("DM Sans", "SIL Open Font License 1.1", "https://github.com/googlefonts/dm-fonts", os.path.join(root, "Bench", "Resources", "Fonts", "DMSans-OFL.txt")),
+    ("IBM Plex Mono", "SIL Open Font License 1.1", "https://github.com/IBM/plex", os.path.join(root, "Bench", "Resources", "Fonts", "IBMPlexMono-OFL.txt")),
+    ("Instrument Sans", "SIL Open Font License 1.1", "https://github.com/Instrument/instrument-sans", os.path.join(root, "Bench", "Resources", "Fonts", "InstrumentSans-OFL.txt")),
     ("FreeType", "FreeType License", "https://freetype.org", find("N-V-__8AAKLKpwC4*/docs/FTL.TXT")),
     ("glslang", "BSD and others", "https://github.com/KhronosGroup/glslang", find("N-V-__8AABzkUgIS*/LICENSE.txt")),
     ("Highway", "Apache 2.0 or BSD 3-Clause", "https://github.com/google/highway", find("N-V-__8AAGmZhABb*/LICENSE-BSD3")),
     ("JetBrains Mono", "SIL Open Font License 1.1", "https://www.jetbrains.com/lp/mono/", find("N-V-__8AAIC5lw*/OFL.txt")),
+    ("MingCute", "Apache 2.0", "https://www.mingcute.com", os.path.join(root, "scripts", "licenses", "MingCute-LICENSE.txt")),
     ("libpng", "libpng License", "http://www.libpng.org/pub/png/libpng.html", find("N-V-__8AAJrvXQ*/LICENSE")),
     ("libxev", "MIT", "https://github.com/mitchellh/libxev", find("libxev-*/LICENSE")),
     ("Nerd Fonts Symbols", "MIT and SIL Open Font License 1.1", "https://www.nerdfonts.com", find("N-V-__8AAMVLT*/LICENSE")),
     ("Oniguruma", "BSD 2-Clause", "https://github.com/kkos/oniguruma", find("N-V-__8AAHjwMQDB*/COPYING")),
-    ("Sentry Native", "MIT", "https://github.com/getsentry/sentry-native", find("N-V-__8AAPlZGwBE*/LICENSE")),
     ("simdutf", "MIT or Apache 2.0", "https://github.com/simdutf/simdutf", SIMDUTF),
     ("SPIRV-Cross", "Apache 2.0", "https://github.com/KhronosGroup/SPIRV-Cross", find("N-V-__8AANb6pwD7*/LICENSE")),
     ("uucode", "MIT", "https://github.com/jacobsandlund/uucode", find("uucode-*/LICENSE.md")),

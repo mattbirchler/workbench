@@ -15,10 +15,10 @@ protocol TerminalSurfaceDelegate: AnyObject {
     func terminal(_ view: TerminalSurfaceView, didReportProgress active: Bool)
     func terminalRequestedNewTab(_ view: TerminalSurfaceView)
     func terminalDidClose(_ view: TerminalSurfaceView)
-    /// The program ended with an error, so Ghostty is about to show
-    /// "Process exited" and wait for a key. True if the delegate dealt
-    /// with it instead.
-    func terminalChildExited(_ view: TerminalSurfaceView) -> Bool
+    /// The program ended after running for that many seconds, so Ghostty is
+    /// about to show "Process exited" and wait for a key, which closes the
+    /// terminal. True if the delegate dealt with it instead.
+    func terminalChildExited(_ view: TerminalSurfaceView, after seconds: TimeInterval) -> Bool
     /// Clicked, so it has the keyboard now. Only clicks count, not focus
     /// AppKit hands out on its own, like to the first view in a new window.
     func terminalWasClicked(_ view: TerminalSurfaceView)
@@ -29,7 +29,7 @@ protocol TerminalSurfaceDelegate: AnyObject {
 extension TerminalSurfaceDelegate {
     func terminalWasClicked(_ view: TerminalSurfaceView) {}
     func terminalRequestedOtherPane(_ view: TerminalSurfaceView) -> Bool { false }
-    func terminalChildExited(_ view: TerminalSurfaceView) -> Bool { false }
+    func terminalChildExited(_ view: TerminalSurfaceView, after seconds: TimeInterval) -> Bool { false }
 }
 
 /// An AppKit view hosting one libghostty surface (one shell process).
@@ -38,6 +38,9 @@ final class TerminalSurfaceView: NSView {
     weak var delegate: TerminalSurfaceDelegate?
     private(set) var surface: ghostty_surface_t?
     var cellSize: NSSize = .zero
+    /// The link libghostty has under the pointer: an OSC 8 link, or any
+    /// link while ⌘ is held. nil otherwise.
+    var hoveredLink: URL?
 
     private var markedText = NSMutableAttributedString()
     private var keyTextAccumulator: [String]?
@@ -168,6 +171,10 @@ final class TerminalSurfaceView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // Taking a focused terminal out of the window (as a tab moves into
+        // a split) skips resignFirstResponder, so it would go on thinking it
+        // had the keyboard and take Cmd+V from the side that does.
+        if focused, window?.firstResponder !== self { setFocused(false) }
         updateContentScale()
         updateSurfaceSize()
         updateColorScheme()
@@ -180,15 +187,26 @@ final class TerminalSurfaceView: NSView {
 
     private var lastColorScheme: ghostty_color_scheme_e?
 
-    /// Tells Ghostty whether macOS is in light or dark mode, so a config like
-    /// `theme = light:Rose Pine Dawn,dark:Rose Pine` follows the system.
-    /// Background tabs catch up when they're shown again.
+    /// Tells Ghostty whether Workbench is in light or dark mode (the Mac's,
+    /// or the choice in Settings), so a config like
+    /// `theme = light:Rose Pine Dawn,dark:Rose Pine` follows it. Background
+    /// tabs catch up when they're shown again.
+    ///
+    /// The app's appearance, not this view's: the window takes its look
+    /// from the theme, so going by the view would have the theme decide
+    /// which theme Ghostty picks.
     func updateColorScheme() {
         guard let surface else { return }
-        let scheme = effectiveAppearance.isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT
+        let scheme = NSApp.effectiveAppearance.isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT
         guard scheme != lastColorScheme else { return }
         lastColorScheme = scheme
         ghostty_surface_set_color_scheme(surface, scheme)
+    }
+
+    /// Every open terminal, told the app went light or dark.
+    static func updateColorSchemes() {
+        let views = live.withLock { $0.values.compactMap(\.view) }
+        views.forEach { $0.updateColorScheme() }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -340,6 +358,49 @@ final class TerminalSurfaceView: NSView {
         if !sendButton(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseUp(with: event) }
     }
 
+    /// Right-clicking a web link offers Open With. Anywhere else there's
+    /// no menu, as before, and programs that read the mouse get the click.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let url = hoveredLink.flatMap({ WebLinks.isWebLink($0) ? $0 : nil }) ?? link(at: event) else { return nil }
+        return WebLinks.menu(for: url)
+    }
+
+    /// The link written in the text under the pointer, if any.
+    private func link(at event: NSEvent) -> URL? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        let scale = window?.backingScaleFactor ?? 2
+        guard size.cell_width_px > 0, size.cell_height_px > 0, size.columns > 0 else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        // The grid sits inside a little padding: half the leftover space,
+        // at most Ghostty's default of 2 points.
+        let padX = min(2 * scale, Double(Int(size.width_px) - Int(size.columns) * Int(size.cell_width_px)) / 2)
+        let padY = min(2 * scale, Double(Int(size.height_px) - Int(size.rows) * Int(size.cell_height_px)) / 2)
+        let column = Int(((point.x * scale - max(0, padX)) / Double(size.cell_width_px)).rounded(.down))
+        let row = Int((((frame.height - point.y) * scale - max(0, padY)) / Double(size.cell_height_px)).rounded(.down))
+        guard row >= 0, row < Int(size.rows), column >= 0 else { return nil }
+        guard let current = viewportRow(row) else { return nil }
+        let rows = (previous: row > 0 ? viewportRow(row - 1) : nil,
+                    current: current,
+                    next: row + 1 < Int(size.rows) ? viewportRow(row + 1) : nil)
+        return TerminalLinks.url(rows: rows, columns: Int(size.columns), at: column)
+    }
+
+    /// One row of what's on screen, counting from the top.
+    private func viewportRow(_ row: Int) -> String? {
+        guard let surface else { return nil }
+        let y = UInt32(row)
+        let selection = ghostty_selection_s(
+            top_left: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: y),
+            bottom_right: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
+                                          x: UInt32(max(0, Int(ghostty_surface_size(surface).columns) - 1)), y: y),
+            rectangle: false)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return String(cString: text.text).trimmingCharacters(in: .newlines)
+    }
+
     override func otherMouseDown(with event: NSEvent) {
         if event.buttonNumber == 2 { sendButton(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_MIDDLE, event) }
     }
@@ -488,7 +549,9 @@ final class TerminalSurfaceView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.type == .keyDown, focused else { return false }
+        // Every view in the window is offered key equivalents, not just the
+        // first responder, so only the terminal that has the keyboard acts.
+        guard event.type == .keyDown, focused, window?.firstResponder === self else { return false }
 
         var bindingFlags: ghostty_binding_flags_e?
         if let surface {

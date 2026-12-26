@@ -56,4 +56,31 @@ struct SlashCommandLibraryTests {
         #expect(names.contains("team-skills:pr-review"))
         #expect(names.contains("team-skills:deploy"))
     }
+
+    /// Skills and commands kept in another folder, with `~/.claude/skills`
+    /// and `~/.claude/commands` as links to it, still show up. So does a
+    /// single skill that's a link, under the link's name.
+    @Test func findsSkillsAndCommandsBehindLinks() throws {
+        let base = try folder()
+        let home = base.appendingPathComponent("claude")
+        let project = base.appendingPathComponent("project")
+        let kept = base.appendingPathComponent("kept")
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+
+        try skill("voice", in: kept.appendingPathComponent("skills"))
+        try write("---\ndescription: Frames things\n---\nBody\n",
+                  to: base.appendingPathComponent("elsewhere/framer-src/SKILL.md"))
+        try fm.createSymbolicLink(at: kept.appendingPathComponent("skills/framer"),
+                                  withDestinationURL: base.appendingPathComponent("elsewhere/framer-src"))
+        try write("Ship it\n", to: kept.appendingPathComponent("commands/git/ship.md"))
+        try fm.createSymbolicLink(at: home.appendingPathComponent("skills"),
+                                  withDestinationURL: kept.appendingPathComponent("skills"))
+        try fm.createSymbolicLink(at: home.appendingPathComponent("commands"),
+                                  withDestinationURL: kept.appendingPathComponent("commands"))
+
+        let names = SlashCommandLibrary.find(projectPath: project.path, home: home).map(\.name)
+        #expect(names.contains("voice"))
+        #expect(names.contains("framer"))
+        #expect(names.contains("git:ship"))
+    }
 }

@@ -39,7 +39,9 @@ final class GhosttyRuntime {
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in
             MainActor.assumeIsolated {
                 guard let app = GhosttyRuntime.shared.app else { return }
+                AppearanceSweep.colorsWillChange()
                 Self.applyColorScheme(to: app)
+                TerminalSurfaceView.updateColorSchemes()
                 // A built-in theme has a light and a dark version; reload to
                 // swap them when the Mac's appearance changes.
                 if TerminalTheme.shared.source == .builtIn { GhosttyRuntime.shared.reloadConfig() }
@@ -234,6 +236,7 @@ final class GhosttyRuntime {
     /// changes.
     func reloadConfig() {
         guard let app, let fresh = Self.loadConfig() else { return }
+        AppearanceSweep.colorsWillChange()
         ghostty_app_update_config(app, fresh)
         TerminalTheme.shared.update(from: fresh)
         if let old = config { ghostty_config_free(old) }
@@ -310,7 +313,8 @@ final class GhosttyRuntime {
 
         case GHOSTTY_ACTION_PROGRESS_REPORT:
             guard let view else { return false }
-            let active = action.action.progress_report.state != GHOSTTY_PROGRESS_STATE_REMOVE
+            let state = action.action.progress_report.state
+            let active = state == GHOSTTY_PROGRESS_STATE_SET || state == GHOSTTY_PROGRESS_STATE_INDETERMINATE
             view.delegate?.terminal(view, didReportProgress: active)
 
         case GHOSTTY_ACTION_MOUSE_SHAPE:
@@ -337,6 +341,15 @@ final class GhosttyRuntime {
             // link asks where to open it, and that waits for an answer.
             Task { @MainActor in ArtifactLinks.open(url) }
 
+        case GHOSTTY_ACTION_MOUSE_OVER_LINK:
+            // Remembered for the right-click menu.
+            let link = action.action.mouse_over_link
+            var url: URL?
+            if let ptr = link.url, link.len > 0 {
+                url = String(data: Data(bytes: ptr, count: Int(link.len)), encoding: .utf8).flatMap(URL.init(string:))
+            }
+            view?.hoveredLink = url
+
         case GHOSTTY_ACTION_NEW_TAB:
             guard let view else { return false }
             view.delegate?.terminalRequestedNewTab(view)
@@ -353,7 +366,7 @@ final class GhosttyRuntime {
         case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
             // Returning false lets libghostty show its own "process exited" text.
             guard let view else { return false }
-            return view.delegate?.terminalChildExited(view) ?? false
+            return view.delegate?.terminalChildExited(view, after: Double(action.action.child_exited.timetime_ms) / 1000) ?? false
 
         case GHOSTTY_ACTION_CONFIG_CHANGE:
             // Sent with the config actually in use, including after a
@@ -364,7 +377,7 @@ final class GhosttyRuntime {
             return true
 
         case GHOSTTY_ACTION_COLOR_CHANGE, GHOSTTY_ACTION_RENDERER_HEALTH,
-             GHOSTTY_ACTION_SCROLLBAR, GHOSTTY_ACTION_SELECTION_CHANGED, GHOSTTY_ACTION_MOUSE_OVER_LINK,
+             GHOSTTY_ACTION_SCROLLBAR, GHOSTTY_ACTION_SELECTION_CHANGED,
              GHOSTTY_ACTION_COMMAND_FINISHED, GHOSTTY_ACTION_KEY_SEQUENCE,
              GHOSTTY_ACTION_KEY_TABLE, GHOSTTY_ACTION_SECURE_INPUT, GHOSTTY_ACTION_INITIAL_SIZE,
              GHOSTTY_ACTION_SIZE_LIMIT:

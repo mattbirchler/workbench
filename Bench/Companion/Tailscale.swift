@@ -53,11 +53,13 @@ nonisolated enum Tailscale {
     /// path it's under: "" for the root, or "/bench" when something else
     /// already serves the root. Only devices on the tailnet can reach it.
     /// Never replaces anything Bench didn't set up.
-    static func serve(host: String, port: UInt16) async throws -> String {
+    static func serve(host: String, port: UInt16, httpsPort: UInt16 = TailscaleServeConfig.defaultPort) async throws -> String {
         let mine = "http://localhost:\(port)"
-        let publication = await config().publication(host: host, proxy: mine)
+        let publication = await config().publication(host: host, proxy: mine, port: httpsPort)
         guard !publication.isAlreadyPublished else { return publication.path }
-        let args = publication.path.isEmpty ? ["serve", "--bg", mine] : ["serve", "--bg", "--set-path", publication.path, mine]
+        var args = ["serve", "--bg", "--https=\(httpsPort)"]
+        if !publication.path.isEmpty { args += ["--set-path", publication.path] }
+        args.append(mine)
         let output: String
         do {
             output = try await run(args)
@@ -66,7 +68,7 @@ nonisolated enum Tailscale {
         }
         // When the tailnet hasn't turned HTTPS on, the tool can print a link
         // and exit successfully without having changed anything.
-        guard await config().serves(publication, host: host, proxy: mine) else {
+        guard await config().serves(publication, host: host, proxy: mine, port: httpsPort) else {
             throw httpsNeeded(toolOutput: output)
         }
         return publication.path
@@ -121,16 +123,18 @@ nonisolated enum Tailscale {
 
     /// Removes only the Serve paths that point at Bench's port. Entries left
     /// under a Mac's old name stay: the tool can only change the current
-    /// name's, and they do nothing.
-    static func stopServing(port: UInt16) async throws {
-        guard let host = await hostName() else { return }
+    /// name's, and they do nothing. Throws when Tailscale can't be asked, so
+    /// nobody takes that for the paths being gone.
+    static func stopServing(port: UInt16, httpsPort: UInt16 = TailscaleServeConfig.defaultPort) async throws {
+        guard let host = await hostName() else { throw Failure(message: "Tailscale isn't running or signed in.") }
         let mine = "http://localhost:\(port)"
-        for path in await config().paths(host: host, proxy: mine) {
-            _ = try await run(["serve", "--https=443", "--set-path", path, "off"])
+        let config = TailscaleServeConfig(statusJSON: Data(try await run(["serve", "status", "--json"]).utf8))
+        for path in config.paths(host: host, proxy: mine, port: httpsPort) {
+            _ = try await run(["serve", "--https=\(httpsPort)", "--set-path", path, "off"])
         }
     }
 
-    /// What Serve proxies on this Mac's port 443.
+    /// What Serve proxies on this Mac, on every HTTPS port.
     static func config() async -> TailscaleServeConfig {
         guard let json = try? await run(["serve", "status", "--json"]) else { return TailscaleServeConfig() }
         return TailscaleServeConfig(statusJSON: Data(json.utf8))

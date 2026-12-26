@@ -5,32 +5,243 @@ import WidgetKit
 // The dashboard's drawing, apart from the Live Activity that shows it, so
 // the app can draw the same thing (a debug build does, to look it over).
 
-/// The lock screen view: a header, then one row per session.
+/// The lock screen view: the Mac's name, then whatever needs you on a
+/// card of its own with its question, then a line per other session, as
+/// many as fit, with a count of the rest.
 struct DashboardRoster: View {
     @Environment(\.dashboardLook) private var look
     let macName: String
     let state: DashboardAttributes.ContentState
     let isStale: Bool
 
+    private var waiting: DashboardRow? { state.rows.first(where: \.needsYou) }
+    private var others: [DashboardRow] { state.rows.filter { $0.id != waiting?.id } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(macName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                DashboardSummary(state: state, isStale: isStale)
+        roster(rows: min(others.count, rowsShown))
+            .foregroundStyle(look.ink)
+    }
+
+    /// The Lock Screen gives a Live Activity about 160 points of height,
+    /// and what doesn't fit is cut off. The header and four lines fill it;
+    /// with the card, two lines fit beside a short question and one beside
+    /// a question long enough to wrap.
+    private var rowsShown: Int {
+        guard let waiting else { return DashboardActivity.maxRows }
+        return waiting.text.count <= Self.oneLineQuestion ? 2 : 1
+    }
+
+    /// About as many characters of question as fit on one line of the card.
+    static let oneLineQuestion = 34
+
+    private func roster(rows shown: Int) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            header(hidden: others.count - shown + state.more)
+            if let waiting {
+                DashboardWaitingCard(row: waiting)
+            }
+            ForEach(others.prefix(shown)) { row in
+                DashboardLine(row: row)
             }
             if state.rows.isEmpty {
                 DashboardNothing()
-            } else {
-                ForEach(Array(state.rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { Divider().overlay(look.ink.opacity(0.12)) }
-                    DashboardRowView(row: row, showsText: true)
+            }
+        }
+    }
+
+    private func header(hidden: Int) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(macName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(look.muted)
+            Spacer(minLength: 8)
+            if isStale {
+                Text("Mac not updating")
+            } else if hidden > 0 {
+                Text("+\(hidden) more")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(look.muted)
+        .lineLimit(1)
+    }
+}
+
+extension DashboardRow {
+    /// Waiting on you, for an answer or for a look.
+    var needsYou: Bool { [.waiting, .attention].contains(kind) }
+}
+
+/// A session that needs you: its question, on a card tinted for waiting.
+struct DashboardWaitingCard: View {
+    @Environment(\.dashboardLook) private var look
+    let row: DashboardRow
+    /// Lines for the question.
+    var lines = 2
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        HStack(alignment: .top, spacing: 9) {
+            DashboardStatusDot(activity: row.activity, size: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(row.project).fontWeight(.semibold)
+                    Text("needs you").foregroundStyle(look.waitingInk)
+                    Spacer(minLength: 4)
+                    DashboardTimer(since: row.since)
                 }
+                .font(.footnote)
+                .lineLimit(1)
+                Text(row.text)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(lines)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(look.waiting.opacity(0.16), in: shape)
+        .overlay(shape.strokeBorder(look.waiting.opacity(0.4), lineWidth: 1))
+    }
+}
+
+/// A session on one line: how it stands, its project, what it's doing,
+/// and its checklist or how long it's been at it.
+struct DashboardLine: View {
+    @Environment(\.dashboardLook) private var look
+    let row: DashboardRow
+
+    var body: some View {
+        HStack(spacing: 9) {
+            DashboardStatusDot(activity: row.activity, size: 22)
+                .padding(.leading, 10)
+            HStack(spacing: 5) {
+                Text(row.project)
+                    .fontWeight(.semibold)
+                    .layoutPriority(1)
+                Text(row.text)
+                    .foregroundStyle(row.needsYou ? look.waitingInk : look.muted)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 4)
+            trailing
+        }
+        .font(.footnote)
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if row.kind == .done {
+            Group {
+                switch row.checks {
+                case "passing": Label("Checks pass", benchSymbol: "checkmark.seal.fill").foregroundStyle(look.color(for: "done"))
+                case "failing": Label("Checks fail", benchSymbol: "xmark.seal.fill").foregroundStyle(.red)
+                case "pending": Text("Checks running").foregroundStyle(look.muted)
+                default: Text("Done").foregroundStyle(look.muted)
+                }
+            }
+            .font(.caption.weight(.medium))
+            .labelStyle(.titleAndIcon)
+            .lineLimit(1)
+            .fixedSize()
+        } else if let done = row.stepsDone, let total = row.stepsTotal, total > 0, !row.needsYou {
+            DashboardSteps(done: done, total: total, tint: look.color(for: row.activity))
+        } else {
+            DashboardTimer(since: row.since)
+        }
+    }
+}
+
+/// How long it's been at it, counting up.
+struct DashboardTimer: View {
+    @Environment(\.dashboardLook) private var look
+    let since: Date?
+
+    var body: some View {
+        if let since {
+            Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(look.muted)
+                .multilineTextAlignment(.trailing)
+                // Room for an hour and more: "1:02:33".
+                .frame(width: 50, alignment: .trailing)
+        }
+    }
+}
+
+/// How a session stands, as its mark on a soft disc of its color.
+struct DashboardStatusDot: View {
+    @Environment(\.dashboardLook) private var look
+    let activity: String
+    let size: CGFloat
+
+    var body: some View {
+        DashboardGlyph(activity: activity, size: size * 0.6, filled: false)
+            .frame(width: size, height: size)
+            .background(look.color(for: activity).opacity(0.2), in: Circle())
+    }
+}
+
+/// The expanded Dynamic Island: whatever needs you and its question, or
+/// else the first session at work, then how many are in each state.
+struct DashboardIslandSummary: View {
+    @Environment(\.dashboardLook) private var look
+    let macName: String
+    let state: DashboardAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let row = state.rows.first {
+                HStack(alignment: .top, spacing: 10) {
+                    DashboardStatusDot(activity: row.activity, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(row.needsYou ? "\(row.project) needs you" : row.project)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            DashboardTimer(since: row.since)
+                        }
+                        Text(row.text)
+                            .font(.footnote)
+                            .foregroundStyle(look.muted)
+                            .lineLimit(row.needsYou ? 2 : 1)
+                        if !row.needsYou, let done = row.stepsDone, let total = row.stepsTotal, total > 0 {
+                            DashboardSteps(done: done, total: total, tint: look.color(for: row.activity), width: nil)
+                                .padding(.top, 4)
+                        }
+                    }
+                }
+            } else {
+                DashboardNothing()
+            }
+            HStack(spacing: 12) {
+                count("working", state.working, "working")
+                // The first line already says so when one is waiting.
+                if !(state.rows.first?.needsYou ?? false) || state.waiting > 1 {
+                    count("waiting", state.waiting, state.waiting == 1 ? "needs you" : "need you")
+                }
+                count("done", state.done, "done")
+                Spacer(minLength: 4)
+                Text(isStale ? "Mac not updating" : macName)
+                    .font(.caption)
+                    .foregroundStyle(look.muted)
+                    .lineLimit(1)
             }
         }
         .foregroundStyle(look.ink)
+    }
+
+    @ViewBuilder
+    private func count(_ activity: String, _ count: Int, _ words: String) -> some View {
+        if count > 0 {
+            HStack(spacing: 4) {
+                DashboardGlyph(activity: activity, size: 12)
+                Text("\(count) \(words)").font(.caption)
+            }
+            .fixedSize()
+        }
     }
 }
 
@@ -39,6 +250,7 @@ struct DashboardSummary: View {
     @Environment(\.dashboardLook) private var look
     let state: DashboardAttributes.ContentState
     let isStale: Bool
+    var font = Font.caption
 
     var body: some View {
         Group {
@@ -52,7 +264,7 @@ struct DashboardSummary: View {
                 }
             }
         }
-        .font(.caption)
+        .font(font)
         .lineLimit(1)
     }
 
@@ -129,6 +341,8 @@ struct DashboardSteps: View {
     let tint: Color
     /// How wide the segments are together, or nil to fill the space.
     var width: CGFloat? = 34
+    var height: CGFloat = 4
+    var textSize: CGFloat = 10
 
     private static let segmentLimit = 8
 
@@ -150,10 +364,10 @@ struct DashboardSteps: View {
                         }
                 }
             }
-            .frame(width: width, height: 4)
+            .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil)
             Text("\(done)/\(total)")
-                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: textSize, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tint)
                 .fixedSize()
         }
@@ -166,7 +380,7 @@ struct DashboardNothing: View {
     @Environment(\.dashboardLook) private var look
 
     var body: some View {
-        Text("DashboardNothing running right now")
+        Text("Nothing running right now")
             .font(.footnote)
             .foregroundStyle(look.muted)
     }
@@ -193,17 +407,19 @@ struct DashboardGlyph: View {
     @Environment(\.dashboardLook) private var look
     let activity: String
     let size: CGFloat
+    /// False for a bare check, on a disc of its own (DashboardStatusDot).
+    var filled = true
 
     var body: some View {
         let color = look.color(for: activity)
         switch activity {
         case "waiting", "attention":
-            Image(systemName: "hand.raised.fill")
+            Image(benchSymbol: "hand.raised.fill")
                 .font(.system(size: size * 0.85, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: size, height: size)
         case "done":
-            Image(systemName: "checkmark.circle.fill")
+            Image(benchSymbol: filled ? "checkmark.circle.fill" : "checkmark")
                 .font(.system(size: size * 0.95, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: size, height: size)
@@ -474,7 +690,7 @@ struct StatusCircular: View {
     var body: some View {
         let headline = state.map(StatusHeadline.init)
         VStack(spacing: 0) {
-            Image(systemName: symbol(headline?.activity))
+            Image(benchSymbol: symbol(headline?.activity))
                 .font(.system(size: 13, weight: .semibold))
             if let count = headline?.count {
                 Text("\(count)")

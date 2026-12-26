@@ -3,8 +3,9 @@ import Foundation
 // bench-session: keeps Workbench's terminal sessions running while the
 // app quits and relaunches, as for an update.
 //
-//   bench-session serve --socket <path>
-//       The keeper. Workbench starts it; it ends once no sessions are left.
+//   bench-session serve --socket <path> [--app <path>]
+//       The keeper. Workbench starts it, naming its own executable; it ends
+//       once no sessions are left.
 //   bench-session attach --socket <path> --tab <id> -- <shell command>
 //       A tab's relay. Ghostty runs this in place of the shell.
 
@@ -34,6 +35,7 @@ func usage() -> Never {
 guard let socket = options["socket"] else { usage() }
 switch mode {
 case "serve":
+    keeperApp = options["app"]
     Keeper(socketPath: socket).run()
 case "attach":
     guard let tab = options["tab"] else { usage() }

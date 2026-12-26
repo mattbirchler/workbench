@@ -88,14 +88,18 @@ struct PermissionButtons: View {
                 Button { choose(false) } label: { Text("Deny") }
                     .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.ink.opacity(0.1), ink: PhoneTheme.ink, compact: compact))
                     .frame(maxWidth: compact ? 96 : 120)
+                    // Escape denies and Return allows, as in the terminal.
+                    // Not from a list row, where several could be up.
+                    .keyboardShortcut(compact ? nil : .cancelAction)
                 Button { choose(true) } label: { Text("Allow") }
-                    .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.palette.done, ink: .white, compact: compact))
+                    .buttonStyle(AnswerButtonStyle(fill: PhoneTheme.accent, ink: PhoneTheme.onAccent, compact: compact))
+                    .keyboardShortcut(compact ? nil : .defaultAction)
             }
             .opacity(chosen == nil ? 1 : 0)
             .disabled(chosen != nil)
             .accessibilityHidden(chosen != nil)
             if let chosen {
-                Label(chosen ? "Allowed" : "Denied", systemImage: chosen ? "checkmark.circle.fill" : "xmark.circle.fill")
+                Label(chosen ? "Allowed" : "Denied", benchSymbol: chosen ? "checkmark.circle.fill" : "xmark.circle.fill")
                     .font((compact ? Font.subheadline : .body).weight(.semibold))
                     .foregroundStyle(chosen ? PhoneTheme.palette.done : PhoneTheme.inkMuted)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -134,7 +138,7 @@ struct AnswerButtonStyle: ButtonStyle {
             .font((compact ? Font.subheadline : .body).weight(.semibold))
             .foregroundStyle(ink)
             .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: compact ? 38 : 46)
+            .frame(maxWidth: .infinity, minHeight: compact ? 38 : 50)
             .background(fill, in: Capsule())
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
@@ -165,7 +169,7 @@ struct QuickAnswers: View {
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if chosen == index {
-                            Image(systemName: "checkmark.circle.fill")
+                            Image(benchSymbol: "checkmark.circle.fill")
                                 .foregroundStyle(PhoneTheme.palette.done)
                                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
                         }

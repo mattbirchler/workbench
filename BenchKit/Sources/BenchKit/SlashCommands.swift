@@ -75,6 +75,11 @@ public struct SlashCommand: Codable, Sendable, Hashable, Identifiable {
         .init(name: "usage", description: "See your plan's limits and what you've used", source: .builtIn, opensInTerminal: true),
     ]
 
+    /// Workbench's own command for moving a conversation to another agent.
+    /// Offered only in this Mac's chats, and only when another agent is.
+    public static let handoff = SlashCommand(name: "handoff", description: "Continue this conversation with another agent in a new tab",
+                                             argumentHint: "<agent>", source: .builtIn)
+
     /// The commands matching what's typed after the slash: names that
     /// start with it first, then names with a word starting with it, then
     /// names that contain it. Nil when the text isn't a command being
@@ -106,6 +111,10 @@ public enum ChatCommand: Equatable, Sendable {
     /// Claude Code write the conversation there. With a file named,
     /// Claude Code needs no dialog.
     case export
+    /// `/handoff`, Workbench's own: moves the conversation to a new tab
+    /// running another agent. Carries the agent's name, as typed, or
+    /// nothing when none was.
+    case handoff(String)
 
     /// True for one the chat does itself rather than sending to Claude Code.
     public var runsInChat: Bool { self != .prints }
@@ -119,6 +128,7 @@ public enum ChatCommand: Equatable, Sendable {
         case "status": self = .status
         case "help": self = .help
         case "export" where arguments.isEmpty: self = .export
+        case "handoff": self = .handoff(arguments)
         default: return nil
         }
     }

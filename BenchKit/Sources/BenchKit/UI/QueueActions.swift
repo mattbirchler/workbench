@@ -86,7 +86,7 @@ public struct QueuedCaption: View {
     }
 
     private var label: some View {
-        Label("Queued. The agent reads it after this step.", systemImage: "clock")
+        Label("Queued. The agent reads it after this step.", benchSymbol: "clock")
             .foregroundStyle(palette.inkMuted)
     }
 
@@ -118,10 +118,10 @@ private struct QueuedMenu: ViewModifier {
         if let actions, turn.isQueued {
             content.contextMenu {
                 if let sendNow = actions.sendNow {
-                    Button("Send Now", systemImage: "arrow.up.circle", action: sendNow)
+                    Button("Send Now", benchSymbol: "arrow.up.circle", action: sendNow)
                 }
-                Button("Edit", systemImage: "pencil") { actions.edit(turn) }
-                Button("Remove", systemImage: "trash", role: .destructive) { actions.remove(turn) }
+                Button("Edit", benchSymbol: "pencil") { actions.edit(turn) }
+                Button("Remove", benchSymbol: "trash", role: .destructive) { actions.remove(turn) }
             }
         } else {
             content

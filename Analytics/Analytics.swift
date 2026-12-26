@@ -63,6 +63,7 @@ enum Analytics {
         // Mac: everyday use.
         case projectAdded = "project_added"
         case claudeTabOpened = "claude_tab_opened"
+        case agentHandoff = "agent_handoff"
         case claudeAccountsFound = "claude_accounts_found"
         case claudeAccountAdded = "claude_account_added"
         case claudeAccountChosen = "claude_account_chosen"
@@ -72,8 +73,13 @@ enum Analytics {
         /// menu, command_bar, menu_bar or notification).
         case overviewOpened = "overview_opened"
         case artifactOpened = "artifact_opened"
+        /// A project was moved into a window of its own.
+        case projectWindowOpened = "project_window_opened"
         case artifactTargetChosen = "artifact_target_chosen"
         case agentStarted = "agent_started"
+        /// Someone who updated was asked for Summary or Detailed (property
+        /// `style`).
+        case codeChangesStyleChosen = "code_changes_style_chosen"
         case agentRemoved = "agent_removed"
         case diffCommentAdded = "diff_comment_added"
         case iphoneEnabled = "iphone_enabled"
@@ -102,6 +108,10 @@ enum Analytics {
         case questionAnswered = "question_answered"
         case notificationOpened = "notification_opened"
         case notificationAnswered = "notification_answered"
+        /// A Mac dev server opened in the phone's browser (properties
+        /// `from`: menu, project, details, link or run; `path`: local or
+        /// tailscale).
+        case previewOpened = "preview_opened"
     }
 
     private static var started = false

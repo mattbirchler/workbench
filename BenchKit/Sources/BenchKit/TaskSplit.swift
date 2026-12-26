@@ -21,14 +21,20 @@ public struct DraftTask: Identifiable, Codable, Sendable, Hashable {
     public var prompt: String
     public var source: String
     public var branch: String
+    /// One of your Linear tickets, when the request named it ("do
+    /// ENG-412"). The agent then starts from the ticket, on its branch,
+    /// with the prompt added under it.
+    public var ticket: LinearIssue?
 
-    public init(id: UUID = UUID(), projectID: UUID? = nil, unsure: String? = nil, prompt: String = "", source: String = "", branch: String = "") {
+    public init(id: UUID = UUID(), projectID: UUID? = nil, unsure: String? = nil, prompt: String = "", source: String = "", branch: String = "",
+                ticket: LinearIssue? = nil) {
         self.id = id
         self.projectID = projectID
         self.unsure = unsure
         self.prompt = prompt
         self.source = source
         self.branch = branch
+        self.ticket = ticket
     }
 }
 
@@ -102,13 +108,7 @@ public enum TaskSplit {
         return tasks.map { task in
             guard let project = task.projectID else { return task }
             var task = task
-            let base = task.branch.trimmingCharacters(in: .whitespacesAndNewlines)
-            var name = base
-            var n = 2
-            while used[project, default: []].contains(name) {
-                name = "\(base)-\(n)"
-                n += 1
-            }
+            let name = BranchNames.unused(task.branch, taken: used[project, default: []])
             used[project, default: []].insert(name)
             task.branch = name
             return task

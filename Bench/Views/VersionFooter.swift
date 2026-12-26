@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The build you're running, in small type at the foot of the sidebar, so
 /// telling one build from another never means opening Settings. Click goes
-/// to Settings › Updates, where What's New and Check for Updates live.
+/// to Settings › Setup & Updates, where What's New and Check for Updates live.
 struct VersionFooter: View {
     @Environment(AppStore.self) private var store
     @State private var hovering = false
@@ -11,7 +11,7 @@ struct VersionFooter: View {
 
     var body: some View {
         Button {
-            store.settingsSection = .updates
+            store.settingsSection = .setup
         } label: {
             Text(version.footer)
                 .font(.ui(size: 10, weight: .medium))

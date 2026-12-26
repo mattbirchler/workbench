@@ -97,7 +97,7 @@ final class RemoteFileDrafts {
     }
 
     private func explain(_ file: File, problem: String) {
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.alertStyle = .warning
         alert.messageText = "Couldn't save \(file.name)"
         alert.informativeText = problem
@@ -110,7 +110,7 @@ final class RemoteFileDrafts {
     func confirmLosing(_ files: [File], quitting: Bool = false) -> Bool {
         let unsaved = files.filter(isEdited)
         guard !unsaved.isEmpty else { return true }
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.alertStyle = .warning
         let place = macs?.name(for: unsaved[0].host) ?? "another Mac"
         if unsaved.count == 1 {

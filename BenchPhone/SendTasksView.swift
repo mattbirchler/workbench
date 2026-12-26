@@ -11,6 +11,8 @@ struct SendTasksView: View {
     private enum Step { case write, splitting, review, starting }
 
     @State private var step = Step.write
+    /// What was typed in the home bar, to start from.
+    var seed = ""
     @State private var message = ""
     @State private var tasks: [DraftTask] = []
     @State private var projects: [SplitProject] = []
@@ -56,7 +58,10 @@ struct SendTasksView: View {
             }
             .interactiveDismissDisabled(step == .starting)
         }
-        .onAppear { messageFocused = true }
+        .onAppear {
+            if message.isEmpty, !seed.isEmpty { message = seed }
+            messageFocused = true
+        }
         .onDisappear { client.clearTaskSplit() }
         .onChange(of: client.taskSplit) { _, result in
             guard step == .splitting, let result else { return }
@@ -208,7 +213,7 @@ struct SendTasksView: View {
                 Text(ToolWording.oneLine(message))
                     .lineLimit(2)
             } icon: {
-                Image(systemName: "text.bubble")
+                Image(benchSymbol: "text.bubble")
             }
             .font(.subheadline)
             .foregroundStyle(PhoneTheme.inkMuted)
@@ -242,7 +247,7 @@ struct SendTasksView: View {
         Button {
             withAnimation(.snappy) { tasks.append(DraftTask()) }
         } label: {
-            Label("Add a Task", systemImage: "plus")
+            Label("Add a Task", benchSymbol: "plus")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(PhoneTheme.inkMuted)
                 .touchArea(vertical: 12)
@@ -297,7 +302,7 @@ private struct TaskCard: View {
                 Spacer(minLength: 8)
                 if wide { branchField.frame(maxWidth: 240) }
                 Button(action: remove) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(PhoneTheme.inkMuted)
                         .frame(width: 32, height: 32)
@@ -328,6 +333,16 @@ private struct TaskCard: View {
                     .foregroundStyle(PhoneTheme.ink)
                     .focused($focus, equals: .prompt)
                 if !wide { branchField }
+                if let ticket = task.ticket {
+                    Label {
+                        Text(verbatim: "Starts from \(ticket.identifier): \(ticket.title)")
+                            .lineLimit(2)
+                    } icon: {
+                        Image(benchSymbol: "ticket")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                }
                 TaskSourceLine(source: task.source)
                     .font(.footnote)
             }
@@ -360,7 +375,7 @@ private struct TaskCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(needsProject ? PhoneTheme.waiting : PhoneTheme.ink)
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
+                Image(benchSymbol: "chevron.up.chevron.down")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(PhoneTheme.inkMuted)
             }
@@ -372,7 +387,7 @@ private struct TaskCard: View {
 
     private var branchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
+            Image(benchSymbol: "arrow.triangle.branch")
                 .font(.caption)
                 .foregroundStyle(PhoneTheme.inkMuted)
             TextField("feat/my-change", text: $task.branch)
@@ -435,7 +450,7 @@ private struct ProjectIconGrid: View {
     }
 }
 
-private extension View {
+extension View {
     /// A surface with a hairline edge and no shadow.
     func flatCard(outline: Color, width: CGFloat = 1) -> some View {
         background(PhoneTheme.surface)

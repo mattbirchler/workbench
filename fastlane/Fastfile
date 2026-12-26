@@ -29,16 +29,16 @@ platform :ios do
     sh("cd .. && python3 scripts/version.py --phone get").split
   end
 
-  def archive
+  def archive(scheme: "BenchPhone", directory: "build/phone", name: "Bench.ipa", settings: "")
     sh("cd .. && xcodegen generate")
     build_app(
       project: "Bench.xcodeproj",
-      scheme: "BenchPhone",
+      scheme: scheme,
       destination: "generic/platform=iOS",
-      output_directory: "build/phone",
-      output_name: "Bench.ipa",
+      output_directory: directory,
+      output_name: name,
       export_method: "app-store",
-      xcargs: auth_xcargs
+      xcargs: "#{auth_xcargs} #{settings}".strip
     )
   end
 

@@ -168,3 +168,11 @@ private let everything = [recipes, fix, review, notes, notesReview]
             == .unknown("turn-reviw", choices: ["Recipes", "fix/crash", "turn-review"]))
     #expect(BenchTarget.find("nope", home: nil, among: everything) == .unknown("nope", choices: ["Recipes", "Field Notes"]))
 }
+
+@Test func agentsWithoutArtifactsAreToldAboutBenchArtifact() {
+    #expect(!BenchCommand.note.contains("bench artifact new"))
+    let longer = BenchCommand.note(localArtifacts: true)
+    #expect(longer.hasPrefix(BenchCommand.note))
+    #expect(longer.contains("bench artifact new"))
+    #expect(!BenchCommand.artifactsNote.contains("\u{2014}"))
+}

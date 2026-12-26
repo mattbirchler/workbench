@@ -99,6 +99,19 @@ public struct ProjectDay: Codable, Identifiable, Sendable, Hashable {
         return max(0, total)
     }
 
+    /// Several as one, for drawing them in a single row. Don't total one of
+    /// these: time they worked side by side is only in it once.
+    public static func combined(_ days: [ProjectDay]) -> ProjectDay {
+        var result = ProjectDay(id: UUID())
+        result.work = DayText.merged(days.flatMap(\.work))
+        result.waits = DayText.merged(days.flatMap(\.waits))
+        result.finishes = days.flatMap(\.finishes).sorted { $0.at < $1.at }
+        result.prompts = days.flatMap(\.prompts).sorted { $0.at < $1.at }
+        result.linesAdded = days.reduce(0) { $0 + $1.linesAdded }
+        result.linesRemoved = days.reduce(0) { $0 + $1.linesRemoved }
+        return result
+    }
+
     public var lastActivity: Date? { (work.map(\.end) + waits.map(\.end)).max() }
 
     /// The finishes worth a mark: where the work stopped for a while. In a
@@ -118,13 +131,17 @@ public struct CompanionDay: Codable, Sendable, Hashable {
         /// True while one of its agents is working, or waiting on you.
         public var isWorking: Bool
         public var isWaiting: Bool
+        /// An agent that's been closed, so there's nothing to open. Nil
+        /// from a Mac that leaves those out.
+        public var isClosed: Bool?
         public var id: UUID { day.id }
 
-        public init(name: String, day: ProjectDay, isWorking: Bool = false, isWaiting: Bool = false) {
+        public init(name: String, day: ProjectDay, isWorking: Bool = false, isWaiting: Bool = false, isClosed: Bool? = nil) {
             self.name = name
             self.day = day
             self.isWorking = isWorking
             self.isWaiting = isWaiting
+            self.isClosed = isClosed
         }
     }
 
@@ -137,13 +154,17 @@ public struct CompanionDay: Codable, Sendable, Hashable {
     public var rows: [Row]
     /// What the day's work would cost at API prices, when the Mac knows.
     public var cost: Double?
+    /// How many projects the rows belong to: an agent's row counts toward
+    /// its project. Nil from an older Mac.
+    public var projectCount: Int?
 
-    public init(daysBack: Int, start: Date, readAt: Date, rows: [Row], cost: Double? = nil) {
+    public init(daysBack: Int, start: Date, readAt: Date, rows: [Row], cost: Double? = nil, projectCount: Int? = nil) {
         self.daysBack = daysBack
         self.start = start
         self.readAt = readAt
         self.rows = rows
         self.cost = cost
+        self.projectCount = projectCount
     }
 
     public var workingTime: TimeInterval { rows.reduce(0) { $0 + $1.day.workingTime } }
@@ -249,7 +270,7 @@ public struct SessionTimeline: Sendable {
     private mutating func close(at: Date, finished: Bool) {
         guard let open else { return }
         work.append(DaySpan(kind: .working, start: open.start, end: max(open.start, at), text: open.text))
-        if finished { finishes.append(DayFinish(at: max(open.start, at), prompt: open.text, summary: lastText.map(Self.firstLine))) }
+        if finished { finishes.append(DayFinish(at: max(open.start, at), prompt: open.text, summary: lastText.map { MarkdownPlain.line(Self.openingLine($0), limit: 200) })) }
         self.open = nil
         lastText = nil
         pending = []
@@ -294,15 +315,28 @@ public struct SessionTimeline: Sendable {
         return day
     }
 
+    private static func openingLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    }
+
     static func firstLine(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let trimmed = openingLine(text).trimmingCharacters(in: .whitespaces)
         return trimmed.count > 200 ? String(trimmed.prefix(199)) + "…" : trimmed
     }
 }
 
 /// Wording and arithmetic the day view shares.
 public enum DayText {
+    /// How the day is counted, a topic at a time, for the page's "How this
+    /// is counted" on the Mac and the phone.
+    public static let explanation: [(title: String, text: String)] = [
+        ("Where it comes from", "Workbench reads the session files your agents save on your Mac. Sessions you ran in other apps count too, as long as the folder was one of your projects or agents in Workbench."),
+        ("Closed agents", "Work by an agent you've closed still counts, as long as its project is in your sidebar."),
+        ("Work time", "Each agent's time is added up, so two agents working side by side for an hour make two hours. Sessions in the same folder that overlap count once, and time waiting on you is taken out."),
+        ("Prompts and lines", "Prompts are messages you sent, including the one that started an agent. Lines are what agents added and removed with their editing tools. Changes made by a command they ran, or by you, aren't counted."),
+        ("Cost", "Today's cost is an estimate at API prices. It covers every session saved on your Mac, including ones outside your Workbench projects."),
+    ]
+
     /// "2h 48m", "44m", "under a minute".
     public static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())

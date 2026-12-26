@@ -40,6 +40,12 @@ final class DayActivity {
         readAt = now
     }
 
+    /// Where to look for each one's session files. Closed ones go last, so
+    /// a file that could belong to two goes to the one that's open.
+    static func sources(_ projects: [DayProject]) -> [Source] {
+        (projects.filter { !$0.isClosed } + projects.filter(\.isClosed)).map { Source(id: $0.id, path: $0.project.path) }
+    }
+
     /// A day by project, without putting it on show: for a phone that asks.
     func load(day: Date, sources: [Source], live: [String: SessionLiveState], now: Date = .now) async -> [UUID: ProjectDay] {
         let from = Calendar.current.startOfDay(for: day)
@@ -73,16 +79,21 @@ final class DayActivity {
         let start = Calendar.current.date(byAdding: .day, value: -daysBack, to: today) ?? today
         let now = Date()
         let items = OverviewView.items(store: store, terminals: terminals)
-        let days = await load(day: start, sources: store.projects.map { Source(id: $0.id, path: $0.path) },
+        let projects = store.dayProjects(since: start)
+        let days = await load(day: start, sources: Self.sources(projects),
                               live: daysBack == 0 ? Self.live(store: store, terminals: terminals) : [:], now: now)
-        let rows = store.projects.compactMap { project -> CompanionDay.Row? in
+        let worked = projects.filter { days[$0.id] != nil }
+        let rows = worked.compactMap { entry -> CompanionDay.Row? in
+            let project = entry.project
             guard let day = days[project.id] else { return nil }
             return CompanionDay.Row(name: OverviewDay.label(project), day: day,
                                     isWorking: daysBack == 0 && items.contains { $0.project.id == project.id && $0.activity == .working },
-                                    isWaiting: daysBack == 0 && items.contains { $0.project.id == project.id && $0.activity == .waiting })
+                                    isWaiting: daysBack == 0 && items.contains { $0.project.id == project.id && $0.activity == .waiting },
+                                    isClosed: entry.isClosed)
         }
         let cost = daysBack == 0 ? UsageLedger.shared.cost(since: start) : 0
-        return CompanionDay(daysBack: daysBack, start: start, readAt: now, rows: rows, cost: cost >= 0.01 ? cost : nil)
+        return CompanionDay(daysBack: daysBack, start: start, readAt: now, rows: rows, cost: cost >= 0.01 ? cost : nil,
+                            projectCount: Set(worked.map { $0.project.parentID ?? $0.id }).count)
     }
 
     var workingTime: TimeInterval { projects.values.reduce(0) { $0 + $1.workingTime } }
@@ -114,7 +125,9 @@ actor DayReader {
                 // A session with anything in the day was written to since it began.
                 let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 guard let modified, modified >= from else { continue }
-                seen.insert(file.path)
+                // Folders with similar names can share session files
+                // ("fix/menu" and "fix-menu"), which count once.
+                guard seen.insert(file.path).inserted else { continue }
                 let timeline = update(file, format: transcripts.format)
                 let session = timeline.day(from: from, to: to, now: now, live: live[file.path] ?? .unknown)
                 work += session.work

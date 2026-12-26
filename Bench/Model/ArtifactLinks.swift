@@ -35,22 +35,23 @@ enum ArtifactLinks {
         let chosen = target ?? ask()
         switch chosen {
         case .workbench: openInWorkbench(url)
-        case .browser: NSWorkspace.shared.open(url)
+        case .browser: WebLinks.openInBrowser(url)
         }
         Analytics.capture(.artifactOpened, ["in": chosen.rawValue])
         return true
     }
 
-    /// Opens any link: artifacts by `handle`, everything else in its app.
+    /// Opens any link: artifacts by `handle`, web pages where you chose
+    /// (`WebLinks`), everything else in its app.
     static func open(_ url: URL) {
-        if !handle(url) { NSWorkspace.shared.open(url) }
+        if !handle(url) { WebLinks.open(url) }
     }
 
     /// In a tab of the current project, with the page's name when it's
     /// known. Without a project on screen it goes to the browser instead.
     static func openInWorkbench(_ url: URL) {
-        guard let store, let project = store.selectedProject, store.selectedRemote == nil else {
-            NSWorkspace.shared.open(url)
+        guard let store, let project = store.frontProject, store.frontRemote == nil else {
+            WebLinks.openInBrowser(url)
             return
         }
         let title = ArtifactLibrary.shared.links(for: project).first { $0.url == url.absoluteString }?.title
@@ -59,7 +60,7 @@ enum ArtifactLinks {
 
     /// The first click: which way should artifacts open from now on?
     private static func ask() -> ArtifactLinkTarget {
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Where should artifacts open?"
         alert.informativeText = "Pages Claude publishes can open in a Workbench tab, where you can split them beside your chat, or in your web browser. You can change this later in Settings, under Agents."
         alert.addButton(withTitle: "In Workbench")

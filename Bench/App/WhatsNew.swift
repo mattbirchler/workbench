@@ -340,6 +340,7 @@ struct UpdateNotesPopover: View {
             Divider()
             HStack {
                 Button("Later", action: close)
+                    .buttonStyle(.secondary)
                 Spacer()
                 Button("Restart to Update") {
                     close()

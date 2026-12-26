@@ -14,7 +14,7 @@ public struct UnassignedProjectIcon: View {
     public var body: some View {
         RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
             .strokeBorder(color, style: StrokeStyle(lineWidth: max(1, size / 14), dash: [size / 7, size / 9]))
-            .overlay(Image(systemName: "questionmark")
+            .overlay(Image(benchSymbol: "questionmark")
                 .font(.system(size: size * 0.45, weight: .bold))
                 .foregroundStyle(color))
             .frame(width: size, height: size)

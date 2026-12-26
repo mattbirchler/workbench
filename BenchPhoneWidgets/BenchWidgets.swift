@@ -102,26 +102,11 @@ struct DashboardActivityWidget: Widget {
             // The island is always black, so the theme's dark colors.
             let look = DashboardLook.island(context.attributes)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Text(context.attributes.macName)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .padding(.leading, 6)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    DashboardSummary(state: state, isStale: context.isStale)
-                        .padding(.trailing, 6)
-                        .environment(\.dashboardLook, look)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 4) {
-                        ForEach(state.rows.prefix(3)) { row in
-                            DashboardRowView(row: row, showsText: false)
-                        }
-                        if state.rows.isEmpty { DashboardNothing() }
-                    }
-                    .padding(.horizontal, 6)
-                    .environment(\.dashboardLook, look)
+                    DashboardIslandSummary(macName: context.attributes.macName, state: state, isStale: context.isStale)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                        .environment(\.dashboardLook, look)
                 }
             } compactLeading: {
                 Group {

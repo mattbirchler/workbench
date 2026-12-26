@@ -35,8 +35,8 @@ private struct CopyOnHover: ViewModifier {
             .overlay(alignment: side == .leading ? .bottomLeading : .bottomTrailing) {
                 if hovering || copied {
                     Button(action: copy) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11, weight: .medium))
+                        Image(benchSymbol: copied ? "checkmark" : "doc.on.doc")
+                            .font(.interface(size: 11, weight: .medium))
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(copied ? palette.accent : palette.inkMuted)
                             .frame(width: 24, height: 24)
@@ -57,8 +57,8 @@ private struct CopyOnHover: ViewModifier {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .padding(side == .leading ? .leading : .trailing, -40)
-            .animation(.easeOut(duration: 0.15), value: hovering)
-            .animation(.easeOut(duration: 0.15), value: copied)
+            .animation(ChatMotion.hover, value: hovering)
+            .animation(ChatMotion.status, value: copied)
     }
 
     private func copy() {

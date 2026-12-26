@@ -117,9 +117,9 @@ struct AgentRemovalButtons: View {
     var body: some View {
         if project.isWorktree, project.isExternalWorktree != true, client.canManageAgents {
             if project.cleanup != nil {
-                Button("Clean Up", systemImage: "checkmark.circle") { pending = .cleanUp(project) }
+                Button("Clean Up", benchSymbol: "checkmark.circle") { pending = .cleanUp(project) }
             }
-            Button("Discard Agent", systemImage: "trash", role: .destructive) { pending = .discard(project) }
+            Button("Discard Agent", benchSymbol: "trash", role: .destructive) { pending = .discard(project) }
         }
     }
 }

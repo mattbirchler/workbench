@@ -9,67 +9,66 @@ import SwiftUI
 struct AppearanceSettingsPage: View {
     let section: SettingsSection
 
+    @Environment(\.colorScheme) private var systemScheme
+    @State private var previewDark: Bool?
+
+    private var dark: Bool { previewDark ?? (systemScheme == .dark) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(section.title)
-                        .font(.ui(size: 22, weight: .semibold))
-                    Text(section.subtitle)
-                        .font(.ui(size: 13))
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    SettingsTitle(section: section)
+                    Spacer()
+                    if TerminalTheme.shared.source == .builtIn {
+                        Text("Preview")
+                            .font(.ui(size: 12, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.72))
+                        SettingsSegments(title: "Preview and edit theme",
+                                         selection: Binding(get: { dark }, set: { previewDark = $0 }),
+                                         options: [("Light", false), ("Dark", true)])
+                    }
                 }
-                AppearancePreview()
+                AppearancePreview(dark: dark)
             }
-            .padding([.horizontal, .top], 28)
-            .padding(.bottom, 16)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider().opacity(0.6)
-            ScrollView {
+            .settingsColumn()
+            SettingsScroll {
                 VStack(alignment: .leading, spacing: 22) {
-                    AppearanceSettings()
+                    AppearanceSettings(dark: dark)
                 }
-                .padding(28)
-                .frame(maxWidth: 760, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .settingsColumn(top: 4)
             }
         }
-        .background(TerminalTheme.shared.canvas)
-        .navigationTitle("Settings")
+        .onChange(of: systemScheme) { previewDark = nil }
+        .onChange(of: AppAppearance.shared.mode) { previewDark = nil }
+        .revealsSettingsGroups()
     }
 }
 
 private struct AppearanceSettings: View {
+    let dark: Bool
     @AppStorage(FocusRingColor.key) private var focusRingColor = FocusRingColor.blue
 
     var body: some View {
         @Bindable var theme = TerminalTheme.shared
         @Bindable var appearance = AppAppearance.shared
         SettingsGroup(title: "Colors") {
-            SettingsRow(title: "Appearance",
-                        detail: "Keep Workbench light or dark whatever your Mac is set to, or follow it.") {
-                Picker("Appearance", selection: $appearance.mode) {
-                    ForEach(AppAppearance.Mode.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            SettingsRow(title: "Appearance") {
+                SettingsSegments(title: "Appearance", selection: $appearance.mode,
+                                 options: AppAppearance.Mode.allCases.map { ($0.title, $0) })
             }
-            ThemeSettingsRows(theme: theme)
+            ThemeSettingsRows(theme: theme, dark: dark)
             SettingsRow(title: "Focused pane",
-                        detail: "The ring around the side of a split you're typing in.",
+                        detail: "Click either pane in the preview to try the ring.",
                         more: "The colors come from your terminal theme, so they change when it does. The last one is your Mac's accent color instead.") {
                 FocusRingPicker(selection: $focusRingColor)
             }
         }
         MotionSettings()
-        SoundSettings()
         SettingsGroup(title: "App Icon") {
             AppIconSettingsRow()
         }
-        InterfaceTextSettings()
-        ChatTextSettings()
+        FontSettings()
     }
 }
 
@@ -80,15 +79,11 @@ private struct MotionSettings: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     var body: some View {
-        SettingsGroup(title: "Motion",
-                      footer: "Anything that keeps moving makes your Mac redraw the window many times a second. Calm and Still let it rest, which saves energy while agents work.") {
-            SettingsRow(title: "Animations", detail: detail) {
-                Picker("Animations", selection: $level) {
-                    ForEach(MotionLevel.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+        SettingsGroup(title: "Motion") {
+            SettingsRow(title: "Animations", detail: detail,
+                        more: "Calm and Still reduce how often your Mac redraws the window, saving energy while agents work.") {
+                SettingsSegments(title: "Animations", selection: $level,
+                                 options: MotionLevel.allCases.map { ($0.title, $0) })
                 .disabled(systemReduceMotion)
             }
         }
@@ -98,14 +93,14 @@ private struct MotionSettings: View {
         if systemReduceMotion { return "Reduce Motion is on in System Settings, so nothing moves on its own." }
         switch level {
         case .full: return "Working projects sparkle, waiting ones glow, and the start page shimmers."
-        case .calm: return "Rows and the start page hold still. The small spinners and dots still move, so you can see an agent at work."
+        case .calm: return "Only small activity indicators move."
         case .still: return "Nothing moves on its own. Colors still show which projects are working, waiting, or done."
         }
     }
 }
 
 /// Workbench's two sounds, which one each is, and a way to hear them.
-private struct SoundSettings: View {
+struct SoundSettings: View {
     @AppStorage(Chime.enabledKey) private var playsSounds = false
 
     var body: some View {
@@ -146,14 +141,12 @@ private struct SoundPicker: View {
                 Divider()
                 Text(ChimeSound.none.title).tag(ChimeSound.none.id)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
+            .settingsMenu(kind.title, value: sound.title, width: 106)
             .onChange(of: soundID) { Chime.preview(sound) }
             Button {
                 Chime.preview(sound)
             } label: {
-                Image(systemName: "speaker.wave.2")
+                Image(benchSymbol: "speaker.wave.2")
             }
             .help("Play")
             .accessibilityLabel("Play \(sound.title)")
@@ -186,37 +179,30 @@ private struct AppIconSettingsRow: View {
 /// Where the colors come from, and for the built-in themes, which ones.
 private struct ThemeSettingsRows: View {
     @Bindable var theme: TerminalTheme
+    let dark: Bool
 
     var body: some View {
-        SettingsRow(title: "Theme", detail: detail) {
+        SettingsRow(title: "Theme", detail: detail,
+                    more: theme.source == .builtIn ? "Workbench keeps separate themes for light and dark mode. Changing the preview leaves the app’s appearance alone. Your Ghostty font and settings still apply." : nil) {
             Picker("Theme", selection: $theme.source) {
                 ForEach(TerminalTheme.Source.allCases) { Text($0.title).tag($0) }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            .settingsMenu("Theme", value: theme.source.title, width: 168)
         }
         if theme.source == .builtIn {
-            ThemeGalleryRow(title: "Light Mode", themes: BuiltInTheme.light, selection: $theme.lightThemeID)
-            ThemeGalleryRow(title: "Dark Mode", themes: BuiltInTheme.dark, selection: $theme.darkThemeID)
+            ThemeGalleryRow(title: dark ? "Dark Mode" : "Light Mode",
+                            themes: dark ? BuiltInTheme.dark : BuiltInTheme.light,
+                            selection: dark ? $theme.darkThemeID : $theme.lightThemeID)
+                // Each gallery scrolls to its own current choice when it appears.
+                .id(dark)
         }
     }
 
     private var detail: String {
         switch theme.source {
-        case .ghostty:
-            "Terminal tabs, sidebars, chat, and diffs all take your Ghostty theme's colors, light or dark. Change themes in your Ghostty config and Workbench follows."
-        case .builtIn:
-            switch AppAppearance.shared.mode {
-            case .system:
-                "Pick a theme for light mode and one for dark mode. Workbench switches with your Mac's appearance. Your Ghostty font and settings still apply."
-            case .light:
-                "Pick a theme for light mode and one for dark mode. Workbench is set to stay light, so it uses the light one. Your Ghostty font and settings still apply."
-            case .dark:
-                "Pick a theme for light mode and one for dark mode. Workbench is set to stay dark, so it uses the dark one. Your Ghostty font and settings still apply."
-            }
-        case .system:
-            "Terminal tabs keep your Ghostty theme, and the rest of the window uses the Mac's usual colors."
+        case .ghostty: "Workbench follows the colors in your Ghostty config."
+        case .builtIn: "Choose Light or Dark above to edit each theme."
+        case .system: "Only terminal tabs use your Ghostty theme."
         }
     }
 }
@@ -229,9 +215,16 @@ private struct ThemeGalleryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.ui(size: 13))
-            ThemeSwatchRow(themes: themes, selection: $selection)
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.ui(size: 13, weight: .medium))
+                if let selected = BuiltInTheme.named(selection) {
+                    Text(selected.name)
+                        .font(.ui(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ThemeSwatchRow(themes: themes, selection: $selection, width: 112)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
@@ -240,18 +233,46 @@ private struct ThemeGalleryRow: View {
 
 // MARK: - Chat text
 
-/// The size of the app's own text, outside conversations.
+/// One snapshot for all three menus. Keep showing the saved choices
+/// while Core Text checks the fonts, including after installs or removals.
+private struct FontSettings: View {
+    @State private var catalog: FontCatalog?
+    @State private var revision = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            InterfaceTextSettings(families: catalog?.all)
+            ChatTextSettings(families: catalog?.all, monospacedFamilies: catalog?.monospaced)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: kCTFontManagerRegisteredFontsChangedNotification as Notification.Name)) { _ in
+            revision += 1
+        }
+        .task(id: revision) {
+            let fonts = await FontCatalog.load()
+            guard !Task.isCancelled else { return }
+            ChatTypography.updateAvailableFamilies(fonts)
+            catalog = fonts
+        }
+    }
+}
+
+/// The font and size of the app's own text, outside conversations.
 private struct InterfaceTextSettings: View {
+    let families: [String]?
+
     var body: some View {
         @Bindable var text = InterfaceText.shared
         SettingsGroup(title: "Interface Text") {
+            SettingsRow(title: "Font",
+                        detail: "Menus and standard buttons keep the system font.") {
+                FontFamilyPicker(title: "Font", selection: $text.family, systemName: "System", families: families)
+            }
             SettingsRow(title: "Text size",
-                        detail: "For the sidebar, tabs, Changes, Overview and Settings. Chat text has its own size below.") {
+                        detail: "Applies outside chats and terminal tabs.") {
                 Picker("Text size", selection: $text.size) {
                     ForEach(InterfaceText.Size.allCases) { Text($0.title).tag($0) }
                 }
-                .labelsHidden()
-                .fixedSize()
+                .settingsMenu("Text size", value: text.size.title, width: 100)
             }
         }
     }
@@ -259,8 +280,8 @@ private struct InterfaceTextSettings: View {
 
 /// The chat's fonts and text size. The preview above shows how they look.
 private struct ChatTextSettings: View {
-    @State private var families: [String] = []
-    @State private var monospacedFamilies: [String] = []
+    let families: [String]?
+    let monospacedFamilies: [String]?
 
     var body: some View {
         @Bindable var typography = ChatTypography.shared
@@ -273,17 +294,17 @@ private struct ChatTextSettings: View {
                 FontFamilyPicker(title: "Code font", selection: $typography.codeFamily, systemName: "System Monospaced", families: monospacedFamilies)
             }
             SettingsRow(title: "Text size",
-                        detail: "You can also press ⌘+ and ⌘− while reading a chat, and ⌘0 to go back to the usual size.") {
+                        detail: "Use ⌘+ and ⌘− in a chat. Press ⌘0 to reset.") {
                 HStack(spacing: 8) {
                     if !typography.isDefaultSize {
                         Button("Reset") { typography.resetSize() }
                     }
                     ControlGroup {
-                        Button { typography.zoomOut() } label: { Image(systemName: "textformat.size.smaller") }
+                        Button { typography.zoomOut() } label: { Image(benchSymbol: "textformat.size.smaller") }
                             .disabled(!typography.canZoomOut)
                             .help("Smaller")
                             .accessibilityLabel("Smaller text")
-                        Button { typography.zoomIn() } label: { Image(systemName: "textformat.size.larger") }
+                        Button { typography.zoomIn() } label: { Image(benchSymbol: "textformat.size.larger") }
                             .disabled(!typography.canZoomIn)
                             .help("Bigger")
                             .accessibilityLabel("Bigger text")
@@ -297,10 +318,6 @@ private struct ChatTextSettings: View {
                 .fixedSize()
             }
         }
-        .task {
-            families = ChatTypography.allFamilies()
-            monospacedFamilies = ChatTypography.monospacedFamilies()
-        }
     }
 }
 
@@ -310,23 +327,24 @@ private struct FontFamilyPicker: View {
     let title: String
     @Binding var selection: String?
     let systemName: String
-    let families: [String]
+    let families: [String]?
 
     var body: some View {
+        let missing = selection.map { families?.contains($0) == false } ?? false
+        let current = (selection ?? systemName) + (missing ? " (not installed)" : "")
         Picker(title, selection: $selection) {
             Text(systemName).tag(String?.none)
             Divider()
             // A chosen font that's since been removed still shows, so the
             // menu doesn't look blank.
-            if let selection, !families.contains(selection) {
-                Text("\(selection) (not installed)").tag(String?.some(selection))
+            if let selection, families?.contains(selection) != true {
+                Text(current).tag(String?.some(selection))
             }
-            ForEach(families, id: \.self) { family in
+            ForEach(families ?? [], id: \.self) { family in
                 Text(family).tag(String?.some(family))
             }
         }
-        .labelsHidden()
-        .fixedSize()
+        .settingsMenu(title, value: current, width: 168)
     }
 }
 
@@ -393,42 +411,20 @@ private struct PreviewColors {
 /// a project at work, Claude's chat on one side of a split and a terminal
 /// on the other. Click a side to move the focus ring there.
 private struct AppearancePreview: View {
+    let dark: Bool
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage(FocusRingColor.key) private var focusRingColor = FocusRingColor.blue
-    /// Which built-in theme to show: the one for light mode or for dark.
-    /// Follows the Mac until you pick a theme for the other one.
-    @State private var showsDark: Bool?
     @State private var focusesTerminal = false
 
     var body: some View {
         let theme = TerminalTheme.shared
-        let dark = showsDark ?? (systemScheme == .dark)
         let builtIn = theme.source == .builtIn
         let colors = builtIn
             ? PreviewColors(theme: dark ? theme.darkTheme : theme.lightTheme, ring: focusRingColor)
             : PreviewColors(live: theme, ring: focusRingColor)
-        // Picking a theme shows it, even for the appearance you're not in.
-        let identity = [theme.source.rawValue, theme.lightThemeID, theme.darkThemeID, focusRingColor.rawValue,
-                        dark ? "dark" : "light"].joined(separator: "/")
-
-        VStack(alignment: .trailing, spacing: 8) {
-            PreviewWindow(colors: colors, focusesTerminal: $focusesTerminal)
-                .environment(\.colorScheme, colors.scheme ?? systemScheme)
-                .animation(.easeInOut(duration: 0.3), value: identity)
-            if builtIn {
-                Picker("Preview", selection: Binding(get: { dark }, set: { value in withAnimation { showsDark = value } })) {
-                    Label("Light", systemImage: "sun.max").tag(false)
-                    Label("Dark", systemImage: "moon").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Preview light or dark mode")
-            }
-        }
-        .onChange(of: theme.lightThemeID) { withAnimation { showsDark = false } }
-        .onChange(of: theme.darkThemeID) { withAnimation { showsDark = true } }
-        .onChange(of: systemScheme) { showsDark = nil }
+        PreviewWindow(colors: colors, focusesTerminal: $focusesTerminal)
+            .environment(\.colorScheme, colors.scheme ?? systemScheme)
+            .animation(.easeInOut(duration: 0.2), value: dark)
     }
 }
 
@@ -436,27 +432,30 @@ private struct PreviewWindow: View {
     let colors: PreviewColors
     @Binding var focusesTerminal: Bool
 
-    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-    private static let pane = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    private static let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+    private static let pane = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 168)
-                .background(colors.sidebar)
-            Rectangle().fill(colors.chat.hairline).frame(width: 1)
-            HStack(spacing: 8) {
-                pane(focused: !focusesTerminal) { PreviewChat() }
-                    .background(colors.chat.canvas)
-                    .environment(\.companionPalette, colors.chat)
-                    .environment(\.markdownFonts, ChatStyle.markdown)
-                pane(focused: focusesTerminal) { PreviewTerminal(colors: colors) }
-                    .background(colors.terminalBackground)
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if geometry.size.width >= 590 {
+                    sidebar
+                        .frame(width: 142)
+                        .background(colors.sidebar)
+                    Rectangle().fill(colors.chat.hairline).frame(width: 1)
+                }
+                HStack(spacing: 8) {
+                    pane(focused: !focusesTerminal) { PreviewChat() }
+                        .background(colors.chat.canvas)
+                        .environment(\.companionPalette, colors.chat)
+                    pane(focused: focusesTerminal) { PreviewTerminal(colors: colors) }
+                        .background(colors.terminalBackground)
+                }
+                .padding(8)
+                .background(colors.chat.canvas)
             }
-            .padding(8)
-            .background(colors.chat.canvas)
         }
-        .frame(height: 220)
+        .frame(height: 158)
         .clipShape(Self.shape)
         .overlay(Self.shape.strokeBorder(Color.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
@@ -471,7 +470,7 @@ private struct PreviewWindow: View {
                     Circle().fill(color.opacity(0.85)).frame(width: 10, height: 10)
                 }
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 5)
             Text("Projects")
                 .font(.ui(size: 10, weight: .semibold))
                 .foregroundStyle(colors.chat.inkMuted)
@@ -498,6 +497,7 @@ private struct PreviewWindow: View {
             }
             .contentShape(Self.pane)
             .onTapGesture {
+                guard !focused else { return }
                 withAnimation(.easeOut(duration: 0.15)) { focusesTerminal.toggle() }
             }
             .animation(.easeOut(duration: 0.15), value: focused)
@@ -513,7 +513,7 @@ private struct PreviewProjectRow: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.ui(size: 10, weight: .medium))
                 .frame(width: 14)
                 .foregroundStyle(isWorking ? colors.working : colors.chat.inkMuted)
@@ -527,7 +527,7 @@ private struct PreviewProjectRow: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .background {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(isSelected ? colors.selectedRow : isWorking ? colors.working.opacity(0.12) : .clear)
                 .shadow(color: .black.opacity(isSelected ? 0.1 : 0), radius: 2, y: 1)
         }
@@ -550,7 +550,7 @@ private struct PreviewChat: View {
 
     var body: some View {
         let scale = ChatTypography.shared.scale
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Spacer(minLength: 30)
                 Text("Rename Free play to Endless")
@@ -558,25 +558,24 @@ private struct PreviewChat: View {
                     .foregroundStyle(palette.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             }
             HStack(alignment: .top, spacing: 8) {
                 ClaudeMark(size: 13 * scale)
                     .padding(.top, 2)
-                MarkdownText(text: """
-                Done. The mode is now `Endless`:
-
-                ```swift
-                let mode = "Endless"
-                ```
-                """)
-                .font(ChatStyle.body)
-                .lineSpacing(2)
-                .foregroundStyle(palette.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Done. The mode is now Endless.")
+                    .font(ChatStyle.body)
+                    .foregroundStyle(palette.ink)
             }
+            Text("let mode = \"Endless\"")
+                .font(ChatTypography.shared.code(13))
+                .foregroundStyle(palette.ink)
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         }
-        .padding(12)
+        .minimumScaleFactor(0.75)
+        .padding(10)
     }
 }
 
@@ -590,7 +589,7 @@ private struct PreviewTerminal: View {
             line([("~/Apps/Pastry", 4), (" on ", nil), ("main", 5)])
             line([("$ ", 2), ("make build", nil)])
             line([("Compiling ", nil), ("GameMode.swift", 6)])
-            line([("warning: ", 3), ("unused variable 'score'", nil)])
+            line([("warning: ", 3), ("unused score", nil)])
             line([("✓ BUILD SUCCEEDED", 2)])
             HStack(spacing: 0) {
                 Text("$ ").foregroundStyle(colors.ansi[2])
@@ -599,6 +598,7 @@ private struct PreviewTerminal: View {
             }
         }
         .font(font)
+        .minimumScaleFactor(0.75)
         .foregroundStyle(colors.terminalText)
         .padding(12)
     }

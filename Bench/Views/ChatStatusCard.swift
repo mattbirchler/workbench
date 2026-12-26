@@ -48,14 +48,14 @@ struct ChatStatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "info.circle")
+                Image(benchSymbol: "info.circle")
                     .foregroundStyle(palette.accent)
                 Text("Status")
                     .font(style.title)
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 8)
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(style.caption.weight(.bold))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())

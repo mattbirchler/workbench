@@ -75,7 +75,7 @@ final class MenuBarItem: NSObject, NSPopoverDelegate {
         }
         guard status != shown, let button = item.button else { return }
         shown = status
-        button.image = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)
+        button.image = BenchSymbol.nsImage(status.symbol)
         button.title = status.title
         button.setAccessibilityLabel(status.spoken)
     }
@@ -121,6 +121,8 @@ final class MenuBarItem: NSObject, NSPopoverDelegate {
 /// have the `openWindow` action and outlive the window.
 @MainActor
 enum MainWindow {
+    /// The main window's scene id, which is also its `NSWindow` identifier.
+    static let id = "main"
     static var open: (() -> Void)?
 }
 
@@ -161,7 +163,9 @@ struct MenuBarPanel: View {
             Divider().padding(.top, 6)
             HStack {
                 Button("Open Overview") {
-                    bringForward()
+                    close()
+                    NSApp.activate()
+                    MainWindow.bringForward()
                     store.showOverview(from: .menuBar)
                 }
                 Spacer()
@@ -176,18 +180,12 @@ struct MenuBarPanel: View {
     }
 
     private func show(_ item: OverviewItem) {
-        bringForward()
-        store.selectedProjectID = item.project.id
-        store.selectTab(item.tab.id, in: item.project.id)
-    }
-
-    /// Activates Bench, reopening its window if it was closed.
-    private func bringForward() {
         close()
         NSApp.activate()
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            MainWindow.open?()
-        }
+        // A project in its own window comes forward by being gone to.
+        if !store.isWindowed(item.project.id) { MainWindow.bringForward() }
+        store.go(to: item.project.id)
+        store.selectTab(item.tab.id, in: item.project.id)
     }
 }
 
@@ -236,7 +234,7 @@ private struct MenuBarRow: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.08 : 0))
             )
             .contentShape(Rectangle())

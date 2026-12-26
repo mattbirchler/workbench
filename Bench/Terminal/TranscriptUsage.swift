@@ -69,11 +69,7 @@ nonisolated struct ContextUsage: Equatable, Sendable {
 
     /// "84k" or "1.2M".
     static func short(_ tokens: Int) -> String {
-        switch tokens {
-        case ..<1000: "\(tokens)"
-        case ..<1_000_000: "\(Int((Double(tokens) / 1000).rounded()))k"
-        default: String(format: "%.1fM", Double(tokens) / 1_000_000)
-        }
+        shortTokens(tokens)
     }
 }
 
@@ -84,8 +80,8 @@ nonisolated struct TranscriptInfo: Equatable, Sendable {
     /// The model's name, like "Opus 5.5", even before Claude's first reply
     /// when you've picked one with /model.
     var model: String?
-    /// The effort level set with /effort since the last model switch, like
-    /// "high", and when.
+    /// The effort level of the latest reply, or one set with /effort since,
+    /// like "high", and when. Cleared by a model switch.
     var effort: String?
     var effortAt: Date?
     var checklist: [ChecklistItem] = []
@@ -313,7 +309,9 @@ nonisolated struct ChecklistReplay: Sendable {
         updatedAt = time ?? updatedAt
     }
 
-    private mutating func replace(_ todos: [[String: Any]], at time: Date?) {
+    /// Puts a whole new list in place, as TodoWrite does. Other agents
+    /// that send their full list each time come through here too.
+    mutating func replace(_ todos: [[String: Any]], at time: Date?) {
         let previous = items
         items = todos.enumerated().map { index, todo in
             let title = Self.text(todo["content"]) ?? "Untitled step"

@@ -76,6 +76,7 @@ final class RemoteMacs {
                 self?.checkTailnetIfStuck()
             }
         }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         nameTimer = timer
     }
@@ -116,23 +117,6 @@ final class RemoteMacs {
         fileTabs = fileTabs.filter { !$0.key.hasPrefix(host + "|") }
         expandedFolders = expandedFolders.filter { !$0.key.hasPrefix(host + "|") }
         lastProject[host] = nil
-        save()
-    }
-
-    /// Puts one Mac where another one sits in the row; the order is saved.
-    func move(host: String, onto target: String) {
-        guard host != target,
-              let from = macs.firstIndex(where: { $0.host == host }),
-              let to = macs.firstIndex(where: { $0.host == target }) else { return }
-        macs.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-        save()
-    }
-
-    /// Moves one Mac a place left (-1) or right (1) in the row.
-    func move(host: String, by step: Int) {
-        guard let from = macs.firstIndex(where: { $0.host == host }),
-              macs.indices.contains(from + step) else { return }
-        macs.swapAt(from, from + step)
         save()
     }
 
@@ -183,7 +167,8 @@ final class RemoteMacs {
     private func connect(_ mac: Mac) {
         let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac",
                                      features: [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.sendTasks, CompanionFeature.shortcuts,
-                                                CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay])
+                                                CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay,
+                                                CompanionFeature.automations, CompanionFeature.pages])
         clients[mac.host] = client
         let host = mac.host
         client.onFileSaved = { projectID, path, problem in
@@ -284,14 +269,20 @@ final class RemoteMacs {
     func shell(host: String, project: CompanionProject) -> TerminalSession {
         let key = Self.key(host: host, projectID: project.id)
         if let existing = shells[key] { return existing }
-        let quotedPath = project.path.replacingOccurrences(of: "\"", with: "\\\"")
-        let command = "ssh -t \(host) 'cd \"\(quotedPath)\" && exec \"$SHELL\" -l'"
-        let tab = TabRecord(kind: .shell, command: command)
+        let tab = TabRecord(kind: .shell, command: Self.shellCommand(host: host, path: project.path))
         let session = TerminalSession(tab: tab, project: Project(path: NSHomeDirectory()))
         session.onClose = { [weak self] in self?.closeShell(key: key) }
         shells[key] = session
         openTabs[key] = .shell
         return session
+    }
+
+    /// The ssh login for a project's folder. ssh gets only the Mac's name:
+    /// the pairing host has a path after it when that Mac serves Workbench
+    /// under one, like "mini.tail1234.ts.net/bench".
+    nonisolated static func shellCommand(host: String, path: String) -> String {
+        let quotedPath = path.replacingOccurrences(of: "\"", with: "\\\"")
+        return "ssh -t \(shellQuote(PairingInfo.machineName(in: host))) 'cd \"\(quotedPath)\" && exec \"$SHELL\" -l'"
     }
 
     func closeShell(host: String, projectID: UUID) {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import BenchKit
 
 // MARK: - Settings > Accounts: Codex
 
@@ -109,14 +110,13 @@ private struct CodexAccountRow: View {
                 }
                 if !profile.isMain {
                     Button("Copy Terminal Command") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(profile.shellPrefix + "codex", forType: .string)
+                        Toasts.shared.copy(profile.shellPrefix + "codex", saying: "Command copied")
                     }
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(benchSymbol: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -128,7 +128,7 @@ private struct CodexAccountRow: View {
 
     private func confirmRemove() {
         let count = store.projects(usingCodexAccount: profile.id).count
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = "Remove \(profile.name) from Workbench?"
         let projects = count == 0 ? "" : count == 1 ? "The project that uses it goes back to your main Codex account. "
             : "The \(count) projects that use it go back to your main Codex account. "
@@ -175,11 +175,11 @@ struct CodexSignInSheet: View {
                 if let terminal { SignInTerminalView(terminal: terminal) } else { Color.clear }
             }
             .frame(height: 320)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             HStack {
                 if signedIn {
-                    Label("Signed in", systemImage: "checkmark.circle.fill")
+                    Label("Signed in", benchSymbol: "checkmark.circle.fill")
                         .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                 } else {
@@ -188,22 +188,25 @@ struct CodexSignInSheet: View {
                 }
                 Spacer()
                 Button(signedIn ? "Done" : "Cancel", action: close)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(signedIn ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: CodexAccounts.loginCommand(account)) }
-            let before = CodexAccounts.shared.status(of: account.id)
+            let profile = account
+            let stamp = await Task.detached { CodexAccounts.authStamp(profile) }.value
+            var watch = CodexSignInWatch(status: CodexAccounts.shared.status(of: account.id), stamp: stamp)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                let profile = account
-                let status = await Task.detached { CodexAccounts.readStatus(profile) }.value
+                let (status, stamp) = await Task.detached {
+                    (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+                }.value
                 // A fresh sign-in, not the one that was there before.
-                if let status, status.loggedIn, status != before || before?.loggedIn != true {
+                if watch.isSignedIn(status: status, stamp: stamp) {
                     CodexAccounts.shared.refresh(account.id)
-                    withAnimation { signedIn = true }
+                    withAnimation(Theme.Motion.state) { signedIn = true }
                     try? await Task.sleep(for: .seconds(1))
                     close()
                     return
@@ -247,9 +250,7 @@ struct AddCodexAccountSheet: View {
             case .projects: projectsStep
             }
         }
-        .padding(22)
-        .frame(width: 600)
-        .terminalSheet()
+        .sheetFrame(.wide)
         .onDisappear { terminal?.close() }
     }
 
@@ -262,7 +263,7 @@ struct AddCodexAccountSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name").font(.ui(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 TextField("Work", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .flatTextField()
                     .onSubmit(next)
             }
             Toggle(isOn: $shares) {
@@ -285,8 +286,10 @@ struct AddCodexAccountSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Continue", action: next)
+                    .buttonStyle(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmedName.isEmpty)
             }
@@ -307,7 +310,7 @@ struct AddCodexAccountSheet: View {
         self.profile = profile
         terminal = SignInTerminal(command: CodexAccounts.loginCommand(profile))
         problem = nil
-        withAnimation { step = .signIn }
+        withAnimation(Theme.Motion.state) { step = .signIn }
     }
 
     // MARK: 2. Sign in
@@ -320,19 +323,20 @@ struct AddCodexAccountSheet: View {
                 if let terminal { SignInTerminalView(terminal: terminal) } else { Color.clear }
             }
             .frame(height: 280)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             if let same = sameAsExisting {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("That's the same account as \(same.name). Sign out in your browser, then sign in again with the other account.")
                         .font(.ui(size: 12))
                         .foregroundStyle(Theme.Status.waiting)
                     Button("Sign In Again", action: retry)
+                        .buttonStyle(.secondary)
                 }
             }
             HStack {
                 if let signedIn, sameAsExisting == nil {
-                    Label("Signed in as \(signedIn.email ?? "your account")", systemImage: "checkmark.circle.fill")
+                    Label("Signed in as \(signedIn.email ?? "your account")", benchSymbol: "checkmark.circle.fill")
                         .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                 } else if signedIn == nil {
@@ -341,9 +345,11 @@ struct AddCodexAccountSheet: View {
                 }
                 Spacer()
                 Button("Cancel", action: cancel)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 if signedIn != nil {
                     Button("Continue", action: finishSignIn)
+                        .buttonStyle(.prominent)
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -359,11 +365,19 @@ struct AddCodexAccountSheet: View {
 
     private func watch() async {
         guard let profile else { return }
+        // After "Sign In Again" the folder still holds the last sign-in until
+        // `codex logout` clears it, so only a fresh one counts.
+        let (before, stamp) = await Task.detached {
+            (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+        }.value
+        var watch = CodexSignInWatch(status: before, stamp: stamp)
         while !Task.isCancelled, signedIn == nil {
             try? await Task.sleep(for: .seconds(3))
-            let status = await Task.detached { CodexAccounts.readStatus(profile) }.value
-            if let status, status.loggedIn {
-                withAnimation { signedIn = status }
+            let (status, stamp) = await Task.detached {
+                (CodexAccounts.readStatus(profile), CodexAccounts.authStamp(profile))
+            }.value
+            if let status, watch.isSignedIn(status: status, stamp: stamp) {
+                withAnimation(Theme.Motion.state) { signedIn = status }
             }
         }
     }
@@ -379,7 +393,7 @@ struct AddCodexAccountSheet: View {
         terminal?.close()
         profile = accounts.add(name: trimmedName, folder: folder, madeByWorkbench: true)
         if let id = store.selectedProjectID.map(store.rootID(of:)) { chosen = [id] }
-        withAnimation { step = .projects }
+        withAnimation(Theme.Motion.state) { step = .projects }
     }
 
     // MARK: 3. Projects
@@ -430,6 +444,7 @@ struct AddCodexAccountSheet: View {
                     }
                     done()
                 }
+                .buttonStyle(.prominent)
                 .keyboardShortcut(.defaultAction)
             }
         }

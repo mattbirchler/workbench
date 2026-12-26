@@ -7,7 +7,10 @@ nonisolated struct ClaudeBackground: AgentBackground {
     var program: String { "claude" }
 
     func oneShot(instructions: String, model: BackgroundModel, profile: ClaudeProfile) -> BackgroundCommand {
-        let name = switch model { case .small: "haiku" }
+        let name = switch model {
+        case .small: "haiku"
+        case .named(let alias): alias
+        }
         var command = BackgroundCommand(arguments: [
             "-p", "--model", name, "--no-session-persistence", "--tools", "",
             "--strict-mcp-config", "--setting-sources", "", "--system-prompt", instructions,
@@ -21,6 +24,21 @@ nonisolated struct ClaudeBackground: AgentBackground {
     }
 
     func oneShotReply(in output: String) -> BackgroundReply? { BackgroundReply.parse(output) }
+
+    /// The model you picked, or the first one listed, with only the tools
+    /// that read (`dontAsk` turns down anything else), none of your
+    /// settings, hooks or MCP servers, and nothing saved. Unlike a
+    /// one-off question, it reads many files over many turns, so the
+    /// prompt cache is left on.
+    func deepReview(instructions: String, model: String?, profile: ClaudeProfile) -> BackgroundCommand? {
+        var command = BackgroundCommand(arguments: [
+            "-p", "--model", model ?? ModelChoice.all[0].alias, "--effort", "high", "--no-session-persistence",
+            "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob", "--permission-mode", "dontAsk",
+            "--strict-mcp-config", "--setting-sources", "", "--system-prompt", instructions,
+            "--output-format", "json"])
+        if let folder = profile.folder { command.environment["CLAUDE_CONFIG_DIR"] = folder }
+        return command
+    }
 
     func sideQuestion(_ prompt: String, sessionID: String, model: String?, profile: ClaudeProfile) -> BackgroundCommand {
         var arguments = ["-p", "--resume", sessionID, "--fork-session", "--no-session-persistence",

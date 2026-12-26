@@ -109,7 +109,39 @@ nonisolated final class ImagePreviews: @unchecked Sendable {
         }.value
     }
 
+    // MARK: Fitting the relay
+
+    /// A picture's bytes when they're within `limit`, or the sharpest
+    /// smaller copy that is. Nil when it isn't a picture that can be read.
+    static func fitted(_ data: Data, limit: Int = FilePart.relayLimit) -> Data? {
+        guard data.count > limit else { return data }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        for pixels in [2048, 1280, 800] {
+            if let copy = thumbnail(of: source, pixels: pixels).flatMap(heic), copy.count <= limit { return copy }
+        }
+        return nil
+    }
+
+    /// The same for a picture from a conversation, opened whole.
+    static func fitted(_ image: TranscriptImage, limit: Int = FilePart.relayLimit) -> TranscriptImage? {
+        guard image.data.count > limit else { return image }
+        guard let data = fitted(image.data, limit: limit) else { return nil }
+        var result = image
+        result.data = data
+        result.mediaType = "image/heic"
+        return result
+    }
+
     // MARK: Making previews
+
+    private static func thumbnail(of source: CGImageSource, pixels: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as [CFString: Any] as CFDictionary)
+    }
 
     private static func shrink(_ image: TranscriptImage) -> TranscriptImage {
         guard let source = CGImageSourceCreateWithData(image.data as CFData, nil) else { return image }
@@ -121,13 +153,7 @@ nonisolated final class ImagePreviews: @unchecked Sendable {
         result.height = height
         let longest = max(width ?? 0, height ?? 0)
         if image.data.count <= smallEnough, longest <= previewPixels * 2 { return result }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: previewPixels,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+        guard let thumbnail = thumbnail(of: source, pixels: previewPixels),
               let encoded = heic(thumbnail) else { return result }
         // Only worth it when the copy is meaningfully smaller.
         guard encoded.count < image.data.count * 3 / 4 else { return result }
@@ -168,12 +194,14 @@ nonisolated final class ImagePreviews: @unchecked Sendable {
             }
             guard data.range(of: needle) != nil else { continue }
             for line in data.split(separator: UInt8(ascii: "\n")) where line.range(of: needle) != nil {
-                let messages = format.messages(in: Data(line), options: .init(keepsResults: true))
+                var messages = format.messages(in: Data(line), options: .init(keepsResults: true))
+                MarkdownImages.attach(&messages, transcript: path)
                 if let found = messages.lazy.flatMap(\.images).first(where: { $0.id == id }) { return found }
             }
         }
         if carry.range(of: needle) != nil {
-            let messages = format.messages(in: carry, options: .init(keepsResults: true))
+            var messages = format.messages(in: carry, options: .init(keepsResults: true))
+            MarkdownImages.attach(&messages, transcript: path)
             return messages.lazy.flatMap(\.images).first { $0.id == id }
         }
         return nil

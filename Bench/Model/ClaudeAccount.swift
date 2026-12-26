@@ -122,7 +122,7 @@ final class ClaudeAccount {
 
     func start() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: Self.interval) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
         check()

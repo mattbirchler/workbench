@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import BenchKit
 
 /// Settings > General: export your setup to a file, or import one.
 struct MoveSettingsGroup: View {
@@ -9,18 +10,18 @@ struct MoveSettingsGroup: View {
 
     var body: some View {
         SettingsGroup(title: "Move to Another Mac",
-                      footer: "Exports your setup to one file, in parts you choose. On the other Mac, import it and Workbench restarts with your setup. Claude sign-ins, the iPhone pairing, and your Ghostty font don't come along.") {
-            SettingsRow(title: "Export Settings", detail: "Save your setup to a file.") {
+                      footer: "Claude sign-ins, iPhone pairing and your Ghostty font stay on this Mac.") {
+            SettingsRow(title: "Export Settings", detail: "Choose which settings to save to a file.") {
                 Button("Export…") { showsExport = true }
             }
             VStack(alignment: .leading, spacing: 8) {
-                SettingsRow(title: "Import Settings", detail: "Replace parts of this Mac's setup with the ones in a file. What it replaces is backed up first.") {
+                SettingsRow(title: "Import Settings", detail: "Workbench backs up replaced settings and restarts.") {
                     Button("Import…", action: chooseFile)
                 }
                 // A line of its own, so a file that wouldn't open doesn't
                 // pass for the row's description.
                 if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    Label(problem, benchSymbol: "exclamationmark.triangle.fill")
                         .font(.ui(size: 12))
                         .foregroundStyle(Theme.Status.failed)
                         .fixedSize(horizontal: false, vertical: true)
@@ -93,15 +94,15 @@ struct ExportSettingsSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Export…", action: export)
+                    .buttonStyle(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen.isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 520)
-        .terminalSheet()
+        .sheetFrame(.regular)
     }
 
     private func export() {
@@ -137,7 +138,7 @@ struct ImportSettingsSheet: View {
                         detail: "From \(archive.fromMac), exported \(archive.exportedAt.formatted(date: .abbreviated, time: .shortened)). What you choose replaces the same part of this Mac's setup.")
             SectionChoices(sections: sections, chosen: $chosen)
             if let missing = missingFoldersNote {
-                Label(missing, systemImage: "exclamationmark.triangle.fill")
+                Label(missing, benchSymbol: "exclamationmark.triangle.fill")
                     .font(.ui(size: 12))
                     .symbolRenderingMode(.multicolor)
                     .fixedSize(horizontal: false, vertical: true)
@@ -152,15 +153,15 @@ struct ImportSettingsSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Import and Restart", action: importAndRestart)
+                    .buttonStyle(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen.isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 520)
-        .terminalSheet()
+        .sheetFrame(.regular)
         .onAppear { chosen = Set(sections) }
     }
 

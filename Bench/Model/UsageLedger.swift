@@ -18,10 +18,13 @@ nonisolated struct ModelPrice: Sendable {
     /// First-party API prices, matched on the model id without its date.
     /// Order matters: longer names first, so "opus-5-5" wins over "opus-5".
     static let table: [(String, ModelPrice)] = [
+        ("fable-5-2", ModelPrice(input: 8, output: 40, cacheRead: 0.2)),
+        ("mythos-5-2", ModelPrice(input: 8, output: 40, cacheRead: 0.2)),
         ("fable-5-1", ModelPrice(input: 10, output: 50, cacheRead: 0.25)),
         ("mythos-5-1", ModelPrice(input: 10, output: 50, cacheRead: 0.25)),
         ("fable-5", ModelPrice(input: 10, output: 50, cacheRead: 1)),
         ("mythos-5", ModelPrice(input: 10, output: 50, cacheRead: 1)),
+        ("opus-5-6", ModelPrice(input: 4, output: 20, cacheRead: 0.2)),
         ("opus-5-5", ModelPrice(input: 4, output: 20, cacheRead: 0.2)),
         ("opus-5", ModelPrice(input: 5, output: 25, cacheRead: 0.5)),
         ("opus-4-8", ModelPrice(input: 5, output: 25, cacheRead: 0.5)),
@@ -29,7 +32,8 @@ nonisolated struct ModelPrice: Sendable {
         ("opus-4-6", ModelPrice(input: 5, output: 25, cacheRead: 0.5)),
         ("opus-4-5", ModelPrice(input: 5, output: 25, cacheRead: 0.5)),
         ("opus-4", ModelPrice(input: 15, output: 75, cacheRead: 1.5)),
-        ("sonnet-5-5", ModelPrice(input: 2, output: 10, cacheRead: 0.2)),
+        ("sonnet-5-6", ModelPrice(input: 2, output: 10, cacheRead: 0.1)),
+        ("sonnet-5-5", ModelPrice(input: 2, output: 10, cacheRead: 0.1)),
         ("sonnet-5", ModelPrice(input: 2, output: 10, cacheRead: 0.2)),
         ("sonnet-4", ModelPrice(input: 3, output: 15, cacheRead: 0.3)),
         ("sonnet-3", ModelPrice(input: 3, output: 15, cacheRead: 0.3)),
@@ -39,7 +43,7 @@ nonisolated struct ModelPrice: Sendable {
     ]
 
     /// Bump when prices change, so saved totals are counted again.
-    static let version = 1
+    static let version = 2
 
     static func price(for model: String) -> ModelPrice? {
         let id = model.lowercased()

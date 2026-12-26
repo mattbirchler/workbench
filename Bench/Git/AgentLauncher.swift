@@ -8,24 +8,31 @@ import Foundation
 enum AgentLauncher {
     @discardableResult
     /// `savesSetup` remembers the files and command for the project's next
-    /// agent, as the New Agent sheet does when you edit them.
+    /// agent, as the New Agent sheet does when you edit them. `pictures`
+    /// are saved in the worktree and named under the prompt. `pullRequest`
+    /// puts the worktree on that pull request's branch, under `branch`.
     static func start(parent: Project, branch: String, base: String?, prompt: String?, files: [String], command: String?,
                       select: Bool = true, savesSetup: Bool = true, store: AppStore, terminals: TerminalManager,
-                      agent: AgentID? = nil, prepare: ((URL) throws -> Void)? = nil) async throws -> UUID {
+                      agent: AgentID? = nil, model: String? = nil, effort: EffortLevel? = nil,
+                      pictures: [Data] = [], pullRequest: Int? = nil,
+                      prepare: ((URL) throws -> Void)? = nil) async throws -> UUID {
         let branch = branch.trimmingCharacters(in: .whitespaces)
         let command = command?.trimmingCharacters(in: .whitespaces).nilIfEmpty
-        let prompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let folder = try await Worktrees.create(repo: parent.url, branch: branch, base: base)
+        let pictures = AgentPictures.files(for: pictures)
+        let prompt = AgentPictures.prompt(prompt, naming: pictures)
+        let folder = try await Worktrees.create(repo: parent.url, branch: branch, base: base, pullRequest: pullRequest)
         Worktrees.copy(files, from: parent.url, to: folder)
         // Before Claude opens, so whatever it's asked to read is there.
         do {
+            try AgentPictures.save(pictures, in: folder)
             try prepare?(folder)
         } catch {
             try? await Worktrees.remove(worktree: folder, branch: branch, repo: parent.url, deleteBranch: true)
             throw error
         }
         if savesSetup { store.setWorktreeSetup(files: files, command: command, for: parent.id) }
-        let id = store.addWorktree(parent: parent, path: folder.path, branch: branch, base: base, prompt: prompt, setupCommand: command, select: select, agent: agent)
+        let id = store.addWorktree(parent: parent, path: folder.path, branch: branch, base: base, prompt: prompt, setupCommand: command, select: select, agent: agent,
+                                   model: model, effort: effort)
         if let worktree = store.project(id) {
             for tab in worktree.tabs { _ = terminals.session(for: tab, in: worktree) }
         }
@@ -54,6 +61,17 @@ enum AgentLauncher {
                 continue
             }
             do {
+                if let ticket = task.ticket {
+                    // The request named a Linear ticket: start from it,
+                    // with what was said added under it.
+                    let prepared = try await LinearAgent.prepare(ticket.identifier)
+                    try await LinearAgent.start(prepared, parent: parent, branch: task.branch.trimmingCharacters(in: .whitespaces),
+                                                base: await preferredBase(repo: parent.url),
+                                                prompt: LinearTask.prompt(for: prepared.issue, adding: task.prompt),
+                                                select: false, store: store, terminals: terminals)
+                    TicketPickup.remember(ticket, projectID: projectID)
+                    continue
+                }
                 try await start(parent: parent, branch: task.branch.trimmingCharacters(in: .whitespaces),
                                 base: await preferredBase(repo: parent.url), prompt: task.prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                                 files: parent.setupFiles ?? Worktrees.suggestedSetupFiles(repo: parent.url),
@@ -68,4 +86,6 @@ enum AgentLauncher {
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+    /// "Weekdays at 7:00" as "weekdays at 7:00", for the middle of a sentence.
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }

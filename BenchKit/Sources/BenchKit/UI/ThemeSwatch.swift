@@ -129,7 +129,7 @@ public struct ThemeSwatchRow: View {
             let target = min(max(offset + (forward ? page : -page), 0), max(content - visible, 0))
             withAnimation(.smooth(duration: 0.35)) { scroll.scrollTo(x: target) }
         } label: {
-            Image(systemName: forward ? "chevron.right" : "chevron.left")
+            Image(benchSymbol: forward ? "chevron.right" : "chevron.left")
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 28, height: 28)
                 .background(.regularMaterial, in: Circle())

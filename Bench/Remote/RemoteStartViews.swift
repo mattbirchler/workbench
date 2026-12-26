@@ -21,7 +21,7 @@ struct RemotePastSessionsPopover: View {
             Divider()
             if let sessions {
                 if sessions.isEmpty {
-                    ContentUnavailableView("No Past Sessions", systemImage: "clock.arrow.circlepath",
+                    ContentUnavailableView("No Past Sessions", benchSymbol: "clock.arrow.circlepath",
                                            description: Text("Conversations in this project show up here once there are some."))
                 } else {
                     ScrollView {
@@ -41,7 +41,7 @@ struct RemotePastSessionsPopover: View {
                                             HStack(spacing: 8) {
                                                 Text(session.modified, format: .relative(presentation: .named))
                                                 if let branch = session.branch {
-                                                    Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1)
+                                                    Label(branch, benchSymbol: "arrow.triangle.branch").lineLimit(1)
                                                 }
                                             }
                                             .font(.ui(size: 10))
@@ -131,7 +131,7 @@ struct RemoteNewAgentSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
                     Text("Branch").gridColumnAlignment(.trailing)
-                    TextField("Suggested from the task", text: $branch)
+                    TextField("Branch", text: $branch, prompt: Text("Auto"))
                         .textFieldStyle(.roundedBorder)
                         .font(.ui(size: 13, design: .monospaced))
                 }
@@ -161,6 +161,7 @@ struct RemoteNewAgentSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button(isStarting ? "Starting…" : "Start Agent") {
                     isStarting = true
@@ -172,9 +173,7 @@ struct RemoteNewAgentSheet: View {
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isStarting)
             }
         }
-        .padding(20)
-        .frame(width: 480)
-        .terminalSheet()
+        .sheetFrame(.regular)
         .onAppear {
             client?.clearLastProblem()
             promptFocused = true

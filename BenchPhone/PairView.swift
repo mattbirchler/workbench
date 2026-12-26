@@ -79,50 +79,69 @@ struct PairView: View {
         }
     }
 
+    /// The page's colors. In the welcome it sits on the website's lake, so
+    /// they're the site's own light ones. As the Add a Mac sheet it's on
+    /// the theme's canvas, in the theme's.
+    private var ink: Color { isSheet ? PhoneTheme.ink : Brand.ink }
+    private var inkMuted: Color { isSheet ? PhoneTheme.inkMuted : Brand.inkSoft }
+    private var mark: Color { isSheet ? PhoneTheme.accent : Brand.moon }
+
     private var pairPage: some View {
         WelcomePage {
             VStack(spacing: 26) {
                 Spacer()
-                Image(systemName: "macbook.and.iphone")
+                Image(benchSymbol: "macbook.and.iphone")
                     .font(.system(size: 58, weight: .light))
-                    .foregroundStyle(PhoneTheme.accent)
+                    .foregroundStyle(mark)
                 VStack(spacing: 10) {
-                    Text(isSheet ? "Add a Mac" : "Pair with your Mac")
-                        .font(.title.bold())
-                        .multilineTextAlignment(.center)
+                    Group {
+                        if isSheet {
+                            Text("Add a Mac").font(.title.bold())
+                        } else {
+                            Text("Pair with your Mac").brandDisplay(size: 31, relativeTo: .title1)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
                     Text(isSheet
                          ? "Open Workbench on the other Mac, choose Workbench › Settings › Remote Access, and scan the code it shows. You can switch between Macs from the project list."
-                         : "It connects to Workbench on your Mac over Tailscale, so only your own devices can reach it.")
+                         : "Workbench connects to your Mac over Tailscale, so only your own devices can reach it.")
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(PhoneTheme.inkMuted)
+                        .foregroundStyle(inkMuted)
+                        .shadow(color: isSheet ? .clear : Brand.textShadow, radius: 5, y: 1)
                         .padding(.horizontal, 24)
                 }
                 if !isSheet {
                     VStack(alignment: .leading, spacing: 14) {
                         PairStep(number: 1, text: "Install Tailscale on your Mac and \(Device.name), signed in to the same account.")
-                        PairStep(number: 2, text: "In Workbench on your Mac, turn on Let my iPhone connect. It's in the welcome, or Settings › Remote Access.")
+                        PairStep(number: 2, text: "In Workbench on your Mac, turn on Let my iPhone connect. You'll find it in the welcome or in Settings › Remote Access.")
                         PairStep(number: 3, text: "Scan the code it shows.")
                     }
                     .padding(18)
-                    .background(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).fill(PhoneTheme.surface))
-                    .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(PhoneTheme.hairline))
+                    .background(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).fill(Brand.glass))
+                    .overlay(RoundedRectangle(cornerRadius: PhoneTheme.Radius.card, style: .continuous).strokeBorder(Brand.glassEdge))
                     .padding(.horizontal, 24)
                 }
                 if let problem {
                     Text(problem)
                         .font(.callout)
-                        .foregroundStyle(PhoneTheme.error)
+                        .foregroundStyle(isSheet ? PhoneTheme.error : Brand.ember)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
                 Spacer()
                 VStack(spacing: 14) {
-                    Button {
-                        showsScanner = true
-                    } label: {
-                        Label("Scan Code", systemImage: "qrcode.viewfinder")
+                    Group {
+                        let scan = Button {
+                            showsScanner = true
+                        } label: {
+                            Label("Scan Code", benchSymbol: "qrcode.viewfinder")
+                        }
+                        if isSheet {
+                            scan.buttonStyle(.phonePrimary)
+                        } else {
+                            scan.buttonStyle(.brand)
+                        }
                     }
-                    .buttonStyle(.phonePrimary)
                     .disabled(!DataScannerViewController.isSupported)
                     HStack(spacing: 24) {
                         Button("Enter Details") { showsManual = true }
@@ -131,13 +150,14 @@ struct PairView: View {
                         }
                     }
                     .font(.callout.weight(.medium))
-                    .tint(PhoneTheme.ink)
+                    .tint(ink)
+                    .shadow(color: isSheet ? .clear : Brand.textShadow, radius: 5, y: 1)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 12)
             }
         }
-        .foregroundStyle(PhoneTheme.ink)
+        .foregroundStyle(ink)
     }
 
     /// A whole pairing link pasted where the name goes, which carries the
@@ -168,9 +188,9 @@ private struct PairStep: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(number)")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(PhoneTheme.onAccent)
+                .foregroundStyle(Brand.onButton)
                 .frame(width: 24, height: 24)
-                .background(Circle().fill(PhoneTheme.accent))
+                .background(Circle().fill(Brand.button))
             Text(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)

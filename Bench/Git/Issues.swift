@@ -36,18 +36,6 @@ enum GitHubIssues {
     /// What `gh` printed, or nil when it isn't installed or exited
     /// non-zero (no GitHub remote, no login, no such issue).
     private nonisolated static func run(_ arguments: [String], in root: URL) -> Data? {
-        guard let gh = PullRequests.ghPath else { return nil }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: gh)
-        process.arguments = arguments
-        process.currentDirectoryURL = root
-        process.environment = Tools.environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return process.terminationStatus == 0 ? data : nil
+        try? GitHubCLI.run(arguments, in: root).get()
     }
 }

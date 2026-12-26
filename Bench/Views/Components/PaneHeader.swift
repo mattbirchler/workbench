@@ -31,7 +31,7 @@ struct PaneHeader<Trailing: View>: View {
             }
             if let badge {
                 Text(badge)
-                    .font(.caption)
+                    .font(.ui(size: 10))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.primary.opacity(0.08)))

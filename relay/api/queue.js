@@ -23,9 +23,10 @@ const MAX_LISTED = 100;
 const MAILBOX = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-// Per caller. The Mac checks every five minutes and on wake, and the phone
-// adds and lists as you queue prompts, so this leaves plenty of room while
-// stopping a script from filling the database with mailboxes.
+// Per caller. The Mac checks hourly, on wake and when the phone connects
+// (at most once a minute), and the phone adds and lists as you queue
+// prompts, so this leaves plenty of room while stopping a script from
+// filling the database with mailboxes.
 const tooMany = limiter({ windowMs: 60 * 60 * 1000, perWindow: 600 });
 
 function readBody(req) {

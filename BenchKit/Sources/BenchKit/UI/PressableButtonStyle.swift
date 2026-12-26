@@ -10,6 +10,8 @@ import SwiftUI
 /// and text links, which would look like they were jumping.
 public struct PressableButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.usesChatMotion) private var inChat
+    @Environment(\.motionLevel) private var motion
     let sinks: Bool
 
     public init(sinks: Bool = false) {
@@ -18,12 +20,16 @@ public struct PressableButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && isEnabled
-        configuration.label
+        let standard = Animation.easeOut(duration: pressed ? 0.06 : 0.18)
+        let chat = pressed ? ChatMotion.press : ChatMotion.status
+        return configuration.label
+            // Only where `playsIcons()` is on the button.
+            .transformEnvironment(\.iconPlay) { $0?.isPressed = pressed }
             .opacity(pressed ? Self.pressedOpacity : 1)
-            .scaleEffect(pressed && sinks ? Self.pressedScale : 1)
+            .scaleEffect(pressed && sinks && (!inChat || motion != .still) ? Self.pressedScale : 1)
             // Down at once, back up a little slower: the press should feel
             // like a response, and the release like a settle.
-            .animation(pressed ? .easeOut(duration: 0.06) : .easeOut(duration: 0.18), value: pressed)
+            .animation(inChat ? chat : standard, value: pressed)
     }
 
     public static let pressedOpacity = 0.62

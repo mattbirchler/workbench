@@ -1,0 +1,8 @@
+{
+  "author" : "Workbench",
+  "description" : "Lets the Workbench Mac app follow Antigravity sessions that run in its tabs. Does nothing anywhere else.",
+  "displayName" : "Workbench",
+  "homepage" : "https://github.com/mattbirchler/workbench",
+  "name" : "workbench",
+  "version" : "1.0.0"
+}

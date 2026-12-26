@@ -83,7 +83,7 @@ struct FilesView: View {
                         Button { openFolder(entry.path) } label: {
                             HStack {
                                 FileRow(entry: entry, count: tree.children[entry.path]?.count)
-                                Image(systemName: "chevron.right")
+                                Image(benchSymbol: "chevron.right")
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(PhoneTheme.inkMuted.opacity(0.7))
                             }
@@ -206,7 +206,7 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
+            Image(benchSymbol: symbol)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: tile, height: tile)
@@ -248,10 +248,53 @@ struct FileScreen: View {
     /// The text with its colors, made once per change of the file or its
     /// colors. Making it in the body ran on every draw.
     @State private var colored: AttributedString?
+    /// A Markdown file shows rendered until Source is picked.
+    @State private var showsSource = false
+    /// The Markdown cut into sections, made once per change of the file.
+    @State private var sections: [String] = []
+
+    /// A Markdown file small enough to render.
+    private var rendersMarkdown: Bool {
+        guard case .text(let text)? = content else { return false }
+        return MarkdownFile.renders(path, text: text)
+    }
+
+    private var media: MediaKind? { MediaKind(path: path) }
+
+    /// An SVG, shown as its drawing until Source is picked.
+    private var rendersSVG: Bool {
+        guard case .text? = content else { return false }
+        return (path as NSString).pathExtension.lowercased() == "svg"
+    }
 
     var body: some View {
         Group {
             switch content {
+            case _ where media != nil:
+                if let media { MediaFileView(projectID: projectID, path: path, kind: media) }
+            case .text(let text)? where rendersSVG && !showsSource:
+                SVGFileView(text: text)
+            case .text? where rendersMarkdown && !showsSource:
+                ScrollView {
+                    // Each section is drawn only as it scrolls into view,
+                    // so a long file opens right away.
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                            MarkdownText(text: section)
+                                .padding(.top, index > 0 && section.hasPrefix("#") ? 4 : 0)
+                        }
+                    }
+                    .foregroundStyle(PhoneTheme.ink)
+                    .textSelection(.enabled)
+                    // A comfortable column on an iPad, the screen on a phone.
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 32)
+                }
+                // A link to another file has nowhere to go from here.
+                .environment(\.openURL, OpenURLAction { $0.scheme == nil || $0.isFileURL ? .discarded : .systemAction })
             case .text(let text)?:
                 ScrollView([.vertical, .horizontal]) {
                     Text(colored ?? AttributedString(text))
@@ -263,10 +306,8 @@ struct FileScreen: View {
                         .padding(12)
                 }
             case .image(let data)?:
-                if let image = UIImage(data: data) {
-                    ScrollView([.vertical, .horizontal]) {
-                        Image(uiImage: image).resizable().scaledToFit().padding(12)
-                    }
+                if let image = FittedImage(data: data) {
+                    image.padding(12)
                 } else {
                     EmptyStateScaffold(title: "Can't show this image", symbol: "photo")
                 }
@@ -286,13 +327,33 @@ struct FileScreen: View {
         .background(PhoneTheme.canvas)
         .navigationTitle(String(path.split(separator: "/").last ?? Substring(path)))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if rendersMarkdown || rendersSVG {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker(rendersSVG ? "SVG" : "Markdown", selection: $showsSource) {
+                        Text("Preview").tag(false)
+                        Text("Source").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .accessibilityHint("Show the file rendered, or as its source")
+                }
+            }
+        }
         .watchingFiles(of: projectID)
         .task(id: Revision(connected: client.status == .connected, revision: client.fileRevisions[projectID])) {
-            guard client.status == .connected else { return }
+            guard client.status == .connected, media == nil else { return }
             client.requestFile(projectID: projectID, path: path)
         }
         .onChange(of: Coloring(content: content, runs: client.fileCode["\(projectID):\(path)"]), initial: true) { _, now in
             colored = now.text.map { color($0, runs: now.runs) }
+        }
+        .onChange(of: content, initial: true) { _, now in
+            if case .text(let text)? = now, MarkdownFile.renders(path, text: text) {
+                sections = MarkdownFile.sections(of: text)
+            } else {
+                sections = []
+            }
         }
     }
 

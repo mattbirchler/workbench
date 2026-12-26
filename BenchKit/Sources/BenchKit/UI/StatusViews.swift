@@ -9,13 +9,16 @@ public struct ActivityMark: View {
     @Environment(\.companionPalette) private var palette
     public let activity: ActivityKind
     public var size: CGFloat = 14
+    /// Instead of the activity's own color, for a working mark.
+    public var tint: Color?
     @Environment(\.motionLevel) private var motionLevel
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     /// The iPhone app has no Motion setting, so the system's is checked too.
     private var reduceMotion: Bool { systemReduceMotion || motionLevel == .still }
 
-    public init(activity: ActivityKind, size: CGFloat = 14) {
+    public init(activity: ActivityKind, size: CGFloat = 14, tint: Color? = nil) {
         self.activity = activity
+        self.tint = tint
         self.size = size
     }
 
@@ -25,7 +28,7 @@ public struct ActivityMark: View {
         Group {
             switch activity {
             case .working, .remoteWorking:
-                let color = palette.color(for: activity) ?? .secondary
+                let color = tint ?? palette.color(for: activity) ?? .secondary
                 if reduceMotion {
                     glyph(Self.frames[4], color: color)
                 } else {
@@ -67,7 +70,7 @@ public struct ActivityMark: View {
                     #endif
                 }
             case .done:
-                Image(systemName: "checkmark.circle.fill")
+                Image(benchSymbol: "checkmark.circle.fill")
                     .font(.system(size: size * 1.1, weight: .semibold))
                     .foregroundStyle(palette.done)
             case .attention:

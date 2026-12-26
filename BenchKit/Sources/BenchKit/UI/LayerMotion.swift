@@ -28,7 +28,7 @@ public struct LayerMotion: NSViewRepresentable {
         /// A dot with a ring that grows and fades. The ring goes from
         /// `ring` to `ringTo` across, and from `opacity` to `opacityTo`.
         case pulse(NSColor, dot: CGFloat, ring: CGFloat, ringTo: CGFloat,
-                   opacity: CGFloat, opacityTo: CGFloat, period: Double)
+                   opacity: CGFloat, opacityTo: CGFloat, period: Double, followsDisplay: Bool = false)
         /// A soft radial glow from `center` (in unit coordinates) out to
         /// `reach` of the longer side, breathing brighter every few seconds.
         case glow(NSColor, center: CGPoint, reach: CGFloat)
@@ -40,6 +40,14 @@ public struct LayerMotion: NSViewRepresentable {
         /// `count` of them evenly spaced. One lap takes `period` seconds.
         /// The border is a rounded rectangle of the view's corner radius.
         case beam(NSColor, lineWidth: CGFloat = 1.5, count: Int = 2, period: Double = 3.2)
+        /// A few fireflies low in the view and toward its sides, wandering
+        /// and blinking. Not `moving`, they sit still and lit.
+        case fireflies(NSColor, moving: Bool = true)
+        /// Snowflakes, or with `leaves` small tumbling leaves, drifting
+        /// down through the lower part of the view and swaying as they
+        /// fall. `size` is the largest one's width. Not `moving`, they
+        /// hang where they are.
+        case drift(NSColor, count: Int, size: CGFloat, leaves: Bool = false, moving: Bool = true)
     }
 
     public let kind: Kind
@@ -110,7 +118,7 @@ public struct LayerMotion: NSViewRepresentable {
             layer.sublayers?.forEach { $0.removeFromSuperlayer() }
             layer.cornerRadius = cornerRadius
             switch kind {
-            case .sparkles, .breathing, .glow, .blink: layer.masksToBounds = true
+            case .sparkles, .breathing, .glow, .blink, .fireflies, .drift: layer.masksToBounds = true
             case .glyphs, .pulse, .arc, .beam: layer.masksToBounds = false
             }
             Self.build(kind, in: layer, size: bounds.size, scale: scale, cornerRadius: cornerRadius)
@@ -124,15 +132,163 @@ public struct LayerMotion: NSViewRepresentable {
             case .sparkles(let color): sparkles(color, in: layer, size: size, scale: scale)
             case let .breathing(color, from, to, period): breathing(color, from: from, to: to, period: period, in: layer, size: size)
             case .glyphs(let color, let glyphSize): glyphs(color, glyphSize: glyphSize, in: layer, size: size, scale: scale)
-            case let .pulse(color, dot, ring, ringTo, opacity, opacityTo, period):
+            case let .pulse(color, dot, ring, ringTo, opacity, opacityTo, period, followsDisplay):
                 pulse(color, dot: dot, ring: ring, ringTo: ringTo, opacity: opacity, opacityTo: opacityTo,
-                      period: period, in: layer, size: size, scale: scale)
+                      period: period, frameRate: followsDisplay ? .default : ambientRate, in: layer, size: size, scale: scale)
             case let .glow(color, center, reach): glow(color, center: center, reach: reach, in: layer, size: size)
             case let .arc(color, lineWidth): arc(color, lineWidth: lineWidth, in: layer, size: size, scale: scale)
             case let .blink(color, period): blink(color, period: period, in: layer, size: size)
             case let .beam(color, lineWidth, count, period):
                 beam(color, lineWidth: lineWidth, count: count, period: period, cornerRadius: cornerRadius,
                      in: layer, size: size, scale: scale)
+            case let .fireflies(color, moving): fireflies(color, moving: moving, in: layer, size: size)
+            case let .drift(color, count, pieceSize, leaves, moving):
+                drift(color, count: count, pieceSize: pieceSize, leaves: leaves, moving: moving, in: layer, size: size)
+            }
+        }
+
+        /// Each firefly is a small soft dot of light. Most keep to the
+        /// sides of the lower third, where a start page has nothing else,
+        /// and a few stay along the bottom edge.
+        ///
+        /// They are slower than anything else here, so they are drawn less
+        /// often: a start page can sit open all day.
+        private static func fireflies(_ color: NSColor, moving: Bool, in layer: CALayer, size: CGSize) {
+            var seed: UInt64 = 0x2545F4914F6CDD1D
+            func between(_ low: Double, _ high: Double) -> Double {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return low + (high - low) * Double(seed >> 33) / Double(1 << 31)
+            }
+            let zone = min(Double(size.height) * 0.36, 300)
+            let slow = CAFrameRateRange(minimum: 10, maximum: 24, preferred: 20)
+            let t = now
+            for index in 0..<11 {
+                let low = index >= 7
+                let side = between(0, 1) < 0.5 ? between(0.04, 0.3) : between(0.7, 0.96)
+                let across = low ? between(0.1, 0.9) : side
+                let up = low ? between(0.04, 0.2) : between(0.05, 1)
+                let home = CGPoint(x: across * Double(size.width), y: Double(size.height) - up * zone)
+                let brightness = between(0.55, 1)
+                let wander = between(28, 48), blink = between(7, 12), offset = between(0, 60)
+                let stops = (0..<3).map { _ in CGPoint(x: home.x + between(-34, 34), y: home.y + between(-40, 16)) }
+
+                let fly = CAGradientLayer()
+                fly.type = .radial
+                fly.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+                fly.position = home
+                fly.colors = [1, 0.5, 0.12, 0].map { color.withAlphaComponent($0).cgColor }
+                fly.locations = [0, 0.16, 0.42, 1]
+                fly.startPoint = CGPoint(x: 0.5, y: 0.5)
+                fly.endPoint = CGPoint(x: 1, y: 1)
+                fly.opacity = Float(brightness * 0.7)
+                layer.addSublayer(fly)
+                guard moving else { continue }
+
+                // Out through three places and back the same way.
+                let path = CAKeyframeAnimation(keyPath: "position")
+                let route = [home] + stops
+                path.values = (route + route.dropLast().reversed()).map { NSValue(point: $0) }
+                path.calculationMode = .cubic
+                let move = repeating(path, period: wander, at: t + offset)
+                move.preferredFrameRateRange = slow
+                fly.add(move, forKey: "wander")
+
+                // Dark, then lit, a dip, lit again, and dark.
+                let glow = sampled("opacity", period: blink, steps: 48) { time in
+                    let marks: [(at: Double, level: Double)] = [(0, 0), (0.3, 1), (0.55, 0.35), (0.75, 1), (1, 0)]
+                    let phase = time / blink
+                    guard let next = marks.firstIndex(where: { $0.at >= phase }), next > 0 else { return 0 }
+                    let from = marks[next - 1], to = marks[next]
+                    let part = (phase - from.at) / (to.at - from.at)
+                    let eased = part * part * (3 - 2 * part)
+                    return brightness * (from.level + (to.level - from.level) * eased)
+                }
+                let light = repeating(glow, period: blink, at: t + offset)
+                light.preferredFrameRateRange = slow
+                fly.add(light, forKey: "blink")
+            }
+        }
+
+        /// Each flake or leaf falls through the lower part of the view on a
+        /// gently swaying line, fading in at the top and out at the bottom,
+        /// then starts again. Smaller flakes fall slower, so they read as
+        /// farther away. Like the fireflies, they're drawn at a low rate.
+        private static func drift(_ color: NSColor, count: Int, pieceSize: CGFloat, leaves: Bool, moving: Bool,
+                                  in layer: CALayer, size: CGSize) {
+            var seed: UInt64 = leaves ? 0x6A09E667F3BCC908 : 0xBB67AE8584CAA73B
+            func between(_ low: Double, _ high: Double) -> Double {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return low + (high - low) * Double(seed >> 33) / Double(1 << 31)
+            }
+            // About as high as the forest, so nothing falls past the page's buttons.
+            let zone = min(Double(size.height) * 0.3, 250)
+            let top = Double(size.height) - zone - 10
+            let slow = CAFrameRateRange(minimum: 10, maximum: 24, preferred: 20)
+            let t = now
+            for _ in 0..<count {
+                let near = between(0.5, 1)
+                let width = Double(pieceSize) * near
+                let opacity = leaves ? between(0.6, 0.9) : between(0.3, 0.8) * near
+                let piece: CALayer
+                if leaves {
+                    let leaf = CAShapeLayer()
+                    let path = CGMutablePath()
+                    let halfL = width * 0.55
+                    let halfW = width * 0.38
+                    path.move(to: CGPoint(x: 0, y: -halfL))
+                    path.addQuadCurve(to: CGPoint(x: 0, y: halfL), control: CGPoint(x: halfW, y: halfL * 0.15))
+                    path.addQuadCurve(to: CGPoint(x: 0, y: -halfL), control: CGPoint(x: -halfW, y: halfL * 0.15))
+                    path.closeSubpath()
+                    leaf.path = path
+                    leaf.fillColor = color.cgColor
+                    piece = leaf
+                } else {
+                    let flake = CALayer()
+                    flake.bounds = CGRect(x: 0, y: 0, width: width, height: width)
+                    flake.cornerRadius = width / 2
+                    flake.backgroundColor = color.cgColor
+                    piece = flake
+                }
+                piece.opacity = Float(opacity)
+
+                let across = between(0.02, 0.98) * Double(size.width)
+                let fall = leaves ? between(11, 17) : between(16, 26) * (1.5 - near * 0.5)
+                let sway = leaves ? between(16, 32) : between(5, 14)
+                let swings = leaves ? between(1.5, 2.5) : between(1, 2)
+                let phase = between(0, 2 * .pi), offset = between(0, fall)
+                func spot(_ part: Double) -> CGPoint {
+                    CGPoint(x: across + sway * sin(part * swings * 2 * .pi + phase), y: top + (zone + 20) * part)
+                }
+                piece.position = spot(between(0.15, 0.9))
+                if leaves { piece.setAffineTransform(CGAffineTransform(rotationAngle: between(-1, 1))) }
+                layer.addSublayer(piece)
+                guard moving else { continue }
+
+                let path = CAKeyframeAnimation(keyPath: "position")
+                path.values = (0...40).map { NSValue(point: spot(Double($0) / 40)) }
+                let move = repeating(path, period: fall, at: t + offset)
+                move.preferredFrameRateRange = slow
+                piece.add(move, forKey: "fall")
+
+                let fade = sampled("opacity", period: fall, steps: 24) { time in
+                    let part = time / fall
+                    return opacity * min(1, part * 8, (1 - part) * 6)
+                }
+                let fading = repeating(fade, period: fall, at: t + offset)
+                fading.preferredFrameRateRange = slow
+                piece.add(fading, forKey: "fade")
+
+                if leaves {
+                    // Rocking back and forth as it swings, turning over now and then.
+                    let spin = between(-2, 2)
+                    let turn = sampled("transform.rotation.z", period: fall, steps: 40) { time in
+                        let part = time / fall
+                        return 0.9 * sin(part * swings * 2 * .pi + phase + .pi / 2) + spin * part * 2 * .pi
+                    }
+                    let turning = repeating(turn, period: fall, at: t + offset)
+                    turning.preferredFrameRateRange = slow
+                    piece.add(turning, forKey: "turn")
+                }
             }
         }
 
@@ -172,7 +328,7 @@ public struct LayerMotion: NSViewRepresentable {
                 run.toValue = length - around
                 run.timingFunction = CAMediaTimingFunction(name: .linear)
                 layer.addSublayer(line)
-                line.add(repeating(run, period: period, at: t), forKey: "run")
+                line.add(repeating(run, period: period, at: t, frameRate: .default), forKey: "run")
                 return line
             }
 
@@ -381,7 +537,7 @@ public struct LayerMotion: NSViewRepresentable {
         }
 
         private static func pulse(_ color: NSColor, dot: CGFloat, ring: CGFloat, ringTo: CGFloat,
-                                  opacity: CGFloat, opacityTo: CGFloat, period: Double,
+                                  opacity: CGFloat, opacityTo: CGFloat, period: Double, frameRate: CAFrameRateRange,
                                   in layer: CALayer, size: CGSize, scale: CGFloat) {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let halo = CAShapeLayer()
@@ -404,23 +560,22 @@ public struct LayerMotion: NSViewRepresentable {
             let fade = sampled("opacity", period: period) { Double(opacity) + Double(opacityTo - opacity) * wave($0) }
             let both = CAAnimationGroup()
             both.animations = [grow, fade]
-            halo.add(repeating(both, period: period, at: now), forKey: "pulse")
+            halo.add(repeating(both, period: period, at: now, frameRate: frameRate), forKey: "pulse")
         }
 
         // MARK: Helpers
 
         private static var now: Double { Date().timeIntervalSinceReferenceDate }
 
-        /// As fast as any of this motion needs to be drawn. Left alone, a
-        /// ProMotion display plays it at 120 frames a second, and the
-        /// window server redraws the window that often for as long as an
-        /// agent works. These are slow, soft movements that look the same
-        /// at 30.
-        private static let frameRate = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        /// Limit continuous redraws in the sidebar and start page. The
+        /// chat's moving borders and status pulse use Core Animation's
+        /// default so macOS can follow the display the window is on.
+        private static let ambientRate = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
 
         /// Repeats forever, starting partway through as if it had been
         /// running since the wall clock's zero.
-        private static func repeating(_ animation: CAAnimation, period: Double, at time: Double) -> CAAnimation {
+        private static func repeating(_ animation: CAAnimation, period: Double, at time: Double,
+                                      frameRate: CAFrameRateRange = ambientRate) -> CAAnimation {
             animation.preferredFrameRateRange = frameRate
             animation.duration = period
             animation.repeatCount = .infinity

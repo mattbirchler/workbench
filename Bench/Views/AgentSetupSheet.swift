@@ -35,12 +35,12 @@ struct AgentSetupSheet: View {
                 }
             }
             .frame(height: 300)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(.separator))
             HStack {
                 if finished {
-                    Label(action == .install ? "Installed" : "Signed in", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Label(action == .install ? "Installed" : "Signed in", benchSymbol: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.Status.done)
                         .fontWeight(.semibold)
                         .transition(.opacity)
                 } else {
@@ -52,8 +52,7 @@ struct AgentSetupSheet: View {
                     .keyboardShortcut(finished ? .defaultAction : .cancelAction)
             }
         }
-        .padding(22)
-        .frame(width: 640)
+        .sheetFrame(.terminal)
         .task {
             if terminal == nil { terminal = SignInTerminal(command: command) }
             Analytics.capture(.agentSetupStarted, ["agent": agent.id.rawValue, "action": action == .install ? "install" : "sign_in"])
@@ -75,7 +74,7 @@ struct AgentSetupSheet: View {
             }.value
             if wantsReady ? state.isReady : state != .notInstalled, !finished {
                 Analytics.capture(.agentSetupCompleted, ["agent": id.rawValue, "action": wantsReady ? "sign_in" : "install"])
-                withAnimation { finished = true }
+                withAnimation(Theme.Motion.state) { finished = true }
                 // Signing in closes by itself. An install stays, so you
                 // can read what it printed.
                 if wantsReady {
@@ -120,7 +119,7 @@ struct CopyableCommand: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.06)))
     }
 }
 
@@ -140,7 +139,6 @@ struct AgentSetupButton: View {
                     isOpen = false
                     Task { await SetupCheck.shared.run(rescan: true) }
                 }
-                .terminalSheet()
             }
     }
 }

@@ -13,6 +13,8 @@ import Foundation
 /// one launch to the next (what differs per tab is in the environment), so
 /// you're asked once and not again until Workbench changes them.
 struct CodexProvider: AgentProvider {
+    nonisolated init() {}
+
     let id = AgentID.codex
     let name = "Codex"
     let productName = "Codex"
@@ -20,6 +22,12 @@ struct CodexProvider: AgentProvider {
     let program = "codex"
     /// What new Codex tabs run in place of plain `codex`.
     let commandKey = "codexCommand"
+    nonisolated var managedCommandOptions: [String: String] {
+        [
+            "exec": "exec makes Codex run one task and quit.",
+            "resume": "Workbench resumes sessions itself, so leave out resume.",
+        ]
+    }
     let missingProgramNote = "Workbench could not find Codex. Install it from https://developers.openai.com/codex/cli then open a new Codex tab."
     /// Codex's accounts are `CODEX_HOME` folders (`CodexAccounts`).
     func accountPrefix(claude: ClaudeProfile, agentAccount: UUID?) -> String {
@@ -49,6 +57,9 @@ struct CodexProvider: AgentProvider {
             environment["BENCH_CODEX_NOTE"] = "developer_instructions=" + tomlQuote(note)
             arguments += #" -c "$BENCH_CODEX_NOTE""#
         }
+        if let model = launch.model { arguments += " -m \(shellQuote(model))" }
+        // Codex has no flag for effort: it's a setting, for this launch.
+        if let effort = launch.effort { arguments += " -c " + shellQuote("model_reasoning_effort=\"\(effort.rawValue)\"") }
         switch launch.start {
         case .fresh: break
         case .prompt(let variable): arguments += #" "$\#(variable)""#
@@ -74,6 +85,10 @@ struct CodexProvider: AgentProvider {
         // Codex is asking to run something it isn't allowed to yet.
         ("PermissionRequest", [Hook.writeState(.waiting), Hook.saveEvent("question")]),
         ("PostToolUse", [Hook.workingAfterTool]),
+        // A /compact doesn't reach Stop, so these show it compacting and
+        // read the smaller context as soon as it's done.
+        ("PreCompact", [Hook.saveEvent("compact")]),
+        ("PostCompact", [Hook.saveEvent("compacted")]),
         ("Stop", [Hook.writeState(.done), Hook.saveEvent("stop")]),
         // You stopped it, so it's your turn again.
         ("Interrupt", [Hook.writeState(.done)]),
@@ -107,5 +122,20 @@ enum CodexCatalog {
             if let match = line.wholeMatch(of: #/\s*model_reasoning_effort\s*=\s*"([a-z]+)"\s*(#.*)?/#) { return String(match.1) }
         }
         return nil
+    }
+}
+
+nonisolated extension AgentSetup {
+    /// Getting Codex onto a Mac.
+    static var codex: AgentSetup {
+        AgentSetup(id: .codex, name: "Codex", product: "Codex", maker: "OpenAI's coding agent.", program: "codex",
+                   symbol: "hexagon", page: URL(string: "https://developers.openai.com/codex/cli")!,
+                   isBeta: true, signInCommand: "codex login",
+                   install: {
+                       let brew = AgentPrograms.isInstalled("brew"), npm = AgentPrograms.isInstalled("npm")
+                       // Homebrew when it's there, since npm needs Node as well.
+                       return Install(command: brew || !npm ? "brew install --cask codex" : "npm install -g @openai/codex",
+                                      needs: brew || npm ? nil : "This needs Homebrew, from brew.sh.")
+                   })
     }
 }

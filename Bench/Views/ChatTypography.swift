@@ -16,14 +16,25 @@ final class ChatTypography {
     /// The sizes ⌘+ and ⌘− step through.
     static let scales: [Double] = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
 
-    /// The chosen family for words, or nil for the system font.
+    /// The website's body face, bundled with the app. The chat uses it
+    /// until you pick another font, System included.
+    static let defaultTextFamily = "Instrument Sans"
+
+    /// The chosen family for words, or nil for the system font. Saved as
+    /// "" for the system font, so that choice isn't mistaken for never
+    /// having chosen, which means `defaultTextFamily`.
     var textFamily: String? {
-        didSet { UserDefaults.standard.set(textFamily, forKey: Self.textFontKey) }
+        didSet { UserDefaults.standard.set(textFamily ?? "", forKey: Self.textFontKey) }
     }
 
+    /// The website's code face, bundled with the app. Code uses it until
+    /// you pick another font, System Monospaced included.
+    static let defaultCodeFamily = "IBM Plex Mono"
+
     /// The chosen family for code, or nil for the system's monospaced font.
+    /// Saved as "" for the system font, like `textFamily`.
     var codeFamily: String? {
-        didSet { UserDefaults.standard.set(codeFamily, forKey: Self.codeFontKey) }
+        didSet { UserDefaults.standard.set(codeFamily ?? "", forKey: Self.codeFontKey) }
     }
 
     /// 1 is the usual size.
@@ -32,9 +43,18 @@ final class ChatTypography {
     }
 
     private init() {
+        BundledFonts.register()
         let defaults = UserDefaults.standard
-        textFamily = defaults.string(forKey: Self.textFontKey)
-        codeFamily = defaults.string(forKey: Self.codeFontKey)
+        switch defaults.string(forKey: Self.textFontKey) {
+        case nil: textFamily = Self.defaultTextFamily
+        case "": textFamily = nil
+        case let family: textFamily = family
+        }
+        switch defaults.string(forKey: Self.codeFontKey) {
+        case nil: codeFamily = Self.defaultCodeFamily
+        case "": codeFamily = nil
+        case let family: codeFamily = family
+        }
         let saved = defaults.double(forKey: Self.scaleKey)
         scale = Self.scales.contains(saved) ? saved : 1
     }
@@ -90,7 +110,7 @@ final class ChatTypography {
     }
 
     /// The corner radius of everything floating at the foot of the chat.
-    static let dockRadius: CGFloat = 18
+    static let dockRadius: CGFloat = Theme.Radius.dock
 
     /// Headings step up from the 13.5pt body (17, 15, then the body's size
     /// in semibold), and code blocks and tables sit just under it, close
@@ -115,6 +135,24 @@ final class ChatTypography {
         return fonts
     }
 
+    /// The same Markdown a step up in size, for reading a whole Markdown
+    /// file in its tab: a 15pt body with headings stepping up to 24.
+    var readingMarkdown: MarkdownFonts {
+        let customized = Self.installed(textFamily) != nil || Self.installed(codeFamily) != nil
+        var fonts = MarkdownFonts(
+            heading1: text(24, weight: .bold),
+            heading2: text(19, weight: .bold),
+            heading3: text(16, weight: .semibold),
+            code: code(13),
+            tableHeader: text(13.5, weight: .semibold),
+            table: text(13.5),
+            inlineCode: customized ? code(14) : nil)
+        fonts.prose = ProseFonts(textFamily: Self.installed(textFamily), codeFamily: Self.installed(codeFamily),
+                                 bodySize: 15, codeSize: 14, heading1Size: 24, heading2Size: 19,
+                                 heading3Size: 16, lineSpacing: 4, scale: scale)
+        return fonts
+    }
+
     // MARK: Families
 
     /// The family, if it's still installed. One that's been removed falls
@@ -124,26 +162,33 @@ final class ChatTypography {
         return family
     }
 
-    /// Looked up once, and again whenever the menus are built, so a font
-    /// installed while Workbench is open can still be picked.
-    private static var availableFamilies = Set(NSFontManager.shared.availableFontFamilies)
+    /// Before the menus load, only the two saved choices need checking.
+    /// Avoid enumerating every font when the first chat or preview draws.
+    private static var availableFamilies: Set<String> = {
+        let chosen = [shared.textFamily, shared.codeFamily].compactMap { $0 }
+        return Set(chosen.filter { NSFontManager.shared.availableMembers(ofFontFamily: $0)?.isEmpty == false })
+    }()
 
-    /// Every family on this Mac, for the text font menu.
-    static func allFamilies() -> [String] {
-        let families = NSFontManager.shared.availableFontFamilies
-        availableFamilies = Set(families)
-        return families
-            .filter { !$0.hasPrefix(".") }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    static func updateAvailableFamilies(_ catalog: FontCatalog) {
+        availableFamilies = Set(catalog.all)
     }
+}
 
-    /// The families whose letters are all the same width, for the code font menu.
-    static func monospacedFamilies() -> [String] {
-        allFamilies().filter { family in
-            guard let member = NSFontManager.shared.availableMembers(ofFontFamily: family)?.first,
-                  let name = member.first as? String,
-                  let font = NSFont(name: name, size: 12) else { return false }
-            return font.isFixedPitch
-        }
+/// Core Text matches font descriptors without opening a font from each
+/// family on the main thread. Keep the same order in both menus.
+nonisolated struct FontCatalog: Sendable {
+    let all: [String]
+    let monospaced: [String]
+
+    @concurrent static func load() async -> FontCatalog {
+        let names = CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []
+        let all = names.filter { !$0.hasPrefix(".") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let traits = [kCTFontSymbolicTrait: CTFontSymbolicTraits.traitMonoSpace.rawValue]
+        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontTraitsAttribute: traits] as CFDictionary)
+        let matches = CTFontDescriptorCreateMatchingFontDescriptors(descriptor, NSSet(object: kCTFontTraitsAttribute))
+        let faces = matches as? [CTFontDescriptor] ?? []
+        let monospaced = Set(faces.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })
+        return FontCatalog(all: all, monospaced: all.filter(monospaced.contains))
     }
 }

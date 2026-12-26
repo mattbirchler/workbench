@@ -65,4 +65,13 @@ struct TailscaleStatusTests {
         #expect(status.pairingProblem(host: "ws://127.0.0.1:48803") == nil)
         #expect(status.pairingProblem(host: "mac.example.com") == nil)
     }
+
+    @Test(arguments: [":8443", ":8443/bench"]) func aCustomPortDoesntHideAProblem(suffix: String) throws {
+        let status = try #require(TailscaleStatus(statusJSON: Data(json.utf8)))
+        #expect(status.pairingProblem(host: "mini.tail5b532c.ts.net" + suffix) == nil)
+        #expect(status.pairingProblem(host: "laptop.tail5b532c.ts.net" + suffix) == .thisDevice)
+        #expect(status.pairingProblem(host: "gone.tail5b532c.ts.net" + suffix) == .unknownDevice("gone"))
+        #expect(status.pairingProblem(host: "mini.taila46a5d.ts.net" + suffix)
+            == .otherTailnet(link: "taila46a5d.ts.net", current: "tail5b532c.ts.net"))
+    }
 }

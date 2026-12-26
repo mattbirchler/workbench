@@ -69,7 +69,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         guard let installNow else { return }
         if let terminals, case let kept = terminals.tabsKeptThroughQuit(), terminals.quitInterruptsWork(keeping: kept) {
             let busy = terminals.busyTabNames(skipping: kept)
-            let alert = NSAlert()
+            let alert = BenchAlert()
             alert.messageText = "Restart to update Workbench?"
             alert.informativeText = AppDelegate.interruptionText(busy, action: "Restarting")
             alert.addButton(withTitle: "Restart Now")
@@ -97,7 +97,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     func restartWhenIdle() {
         restartsWhenIdle = true
         idleWatch?.invalidate()
-        idleWatch = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        idleWatch = Timer.repeating(every: 3) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartIfClaudeIsDone() }
         }
     }
@@ -140,7 +140,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
 
     private func watchForUnattended() {
         guard idleTimer == nil else { return }
-        idleTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
+        idleTimer = Timer.repeating(every: 5 * 60) { [weak self] _ in
             MainActor.assumeIsolated { self?.installIfUnattended() }
         }
     }
@@ -201,7 +201,7 @@ struct UpdateReadyButton: View {
                 showsNotes.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle.fill")
+                    BenchIcon("arrow.down.circle.fill")
                         .foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Workbench \(version) is ready")
@@ -211,7 +211,7 @@ struct UpdateReadyButton: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.up")
+                    Image(benchSymbol: "chevron.up")
                         .font(.ui(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -221,6 +221,7 @@ struct UpdateReadyButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
+            .playsIcons()
             .help("See what's new in Workbench \(version), then restart to install it. It also installs when you quit.")
             .popover(isPresented: $showsNotes, arrowEdge: .top) {
                 UpdateNotesPopover { showsNotes = false }

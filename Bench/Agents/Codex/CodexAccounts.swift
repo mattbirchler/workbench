@@ -123,7 +123,7 @@ final class CodexAccounts {
         guard !started else { return }
         started = true
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: Self.interval) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
         scan()
@@ -227,6 +227,15 @@ final class CodexAccounts {
         let command = profile.shellPrefix + shellQuote(codex) + " login status 2>&1"
         guard let output = Tools.runInShell(command, requireSuccess: false) else { return nil }
         return CodexBackground.status(from: output, plan: nil)
+    }
+
+    /// When an account's `auth.json` last changed and what it held, or nil
+    /// when there's none (as when Codex keeps the sign-in in the Keychain).
+    nonisolated static func authStamp(_ profile: CodexProfile) -> CodexSignInWatch.Stamp? {
+        let auth = profile.home.appendingPathComponent("auth.json")
+        guard let contents = try? Data(contentsOf: auth) else { return nil }
+        let modified = (try? FileManager.default.attributesOfItem(atPath: auth.path))?[.modificationDate] as? Date
+        return CodexSignInWatch.Stamp(modified: modified, contents: contents)
     }
 
     /// What an `auth.json` says: signed in with ChatGPT (with the email and
@@ -404,5 +413,43 @@ final class CodexAccounts {
             guard fm.fileExists(atPath: source.path), !fm.fileExists(atPath: target.path) else { continue }
             try? fm.createSymbolicLink(at: target, withDestinationURL: source)
         }
+    }
+}
+
+/// Tells when `codex login` has signed an account in, given what was there
+/// when it started.
+///
+/// Signing in again as the same person gives the same email, plan, and
+/// method, so a changed status alone misses it. A rewritten `auth.json`
+/// counts too. Where Codex keeps the sign-in in the Keychain there's no
+/// file, so a changed status, or a sign-in after a sign-out, is the sign.
+nonisolated struct CodexSignInWatch: Sendable {
+    /// An `auth.json` as it was at one moment.
+    struct Stamp: Equatable, Sendable {
+        var modified: Date?
+        var contents: Data
+    }
+
+    private var before: ClaudeAccount.Status?
+    private var stamp: Stamp?
+
+    init(status: ClaudeAccount.Status?, stamp: Stamp?) {
+        before = status
+        self.stamp = stamp
+    }
+
+    /// True once a reading shows a sign-in that wasn't there at the start.
+    mutating func isSignedIn(status: ClaudeAccount.Status?, stamp now: Stamp?) -> Bool {
+        guard let status, status.loggedIn else {
+            // Signed out along the way (as "Sign In Again" does first), so
+            // whatever comes next is a fresh sign-in.
+            if let status {
+                before = status
+                stamp = now
+            }
+            return false
+        }
+        if let now, now != stamp { return true }
+        return status != before || before?.loggedIn != true
     }
 }

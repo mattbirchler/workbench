@@ -15,7 +15,7 @@ START NEW WORK
 Open a new Claude session, start an agent in its own branch, or resume a past conversation.
 
 PRIVATE BY DESIGN
-At home and over Tailscale, your phone talks straight to your Mac with no server in between. If you turn on the optional Workbench relay to connect from anywhere without Tailscale, everything is encrypted on your devices and the relay can't read it. The app collects no data.
+At home and over Tailscale, your phone talks straight to your Mac with no server in between. If you turn on the optional Workbench relay to connect from anywhere without Tailscale, everything is encrypted on your devices and the relay can't read it. The app shares anonymous usage counts and crash reports, never your messages or code, and you can turn that off in Settings.
 
 Requires Workbench on a Mac with Apple silicon, and Claude Code. To connect away from home, use Tailscale on both devices or turn on the Workbench relay on your Mac. Get Workbench at workbenchapp.dev.
 

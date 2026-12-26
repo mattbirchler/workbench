@@ -37,12 +37,12 @@ struct DiffView: View {
             content
         }
         .background(TerminalTheme.shared.canvas)
-        .task(id: TaskKey(change: change, refresh: monitor.lastRefresh)) { await load() }
+        .task(id: TaskKey(change: change, refresh: monitor.revision)) { await load() }
     }
 
     private struct TaskKey: Equatable {
         var change: FileChange
-        var refresh: Date?
+        var refresh: Int
     }
 
     /// The latest version of this file's entry, so counts stay live while it changes.
@@ -74,12 +74,12 @@ struct DiffView: View {
                 }
             }
             if !change.isImage {
-                Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.callout.monospacedDigit())
-                Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.callout.monospacedDigit())
+                Text("+\(change.additions)").foregroundStyle(Theme.Status.done).font(.ui(size: 12).monospacedDigit()).rolls(with: change.additions)
+                Text("−\(change.deletions)").foregroundStyle(Theme.Status.failed).font(.ui(size: 12).monospacedDigit()).rolls(with: change.deletions)
             }
             if !change.isImage {
                 Toggle(isOn: $wraps) {
-                    Image(systemName: "text.word.spacing")
+                    Image(benchSymbol: "text.word.spacing")
                 }
                 .toggleStyle(.button)
                 .buttonStyle(.borderless)
@@ -97,17 +97,17 @@ struct DiffView: View {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([project.url.appendingPathComponent(change.path)])
                 } label: {
-                    Image(systemName: "folder")
+                    BenchIcon("folder")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.borderlessIcon)
                 .help("Show in Finder")
             }
             Button {
                 NSWorkspace.shared.open(project.url.appendingPathComponent(change.path))
             } label: {
-                Image(systemName: "arrow.up.forward.app")
+                BenchIcon("arrow.up.forward.app")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.borderlessIcon)
             .help("Open in default app")
         }
     }
@@ -117,7 +117,7 @@ struct DiffView: View {
     /// Asks first: the comments are the whole review, and they can't be
     /// brought back.
     private func confirmDiscard(_ count: Int) {
-        let alert = NSAlert()
+        let alert = BenchAlert()
         alert.messageText = count == 1 ? "Discard 1 comment?" : "Discard \(count) comments?"
         alert.informativeText = count == 1 ? "It's deleted without being sent to \(agentName)." : "They're deleted without being sent to \(agentName)."
         alert.addButton(withTitle: "Discard").hasDestructiveAction = true
@@ -140,7 +140,7 @@ struct DiffView: View {
                 reviews.clear(project.id)
             } label: {
                 Label(comments.count == 1 ? "Send Comment to \(agentName)" : "Send \(comments.count) Comments to \(agentName)",
-                      systemImage: "paperplane.fill")
+                      movingSymbol: "paperplane.fill")
             }
             .buttonStyle(.prominent)
             .controlSize(.small)
@@ -181,8 +181,7 @@ struct DiffView: View {
             }
         } else if let lines, let layout {
             if lines.isEmpty {
-                ContentUnavailableView("No Differences", systemImage: "equal",
-                                       description: Text("This file has no text changes to show."))
+                EmptyState(title: "No Differences", message: "This file has no text changes to show.", symbol: "equal")
             } else {
                 VStack(spacing: 0) {
                     DiffTextView(layout: layout, path: change.path,
@@ -320,7 +319,7 @@ private struct CommentCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "text.bubble.fill")
+            Image(benchSymbol: "text.bubble.fill")
                 .foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
                 if showsLocation {
@@ -333,9 +332,9 @@ private struct CommentCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button(action: delete) {
-                Image(systemName: "trash")
+                BenchIcon("trash")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.borderlessIcon)
             .foregroundStyle(.secondary)
             .help("Delete comment")
         }
@@ -388,6 +387,7 @@ private struct CommentEditor: View {
                 }
             HStack {
                 Button("Cancel", action: cancel)
+                    .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Add Comment", action: save)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -405,11 +405,11 @@ private extension View {
     func commentBox() -> some View {
         padding(10)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.12))
             )
             .padding(.horizontal, 12)

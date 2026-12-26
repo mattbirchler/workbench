@@ -45,7 +45,7 @@ struct OfflineProjectView: View {
                         row(item)
                             .listRowBackground(PhoneTheme.surface)
                             .swipeActions(edge: .trailing) {
-                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                Button("Delete", benchSymbol: "trash", role: .destructive) {
                                     Task { await queue.delete(item.id) }
                                 }
                             }

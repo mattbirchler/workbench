@@ -45,20 +45,29 @@ struct ProjectDetailView: View {
     @ViewBuilder private var content: some View {
         Group {
             if let error = terminals.startupError {
-                ContentUnavailableView("Terminal Unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+                EmptyState(title: "Terminal Unavailable", message: error, symbol: "exclamationmark.triangle")
             } else if !store.showsStartPage(project), let tab = project.selectedTab {
-                if let split = project.split(of: tab.id),
-                   let first = project.tabs.first(where: { $0.id == split.first }),
-                   let second = project.tabs.first(where: { $0.id == split.second }) {
-                    SplitPanes(project: project, split: split, first: first, second: second, focusedID: tab.id)
-                } else {
-                    TabContent(project: project, tab: tab)
-                }
+                // One view for a lone tab and a split pair, so a tab's view
+                // carries over when it's split or unsplit. Building a new
+                // one would put a web page in a second WebView while the
+                // first still holds it, which WebKit stops the app for.
+                // Not an if/else of two TabPanes: SwiftUI counts each branch
+                // as a different view.
+                let pair = Self.pair(of: tab, in: project)
+                TabPanes(project: project, tabs: pair?.tabs ?? [tab], split: pair?.split, focusedID: tab.id)
             } else {
                 LocalProjectStart(project: project)
                     .id(project.id)
             }
         }
+    }
+
+    /// The split a tab is in, with its two tabs in order, when both are there.
+    private static func pair(of tab: TabRecord, in project: Project) -> (split: TabSplit, tabs: [TabRecord])? {
+        guard let split = project.split(of: tab.id),
+              let first = project.tabs.first(where: { $0.id == split.first }),
+              let second = project.tabs.first(where: { $0.id == split.second }) else { return nil }
+        return (split, [first, second])
     }
 }
 
@@ -72,10 +81,14 @@ private struct TabContent: View {
     @Environment(RepoMonitors.self) private var monitors
     @Environment(PreviewPages.self) private var previews
     @Environment(FileListMonitors.self) private var files
+    @Environment(\.projectWindowID) private var windowID
     let project: Project
     let tab: TabRecord
     var isFocused = true
     var cornerRadius: CGFloat = TerminalCard.radius
+    /// Whether a chat here is one of the kept ones (see KeptChats). Not in
+    /// a split, where each side is clipped, ringed and dimmed by its pane.
+    var keepsChat = true
 
     var body: some View {
         if tab.kind == .preview {
@@ -85,6 +98,15 @@ private struct TabContent: View {
         } else if tab.kind == .file, let path = tab.filePath {
             FileView(project: project, path: path, monitor: files.monitor(for: project), tabID: tab.id, isFocused: isFocused)
                 .id("\(tab.id)\(path)")
+        } else if tab.kind == .github {
+            GitHubPage(project: project)
+                .id(tab.id)
+        } else if tab.kind == .linear {
+            TicketsPage(projectID: project.id)
+                .id(tab.id)
+        } else if tab.kind == .review, let number = tab.review?.pullRequest {
+            PullRequestBriefView(project: project, monitor: monitors.monitor(for: project), number: number, takesKeys: isFocused)
+                .id(tab.id)
         } else if tab.kind == .review, let target = tab.review {
             ReviewView(project: project, monitor: monitors.monitor(for: project), target: target, tabID: tab.id)
                 .id(tab.id)
@@ -115,18 +137,42 @@ private struct TabContent: View {
                 .transaction(value: chat) { $0.animation = chat ? .linear(duration: 0.01).delay(Self.chatFade) : nil }
                 .allowsHitTesting(!chat)
                 .accessibilityHidden(chat)
-            if chat {
+            if chat, keepsChat {
+                // The chat's view is kept between visits (see KeptChats),
+                // so coming back to it builds nothing. It sits over
+                // everything here, so the banner goes in with it.
+                KeptChatHost(tabID: tab.id) {
+                    LocalChatView(tab: tab, projectID: project.id)
+                        .id(tab.id)
+                        .environment(\.tabHasKeys, isFocused)
+                        // The kept view is outside this window's views,
+                        // so it's told which window it's in by hand.
+                        .environment(\.projectWindowID, windowID)
+                        .overlay(alignment: .top) {
+                            StoppedByRestartBanner(tabID: tab.id, session: session)
+                                .padding(.top, 12)
+                        }
+                }
+                .id(tab.id)
+                // Lets ⌘+, ⌘− and ⌘0 size the chat while it's on screen:
+                // the menu doesn't hear this from the kept view itself.
+                .focusedSceneValue(\.showsChat, true)
+                .transition(.opacity)
+            } else if chat {
                 LocalChatView(tab: tab, projectID: project.id)
                     .id(tab.id)
                     .environment(\.tabHasKeys, isFocused)
                     .transition(.opacity)
+                    // One chat per tab: not this and a kept one, each
+                    // with its own idea of the draft.
+                    .onAppear { KeptChats.shared.drop(tab.id) }
             }
         }
         // The chat fades in over the terminal, quicker than the toggle's
         // pill slides. From the keyboard (⌥⌘T) it's instant.
         .animation(.easeOut(duration: Self.chatFade), value: chat)
         .overlay(alignment: .top) {
-            if tab.kind == .agent {
+            if tab.kind == .agent, !(chat && keepsChat) {
                 StoppedByRestartBanner(tabID: tab.id, session: session)
                     .padding(.top, 12)
             }
@@ -148,15 +194,18 @@ private struct TabContent: View {
     }
 }
 
-/// Two tabs at once, side by side or stacked, with a divider to drag.
-/// The focused side is the project's selected tab; the other is dimmed a
-/// little.
-private struct SplitPanes: View {
+/// The selected tab on its own, or two tabs at once, side by side or
+/// stacked, with a divider to drag. In a split the focused side is the
+/// project's selected tab, ringed; the other is dimmed a little.
+///
+/// Both cases are the same views, each tab's keyed by its id, so a tab's
+/// view stays put when it's split or unsplit and only the layout changes.
+private struct TabPanes: View {
     @Environment(AppStore.self) private var store
     let project: Project
-    let split: TabSplit
-    let first: TabRecord
-    let second: TabRecord
+    /// One tab, or a split's two in order.
+    let tabs: [TabRecord]
+    let split: TabSplit?
     let focusedID: UUID
     /// The divider's place while it's being dragged, saved when let go.
     @State private var dragFraction: Double?
@@ -164,47 +213,58 @@ private struct SplitPanes: View {
 
     static let gap: CGFloat = 6
 
-    private var sideBySide: Bool { split.axis == .sideBySide }
+    private var sideBySide: Bool { split?.axis != .stacked }
 
     var body: some View {
         GeometryReader { geometry in
             let total = sideBySide ? geometry.size.width : geometry.size.height
-            let usable = max(total - Self.gap, 0)
-            let fraction = dragFraction ?? split.fraction
+            let gap = split == nil ? 0 : Self.gap
+            let usable = max(total - gap, 0)
+            let fraction = dragFraction ?? split?.fraction ?? 1
             let firstLength = (usable * fraction).rounded()
-            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
             layout {
-                pane(first)
-                    .frame(width: sideBySide ? firstLength : nil, height: sideBySide ? nil : firstLength)
-                SplitDivider(axis: split.axis) { location in
-                    let along = sideBySide ? location.x : location.y
-                    let raw = Double((along - Self.gap / 2) / max(usable, 1))
-                    dragFraction = min(max(raw, TabSplit.fractionRange.lowerBound), TabSplit.fractionRange.upperBound)
-                } ended: {
-                    if let dragFraction { store.setSplitFraction(dragFraction, of: split.first, in: project.id) }
-                    dragFraction = nil
-                } reset: {
-                    store.setSplitFraction(0.5, of: split.first, in: project.id)
+                ForEach(tabs) { tab in
+                    let sized = split != nil && tab.id == tabs.first?.id
+                    pane(tab)
+                        .frame(width: sized && sideBySide ? firstLength : nil, height: sized && !sideBySide ? firstLength : nil)
                 }
-                .frame(width: sideBySide ? Self.gap : nil, height: sideBySide ? nil : Self.gap)
-                pane(second)
+            }
+            .overlay(alignment: .topLeading) {
+                if let split {
+                    SplitDivider(axis: split.axis) { location in
+                        let along = sideBySide ? location.x : location.y
+                        let raw = Double((along - Self.gap / 2) / max(usable, 1))
+                        dragFraction = min(max(raw, TabSplit.fractionRange.lowerBound), TabSplit.fractionRange.upperBound)
+                    } ended: {
+                        if let dragFraction { store.setSplitFraction(dragFraction, of: split.first, in: project.id) }
+                        dragFraction = nil
+                    } reset: {
+                        store.setSplitFraction(0.5, of: split.first, in: project.id)
+                    }
+                    .frame(width: sideBySide ? Self.gap : nil, height: sideBySide ? nil : Self.gap)
+                    .offset(x: sideBySide ? firstLength : 0, y: sideBySide ? 0 : firstLength)
+                }
             }
         }
         .coordinateSpace(.named(SplitDivider.space))
     }
 
+    /// Split or not, a pane's modifiers stay the same and only their
+    /// values change, so the tab's view underneath isn't rebuilt.
     private func pane(_ tab: TabRecord) -> some View {
+        let isSplit = split != nil
         let focused = tab.id == focusedID
-        return TabContent(project: project, tab: tab, isFocused: focused)
-            .clipShape(TerminalCard.shape)
+        return TabContent(project: project, tab: tab, isFocused: focused, keepsChat: !isSplit)
+            .clipShape(isSplit ? AnyShape(TerminalCard.shape) : AnyShape(Rectangle()))
             .overlay {
                 // A ring around the side you're typing in, and the other
                 // side dimmed, like Ghostty's splits.
-                if focused {
+                if isSplit, focused {
                     TerminalCard.shape
                         .strokeBorder(TerminalTheme.shared.focusRing(ringColor).opacity(0.9), lineWidth: 2)
                         .allowsHitTesting(false)
-                } else {
+                } else if isSplit {
                     TerminalCard.shape
                         .fill(Color(nsColor: TerminalTheme.shared.background ?? .black).opacity(0.3))
                         .allowsHitTesting(false)
@@ -216,7 +276,7 @@ private struct SplitPanes: View {
             // terminal side reports its own clicks as it takes the keys.
             .simultaneousGesture(TapGesture().onEnded {
                 if !focused { store.selectTab(tab.id, in: project.id) }
-            })
+            }, including: isSplit ? .all : .subviews)
     }
 }
 
@@ -272,6 +332,10 @@ private struct LocalProjectStart: View {
     let project: Project
     @State private var recents: [ProjectStartView<ProjectIcon>.Recent]?
     @State private var openTabs: [String: UUID] = [:]
+    @State private var repos = GitHubRepos.shared
+
+    /// The repo's own project, whose remotes say whether it's on GitHub.
+    private var home: Project { store.project(store.rootID(of: project.id)) ?? project }
 
     var body: some View {
         ProjectStartView(
@@ -283,19 +347,31 @@ private struct LocalProjectStart: View {
             agentName: Agents.standard.name,
             agentSymbol: Agents.standard.symbol,
             actions: Agents.offered.filter { $0.id != Agents.standard.id }.map { agent in
-                .init(title: "New \(agent.name) Tab", symbol: agent.symbol) { store.addTab(.agent, to: project.id, agent: agent.id) }
+                .init(title: agent.name, symbol: agent.symbol, help: "New \(agent.name) Tab") { store.addTab(.agent, to: project.id, agent: agent.id) }
             } + [
-                .init(title: "New Shell Tab", symbol: "terminal", shortcut: "⇧⌘T") { store.addTab(.shell, to: project.id) },
-                .init(title: "New Browser Tab", symbol: "globe", shortcut: "⌃⌘T") { store.openBrowserTab(in: project.id) },
-                .init(title: "New Agent on a Branch…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N") {
+                .init(title: "Shell", symbol: "terminal", shortcut: "⇧⌘T", help: "New Shell Tab") { store.addTab(.shell, to: project.id) },
+                .init(title: "Browser", symbol: "globe", shortcut: "⌃⌘T", help: "New Browser Tab") { store.openBrowserTab(in: project.id) },
+                .init(title: "Agent on a Branch…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N",
+                      help: "New Agent on a Branch: its own branch and worktree") {
                     store.startNewAgent(from: project.id)
                 },
-            ],
+            ] + (repos.isOnGitHub(home.url) ? [
+                .init(title: "GitHub", symbol: "arrow.triangle.pull",
+                      help: "GitHub: this repo's open issues and pull requests, to start agents on") {
+                    store.openGitHub(in: project.id)
+                },
+            ] : []) + (LinearAccount.shared.isConnected ? [
+                .init(title: "Linear", symbol: "ticket",
+                      help: "Linear: your teams' tickets as a board, to change and start agents on") {
+                    store.openLinear(in: project.id)
+                },
+            ] : []),
             shortcuts: shortcutActions,
             editsShortcuts: true,
             recents: recents,
             resume: resume,
             tint: icons.tint(for: project))
+        .task(id: project.id) { await repos.look(at: home.url) }
         .task(id: project.id) {
             openTabs = AgentSessions.openSessions()
             let sessions = await SessionHistory.load(projectPath: project.path)
@@ -311,7 +387,7 @@ private struct LocalProjectStart: View {
     /// The dev server and your own shortcuts, as on the + menu.
     private var shortcutActions: [ProjectStartView<ProjectIcon>.Action] {
         var actions: [ProjectStartView<ProjectIcon>.Action] = []
-        if shortcuts.showsDevButton, let dev = PackageManager.devCommand(in: project.url) {
+        if shortcuts.showsDevButton, let dev = PackageManager.cachedDevCommand(in: project.url) {
             actions.append(.init(title: dev, symbol: "play.fill", tint: .green, monospaced: true) { run(dev, reuse: true) })
         }
         for shortcut in shortcuts.shortcuts(for: project) {
@@ -355,7 +431,7 @@ private struct StoppedByRestartBanner: View {
     var body: some View {
         if let note = RestartRecovery.shared.stopped(tabID: tabID, lastPrompt: session.details?.promptAt) {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.clockwise.circle.fill")
+                Image(benchSymbol: "arrow.clockwise.circle.fill")
                     .font(.ui(size: 16))
                     .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 1) {
@@ -367,13 +443,16 @@ private struct StoppedByRestartBanner: View {
                         .lineLimit(2)
                 }
                 Button("Continue") {
-                    problem = RestartRecovery.shared.continueTab(tabID, terminals: terminals)
+                    // Animated, so the banner slides away rather than vanishing.
+                    withAnimation(Theme.Motion.layout) {
+                        problem = RestartRecovery.shared.continueTab(tabID, terminals: terminals)
+                    }
                 }
                 .buttonStyle(.prominent)
                 Button {
-                    RestartRecovery.shared.dismiss(tabID)
+                    withAnimation(Theme.Motion.layout) { RestartRecovery.shared.dismiss(tabID) }
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(benchSymbol: "xmark")
                         .font(.ui(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
@@ -387,12 +466,8 @@ private struct StoppedByRestartBanner: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-            }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.accent.opacity(0.35)))
+            .plate(over: TerminalTheme.shared.canvas, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.accent.opacity(0.35)))
             .frame(maxWidth: 520)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
@@ -415,21 +490,33 @@ private struct LocalChatView: View {
     @Environment(TerminalManager.self) private var terminals
     @Environment(ProjectIcons.self) private var icons
     @Environment(FileListMonitors.self) private var files
+    @Environment(PreviewPages.self) private var previews
     let tab: TabRecord
     let projectID: UUID
     @State private var source: LocalChatSource?
+    /// The conversation, when the source had its messages from the start.
+    @State private var conversation: Conversation?
+    /// Whether this chat is on screen or kept aside (see KeptChats).
+    @Environment(KeptChatState.self) private var kept: KeptChatState?
 
     var body: some View {
         // Something always on screen, or onAppear never fires to make the source.
         ZStack {
             TerminalTheme.shared.chatPalette.canvas
             if let source {
-                ChatSessionView(source: source)
+                ChatSessionView(source: source, conversation: conversation)
+                    .environment(\.openURL, OpenURLAction { openLink($0) })
                     .environment(\.stepFileProject, otherProject)
                     .environment(\.turnReview, turnReview)
+                    // Kept aside, it takes no keys.
+                    .transformEnvironment(\.tabHasKeys) { $0 = $0 && kept?.isShown != false }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // And reads nothing: it catches up when it's back on screen.
+        .onChange(of: kept?.isShown) { _, shown in
+            if shown == false { source?.close() } else { source?.open() }
+        }
         .onAppear {
             guard source == nil else { return }
             ChatTiming.note("chat view appeared", tab: tab.id)
@@ -438,17 +525,7 @@ private struct LocalChatView: View {
             source = LocalChatSource(tab: tab, terminals: terminals, files: monitor) {
                 store.setShowsChat(false, tab: tabID, in: projectID, byUser: false)
             } openFile: { path in
-                // Files in the project open by their place in it. Others,
-                // like Claude's plans, open by their full path.
-                guard let root = store.project(projectID)?.path else { return }
-                let prefix = root.hasSuffix("/") ? root : root + "/"
-                if path.hasPrefix(prefix) {
-                    store.openFile(String(path.dropFirst(prefix.count)), in: projectID)
-                } else if FileManager.default.fileExists(atPath: path) {
-                    store.openFile(path, in: projectID)
-                } else {
-                    NSSound.beep()
-                }
+                Self.openFile(path, store: store, projectID: projectID)
             } revealFile: { text in
                 // A path in a reply, clicked: show the file in the Finder.
                 // Anything that isn't one copies, as code always has.
@@ -456,7 +533,55 @@ private struct LocalChatView: View {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                 return true
             }
+            source?.pages = previews
+            // A chat you were just in still has its messages (see
+            // LocalChatSource), so it can be drawn right away.
+            if let messages = source?.messages {
+                let ready = Conversation(tracksChanges: true)
+                ready.update(messages)
+                conversation = ready
+            }
         }
+    }
+
+    /// Files in the project open by their place in it. Others, like
+    /// Claude's plans, open by their full path.
+    private static func openFile(_ path: String, store: AppStore, projectID: UUID) {
+        guard let root = store.project(projectID)?.path else { return }
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        if path.hasPrefix(prefix) {
+            store.openFile(String(path.dropFirst(prefix.count)), in: projectID)
+        } else if FileManager.default.fileExists(atPath: path) {
+            store.openFile(path, in: projectID)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// A link in a reply, clicked. Agents link to files they wrote by a
+    /// path, often one inside the project like `build/compare.html`, which
+    /// isn't a URL the system can open. Those count from the project: a
+    /// web page opens where web links do, a folder in the Finder, and any
+    /// other file in a tab. Real URLs go the usual way.
+    private func openLink(_ url: URL) -> OpenURLAction.Result {
+        guard url.scheme == nil || url.isFileURL else {
+            ArtifactLinks.open(url)
+            return .handled
+        }
+        let text = url.isFileURL ? url.path : url.path(percentEncoded: false)
+        guard let path = LocalFilePath.resolve(text, root: store.project(projectID)?.path) else {
+            NSSound.beep()
+            return .handled
+        }
+        let file = URL(fileURLWithPath: path)
+        if LocalFilePath.onDisk(path) == .folder {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } else if WebLinks.isLocalPage(file) {
+            WebLinks.open(file)
+        } else {
+            Self.openFile(path, store: store, projectID: projectID)
+        }
+        return .handled
     }
 
     /// What a click on a turn's changed files does: opens that turn in a
@@ -478,15 +603,17 @@ private struct LocalChatView: View {
         let store = store
         return StepFileProject(name: project.name,
                                icon: AnyView(ProjectIcon(project: project, image: icons.image(for: project), size: 13)),
-                               open: { store.selectedProjectID = id })
+                               open: { store.go(to: id) })
     }
 }
 
 /// The terminal sits in the window like a card, inset from the edges with
 /// rounded corners, rather than running into them.
 enum TerminalCard {
-    static let radius: CGFloat = 10
+    static let radius: CGFloat = Theme.Radius.card
     static let margin: CGFloat = 6
+    /// The hairline drawn around the card, inside its edge.
+    static let border: CGFloat = 1
     static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
     /// The light catching the card's top edge in a dark window, strongest
     /// along the top and gone a little way down the sides. The open tab
@@ -508,7 +635,7 @@ private struct CanvasCard: ViewModifier {
         content
             .background(surface)
             .clipShape(TerminalCard.shape)
-            .overlay(TerminalCard.shape.strokeBorder(Color.primary.opacity(0.08)))
+            .overlay(TerminalCard.shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: TerminalCard.border))
             .overlay {
                 if dark {
                     TerminalCard.shape.strokeBorder(TerminalCard.topLight)
@@ -551,7 +678,7 @@ private struct TabBar: View {
 
     /// "bun run dev" when the project has a dev script and the button is on.
     private var devCommand: String? {
-        shortcuts.showsDevButton ? PackageManager.devCommand(in: project.url) : nil
+        shortcuts.showsDevButton ? PackageManager.cachedDevCommand(in: project.url) : nil
     }
 
     /// Opens a tab running `command`, or switches to one still running it.
@@ -570,9 +697,9 @@ private struct TabBar: View {
             projectID: project.id,
             session: terminals.existingSession(tab.id),
             isSelected: !starting && tab.id == project.selectedTab?.id,
-            // In a pair, only the half you're in (or under the pointer)
-            // shows its close button.
-            showsClose: inSelectedSplit && !embedded,
+            // Both halves of the open pair show their close buttons, as
+            // the open tab does: the pair's underline runs under both.
+            showsClose: inSelectedSplit,
             embedded: embedded,
             select: { store.selectTab(tab.id, in: project.id) },
             close: { close(tab) },
@@ -696,6 +823,7 @@ private struct TabReorderDelegate: DropDelegate {
 /// (`remoteMenu` in RemoteProjectView), so keep the two in step.
 private struct NewTabMenu: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.projectWindowID) private var windowID
     @Environment(TabShortcuts.self) private var shortcuts
     @Environment(TerminalManager.self) private var terminals
     let project: Project
@@ -743,7 +871,7 @@ private struct NewTabMenu: View {
                         Button {
                             run(dev, true)
                         } label: {
-                            Label(isRunning(dev) ? "\(dev) (running)" : dev, systemImage: "play.fill")
+                            Label(isRunning(dev) ? "\(dev) (running)" : dev, benchSymbol: "play.fill")
                         }
                     }
                     ForEach(list) { shortcut in
@@ -751,7 +879,7 @@ private struct NewTabMenu: View {
                             run(shortcut.command, shortcut.reusesRunningTab)
                         } label: {
                             Label(shortcut.reusesRunningTab && isRunning(shortcut.command) ? "\(shortcut.name) (running)" : shortcut.name,
-                                  systemImage: shortcut.symbol)
+                                  benchSymbol: shortcut.symbol)
                         }
                     }
                 }
@@ -762,10 +890,10 @@ private struct NewTabMenu: View {
                     ProjectAccountMenuItems(projectID: project.id)
                 }
             }
-            Button("Past Sessions…") { store.showsHistory = true }
+            Button("Past Sessions…") { store.setShowsHistory(true, in: windowID) }
             Button("Edit Shortcuts…") { store.settingsSection = .shortcuts }
         } label: {
-            Image(systemName: "plus")
+            Image(benchSymbol: "plus")
                 .font(.ui(size: 12, weight: .medium))
         } primaryAction: {
             // The New Tab page; from it, the button starts Claude.
@@ -795,14 +923,14 @@ private struct NewTabMenu: View {
         .accessibilityLabel("New Tab")
         .accessibilityValue(accounts.hasSeveral ? newTabAccount.name : "")
         .help(help)
-        .popover(isPresented: $store.showsHistory, arrowEdge: .bottom) {
-            HistoryPopover(project: project) { store.showsHistory = false }
+        .popover(isPresented: Binding(get: { store.showsHistory(in: windowID) },
+                                      set: { store.setShowsHistory($0, in: windowID) }), arrowEdge: .bottom) {
+            HistoryPopover(project: project) { store.setShowsHistory(false, in: windowID) }
         }
     }
 }
 
 private struct TabButton: View {
-    @Environment(PortScanner.self) private var scanner
     let tab: TabRecord
     let projectID: UUID
     let session: TerminalSession?
@@ -824,6 +952,8 @@ private struct TabButton: View {
         case .preview: .teal
         case .file: .indigo
         case .review: .purple
+        case .github: GitHubColors.open
+        case .linear: LinearColors.brand
         case .shell: .secondary
         }
     }
@@ -871,10 +1001,6 @@ private struct TabButton: View {
             if let other = otherAccount {
                 AccountBadge(name: other.name, index: ClaudeAccounts.shared.index(of: other.id), size: 12)
                     .help("This tab uses your \(other.name) account")
-            }
-            let ports = scanner.ports(forTab: tab.id)
-            if !ports.isEmpty {
-                PortsBadge(ports: ports, projectID: projectID)
             }
         }
     }
@@ -977,7 +1103,7 @@ private struct ChatToggle: View {
     private func segment(_ label: String, symbol: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             // Marks rather than words, so the room goes to the tabs.
-            Image(systemName: symbol)
+            BenchIcon(symbol)
                 .font(.ui(size: Theme.TypeScale.meta, weight: .medium))
                 .frame(width: 28)
                 .foregroundStyle(isOn ? Color.primary : Color.secondary)
@@ -993,6 +1119,7 @@ private struct ChatToggle: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
+        .playsIcons()
         .help(help)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])

@@ -56,7 +56,7 @@ enum HookReplay {
             payload["transcript_path"] = "/recorded/\(session).jsonl"
             try fire(payload, environment)
             var read: AgentDetails?
-            _ = AgentStateWatcher { read = $0[tab] }
+            _ = AgentStateWatcher { all, _ in read = all[tab] }
             let event = payload["hook_event_name"] as? String ?? "?"
             let detail = (payload["tool_name"] ?? payload["notification_type"] ?? payload["source"] ?? payload["reason"]) as? String
             text += "\(event)\(detail.map { " (\($0))" } ?? "")"

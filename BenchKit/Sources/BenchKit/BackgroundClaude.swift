@@ -24,8 +24,16 @@ public struct BackgroundReply {
         let models = object["modelUsage"] as? [String: Any]
         return BackgroundReply(text: (object["result"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                                isError: object["is_error"] as? Bool ?? false,
-                               model: models?.keys.sorted().first,
+                               model: mainModel(models),
                                usage: object["usage"] as? [String: Any])
+    }
+
+    /// The model that did most of the work: the one that cost the most,
+    /// since Claude Code also asks a small model things along the way.
+    static func mainModel(_ models: [String: Any]?) -> String? {
+        guard let models else { return nil }
+        func cost(_ key: String) -> Double { ((models[key] as? [String: Any])?["costUSD"] as? NSNumber)?.doubleValue ?? 0 }
+        return models.keys.sorted().max { cost($0) < cost($1) }
     }
 }
 

@@ -17,6 +17,14 @@ final class Companion {
             }
         }
     }
+    /// Whether paired devices may open dev servers running in Workbench's
+    /// tabs. On unless turned off.
+    var allowsPreviews: Bool {
+        didSet {
+            UserDefaults.standard.set(allowsPreviews, forKey: Self.previewsKey)
+            server.allowsPreviews = allowsPreviews
+        }
+    }
     private(set) var token: String
     /// The Mac's tailnet name, once Tailscale has told us.
     private(set) var hostName: String?
@@ -45,6 +53,20 @@ final class Companion {
     private(set) var needsHTTPS = false
     /// "" when Bench owns the tailnet root, "/bench" when something else does.
     private(set) var servePath = ""
+    /// The HTTPS port Tailscale Serve listens on. 443 unless changed; it
+    /// goes into the address phones pair with, so changing it means pairing
+    /// again.
+    private(set) var servePort: UInt16 = TailscaleServeConfig.defaultPort
+    /// Serve is being moved to another port right now.
+    private(set) var isMovingPort = false
+    /// Ports Bench has left but may still be on, because Tailscale couldn't
+    /// be asked to let go of them. Saved, and tried again on each publish.
+    @ObservationIgnored private var oldServePorts: Set<UInt16> = [] {
+        didSet {
+            guard oldServePorts != oldValue else { return }
+            UserDefaults.standard.set(oldServePorts.map(Int.init).sorted(), forKey: Self.oldServePortsKey)
+        }
+    }
     /// Serve has said which path Bench is on, this run. Until then
     /// `servePath` is a guess, and a remembered identity keeps its path.
     @ObservationIgnored private var servePathKnown = false
@@ -60,12 +82,17 @@ final class Companion {
     @ObservationIgnored private var isLoadingIdentity = false
 
     private static let enabledKey = "companion.enabled"
+    private static let previewsKey = "companion.previews"
     /// Debug builds share the release app's defaults, so they keep theirs
     /// apart, as they do their identity (see `identityPlace`).
     #if DEBUG
     private static let identityHostKey = "companion.identityHost.debug"
+    private static let servePortKey = "companion.servePort.debug"
+    private static let oldServePortsKey = "companion.oldServePorts.debug"
     #else
     private static let identityHostKey = "companion.identityHost"
+    private static let servePortKey = "companion.servePort"
+    private static let oldServePortsKey = "companion.oldServePorts"
     #endif
     /// The iPhone app on the App Store.
     static let appStoreURL = URL(string: "https://apps.apple.com/us/app/workbench-manage-your-agents/id6827762868")!
@@ -75,12 +102,19 @@ final class Companion {
         self.snapshots = snapshots
         let token = Self.loadOrMakeToken()
         self.token = token
+        if let saved = UserDefaults.standard.object(forKey: Self.servePortKey) as? Int, let port = Self.validPort(saved) {
+            servePort = port
+        }
+        oldServePorts = Set((UserDefaults.standard.array(forKey: Self.oldServePortsKey) as? [Int] ?? []).compactMap(Self.validPort))
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        let allowsPreviews = UserDefaults.standard.object(forKey: Self.previewsKey) as? Bool ?? true
+        self.allowsPreviews = allowsPreviews
         // The server reads the token each time, so a regenerated one takes
         // effect without a restart.
         var current = token
         server = CompanionServer(snapshots: snapshots, token: { current })
         tokenReader = { current = $0 }
+        server.allowsPreviews = allowsPreviews
         let server = server
         // The relay reads the token from a place it can reach off the main
         // actor, kept in step with the one above.
@@ -95,6 +129,7 @@ final class Companion {
         push.pairingToken = token
         server.onRegisterDashboard = { [weak self] token, ended in self?.push.registerDashboard(token: token, ended: ended) }
         server.onNotificationPrefs = { [weak self] token, muted in self?.push.setMuted(muted, token: token) }
+        server.onPhoneConnected = { [weak self] in self?.onPhoneConnected?() }
         snapshots.terminals.notifier.remote = { [weak self] event in self?.handle(event) }
         // As saved, until Tailscale and the identity have been checked.
         push.hostName = identityHost
@@ -218,9 +253,57 @@ final class Companion {
     /// Called when the companion is switched on, so queued prompts are
     /// checked right away. Set by the app.
     @ObservationIgnored var onTurnedOn: (() -> Void)?
+    /// Called when a paired phone connects, so prompts it queued while it
+    /// couldn't reach this Mac are picked up then. Set by the app.
+    @ObservationIgnored var onPhoneConnected: (() -> Void)?
 
     /// The host plus any path, as the phone connects to it.
-    var address: String? { hostName.map { $0 + servePath } }
+    var address: String? { hostName.map { TailscaleServeConfig.address(host: $0, port: servePort) + servePath } }
+
+    /// A port Serve can listen on, or nil.
+    static func validPort(_ value: Int) -> UInt16? {
+        (1...65535).contains(value) ? UInt16(value) : nil
+    }
+
+    /// Moves Serve to another HTTPS port. The new one has to work before
+    /// the old one goes, so a port Tailscale turns down changes nothing.
+    /// While Tailscale can't serve at all, the port is saved for when it
+    /// can. Returns why the port didn't change, or nil when it did.
+    func setServePort(_ port: UInt16) async -> String? {
+        guard port != servePort else { return nil }
+        guard !isMovingPort else { return "Workbench is still changing the port. Try again in a moment." }
+        isMovingPort = true
+        var path: String?
+        if isEnabled, CompanionServer.testPort == nil, let status = await Tailscale.status(), status.hasHTTPS, let host = status.hostName {
+            do {
+                path = try await Tailscale.serve(host: host, port: CompanionServer.port, httpsPort: port)
+            } catch {
+                isMovingPort = false
+                return error.localizedDescription
+            }
+        }
+        oldServePorts.insert(servePort)
+        servePort = port
+        UserDefaults.standard.set(Int(port), forKey: Self.servePortKey)
+        servePath = path ?? ""
+        servePathKnown = path != nil
+        // Turned off while Serve was starting: `stop()` only knew the old port.
+        if !isEnabled { oldServePorts.insert(port) }
+        await leaveOldPorts()
+        isMovingPort = false
+        if isEnabled { await publish() }
+        return nil
+    }
+
+    /// Takes Bench off the ports it no longer uses. One that Tailscale
+    /// can't be asked about now stays on the list for next time.
+    private func leaveOldPorts() async {
+        guard CompanionServer.testPort == nil else { return }
+        for port in oldServePorts where port != servePort || !isEnabled {
+            guard (try? await Tailscale.stopServing(port: CompanionServer.port, httpsPort: port)) != nil else { continue }
+            oldServePorts.remove(port)
+        }
+    }
 
     /// What the QR code holds. With the local identity, always there, with
     /// the home network part. Without it (it failed to load), only when
@@ -261,6 +344,7 @@ final class Companion {
             MainActor.assumeIsolated { self?.sweep() }
         }
         // In the common modes, so a long scroll or resize doesn't pause it.
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
         RunLoop.main.add(timer, forMode: .common)
         activityTimer = timer
     }
@@ -273,7 +357,8 @@ final class Companion {
         activityTimer?.invalidate()
         activityTimer = nil
         sleepGuard.set(false)
-        if CompanionServer.testPort == nil { Task { try? await Tailscale.stopServing(port: CompanionServer.port) } }
+        oldServePorts.insert(servePort)
+        Task { await leaveOldPorts() }
     }
 
     /// Reads the tailnet name and points Serve at the server. Without
@@ -310,18 +395,30 @@ final class Companion {
             tailscaleError = Tailscale.httpsOff
             return
         }
+        // The port can change during any of the waits below. The move then
+        // publishes for itself, and what this one learned is out of date.
+        let port = servePort
         do {
-            servePath = try await Tailscale.serve(host: hostName, port: CompanionServer.port)
+            let path = try await Tailscale.serve(host: hostName, port: CompanionServer.port, httpsPort: port)
+            guard port == servePort else {
+                // This may have put Bench back on the port it just left.
+                oldServePorts.insert(port)
+                await leaveOldPorts()
+                return
+            }
+            servePath = path
             servePathKnown = true
             updateIdentityHost()
-            guard let address else { return }
+            if !isMovingPort { await leaveOldPorts() }
+            guard port == servePort, let address else { return }
             let problem = await Tailscale.httpsProblem(address: address)
-            // Turned off while that was finding out.
-            guard isEnabled else { return }
+            // Turned off, or moved, while that was finding out.
+            guard isEnabled, port == servePort else { return }
             isServing = problem == nil
             needsHTTPS = problem != nil
             tailscaleError = problem
         } catch {
+            guard port == servePort else { return }
             isServing = false
             needsHTTPS = (error as? Tailscale.Failure)?.needsHTTPS == true
             tailscaleError = error.localizedDescription

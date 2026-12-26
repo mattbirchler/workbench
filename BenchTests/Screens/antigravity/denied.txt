@@ -1,0 +1,33 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.27
+     ▀▀▀▀▀▀       me@example.com (Plan)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (Low)
+   ▄▀▀    ▀▀▄     /Users/me/fixture-app
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Run this exact shell command and nothing else: sleep 12 && echo one
+
+● Ran (sleep 12 && echo one) (ctrl+o to expand)
+
+  I have launched sleep 12 && echo one in the background and will wait for it to finish.
+
+────────────────────────────────────────────────────────────
+> and then say hi
+
+● Checked 1 task (task-2) (ctrl+o to expand)
+
+  The command finished with output one (exit code 0).
+
+  Hi!
+
+────────────────────────────────────────────────────────────
+> Now run this exact shell command: echo two
+
+● Ran (echo two) (ctrl+o to expand)
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                         accept-edits · Gemini 4 Hydrogen · low

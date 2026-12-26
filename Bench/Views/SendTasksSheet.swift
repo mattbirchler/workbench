@@ -17,13 +17,20 @@ struct SendTasksSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            switch model.step {
-            case .write, .splitting: write
-            case .review, .starting: review
+            // One step fades into the next as the sheet takes its new
+            // size, rather than the whole sheet cutting over.
+            if isReviewing {
+                VStack(alignment: .leading, spacing: 14) { review }
+                    .transition(.opacity)
+            } else {
+                VStack(alignment: .leading, spacing: 14) { write }
+                    .transition(.opacity)
             }
         }
-        .padding(20)
-        .frame(width: 620)
+        .animation(Theme.Motion.layout, value: isReviewing)
+        .animation(Theme.Motion.state, value: model.error)
+        .animation(Theme.Motion.state, value: model.step == .splitting)
+        .sheetFrame(.wide)
         .interactiveDismissDisabled(model.step == .starting)
         .onAppear {
             model.load(from: store)
@@ -35,6 +42,8 @@ struct SendTasksSheet: View {
         .onDisappear { model.cancelSplit() }
         .modifier(RemoteReplies(model: model))
     }
+
+    private var isReviewing: Bool { model.step == .review || model.step == .starting }
 
     // MARK: Write
 
@@ -57,19 +66,24 @@ struct SendTasksSheet: View {
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.Status.failed)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
 
         ProjectIconGrid(projects: model.projects, remote: model.remote)
 
         HStack(spacing: 6) {
             if model.step == .splitting {
-                ProgressView().controlSize(.small)
-                Text("Reading your message and matching projects…")
-                    .font(.ui(size: 12))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading your message and matching projects…")
+                        .font(.ui(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
             }
             Spacer()
             Button("Cancel") { dismiss() }
+                .buttonStyle(.secondary)
                 .keyboardShortcut(.cancelAction)
             Button("Split into Tasks") { model.split() }
                 .buttonStyle(.prominent)
@@ -87,7 +101,7 @@ struct SendTasksSheet: View {
 
         // What you asked. Changing it means Claude splits it again.
         HStack(spacing: 8) {
-            Image(systemName: "text.bubble")
+            Image(benchSymbol: "text.bubble")
                 .font(.ui(size: 11))
                 .foregroundStyle(.tertiary)
             Text(ToolWording.oneLine(model.message))
@@ -103,7 +117,7 @@ struct SendTasksSheet: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Color.primary.opacity(0.04)))
 
         if model.tasks.isEmpty {
             Text("No tasks found. Change your message and split again, or add a task.")
@@ -115,11 +129,16 @@ struct SendTasksSheet: View {
                 VStack(spacing: 10) {
                     ForEach(model.tasks) { task in
                         TaskCard(task: binding(for: task.id), model: model)
+                            .transition(.opacity)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             }
-            .frame(height: min(max(listHeight, 1), 540))
+            // Until it's measured, room for about what's coming, so the
+            // sheet doesn't open at nothing and jump.
+            .frame(height: min(listHeight > 0 ? listHeight : CGFloat(model.tasks.count) * 150, 540))
+            // A task added or removed makes room, and the sheet follows.
+            .animation(Theme.Motion.state, value: model.tasks.map(\.id))
             .disabled(model.step == .starting)
         }
 
@@ -128,28 +147,40 @@ struct SendTasksSheet: View {
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.Status.failed)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         }
 
         HStack {
             Button {
                 model.addTask()
             } label: {
-                Label("Add a Task", systemImage: "plus")
+                Label("Add a Task", movingSymbol: "plus")
             }
             .buttonStyle(.pressable)
+            .playsIcons()
             .foregroundStyle(.secondary)
             .disabled(model.step == .starting)
             Spacer()
             Button("Cancel") { dismiss() }
+                .buttonStyle(.secondary)
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.step == .starting)
             Button(action: start) {
-                if model.step == .starting {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(model.tasks.count == 1 ? "Start 1 Agent" : "Start \(model.tasks.count) Agents")
+                // As on the New Agent sheet: the label rolls over to the work.
+                // One label whose words change, not two swapped: the button's
+                // plate is drawn around each view in its label.
+                HStack(spacing: 6) {
+                    if model.step == .starting {
+                        ProgressView().controlSize(.small)
+                            .transition(.opacity.combined(with: .scale(scale: 0.5)))
+                    }
+                    Text(model.step == .starting
+                         ? (model.tasks.count == 1 ? "Starting agent…" : "Starting agents…")
+                         : (model.tasks.count == 1 ? "Start 1 Agent" : "Start \(model.tasks.count) Agents"))
+                        .contentTransition(.opacity)
                 }
             }
+            .animation(Theme.Motion.state, value: model.step == .starting)
             .buttonStyle(.prominent)
             // ⌘↩, not Return: Return in a field mustn't start agents.
             .keyboardShortcut(.return, modifiers: .command)
@@ -171,7 +202,14 @@ struct SendTasksSheet: View {
 
     private func start() {
         Task {
-            if await model.start(store: store, terminals: terminals) { dismiss() }
+            let count = model.tasks.count
+            let projectNames = model.tasks.compactMap { task in
+                model.projects.first { $0.id == task.projectID }?.name
+            }
+            if await model.start(store: store, terminals: terminals) {
+                dismiss()
+                Toasts.shared.startedAgents(count: count, in: projectNames)
+            }
         }
     }
 }
@@ -210,6 +248,17 @@ private struct TaskCard: View {
                     .focused($focus, equals: .prompt)
                     // The editor insets its text; line it up with the rest.
                     .padding(.horizontal, -5)
+                if let ticket = task.ticket {
+                    Label {
+                        Text(verbatim: "Starts from \(ticket.identifier): \(ticket.title)")
+                            .lineLimit(1)
+                    } icon: {
+                        Image(benchSymbol: "ticket")
+                    }
+                    .font(.ui(size: 11))
+                    .foregroundStyle(.secondary)
+                    .help("The agent reads this Linear ticket first, on the branch Linear suggests. Your words are added under it.")
+                }
                 TaskSourceLine(source: task.source)
                     .font(.ui(size: 11))
             }
@@ -218,8 +267,8 @@ private struct TaskCard: View {
             .contentShape(Rectangle())
             .onTapGesture { focus = .prompt }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
             .strokeBorder(needsProject ? ActivityBackground.waiting.opacity(0.5)
                           : focus != nil ? Color.primary.opacity(0.4) : Color.primary.opacity(0.12),
                           lineWidth: focus != nil ? 1.5 : 1))
@@ -236,7 +285,7 @@ private struct TaskCard: View {
                         model.setProject(project.id, for: task.id)
                     } label: {
                         if project.id == task.projectID {
-                            Label(project.name, systemImage: "checkmark")
+                            Label(project.name, benchSymbol: "checkmark")
                         } else {
                             Text(project.name)
                         }
@@ -249,7 +298,7 @@ private struct TaskCard: View {
                         .font(.ui(size: Theme.TypeScale.ui, weight: .semibold))
                         .foregroundStyle(needsProject ? AnyShapeStyle(ActivityBackground.waiting) : AnyShapeStyle(.primary))
                         .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(benchSymbol: "chevron.up.chevron.down")
                         .font(.ui(size: 8, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -261,7 +310,7 @@ private struct TaskCard: View {
             .fixedSize()
             .help("Choose the project")
             Spacer(minLength: 8)
-            Image(systemName: "arrow.triangle.branch")
+            Image(benchSymbol: "arrow.triangle.branch")
                 .font(.ui(size: 10, weight: .medium))
                 .foregroundStyle(.tertiary)
             TextField("feat/my-change", text: $task.branch)
@@ -275,7 +324,7 @@ private struct TaskCard: View {
             Button {
                 model.remove(task.id)
             } label: {
-                Image(systemName: "xmark")
+                Image(benchSymbol: "xmark")
                     .font(.ui(size: 10, weight: .semibold))
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
@@ -311,7 +360,7 @@ private struct TaskCard: View {
 
 /// A plain text editor that grows with its text instead of scrolling, so a
 /// prompt always shows in full.
-private struct GrowingTextEditor: View {
+struct GrowingTextEditor: View {
     @Binding var text: String
     let placeholder: String
 

@@ -47,15 +47,32 @@ struct InspectorPane: View {
             .onChange(of: tab) { folder = "" }
     }
 
-    /// The tabs.
+    /// The tabs, as the Mac's inspector has them: words with a line under
+    /// the open one.
     private var header: some View {
-        Picker("Show", selection: $tab) {
-            ForEach(tabs) { Text($0.title).tag($0) }
+        HStack(spacing: 0) {
+            ForEach(tabs) { each in
+                let isOn = shown == each
+                Button { tab = each } label: {
+                    Text(each.title)
+                        .font(.subheadline.weight(isOn ? .semibold : .regular))
+                        .foregroundStyle(isOn ? PhoneTheme.ink : PhoneTheme.inkMuted)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .overlay(alignment: .bottom) {
+                            if isOn { Capsule().fill(PhoneTheme.accent).frame(height: 2).padding(.horizontal, 6) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(PhoneTheme.hairline).frame(height: 1) }
+        .padding(.bottom, 8)
+        .animation(.snappy(duration: 0.2), value: shown)
     }
 
     /// The open folder, with the way back up.
@@ -64,7 +81,7 @@ struct InspectorPane: View {
             folder = folder.split(separator: "/").dropLast().joined(separator: "/")
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
+                Image(benchSymbol: "chevron.left").font(.footnote.weight(.semibold))
                 Text(folder.split(separator: "/").last.map(String.init) ?? folder)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -108,7 +125,7 @@ private struct InspectorArtifacts: View {
     let projectID: UUID
 
     var body: some View {
-        ArtifactsList(links: client.artifacts[projectID])
+        ArtifactsList(projectID: projectID, links: client.artifacts[projectID])
             .navigationTitle("Artifacts")
             .navigationBarTitleDisplayMode(.inline)
             .task(id: client.status) {
@@ -133,7 +150,7 @@ struct OpenLink<Label: View>: View {
             Button { showInMain(item) } label: {
                 HStack {
                     label()
-                    Image(systemName: "chevron.right")
+                    Image(benchSymbol: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(PhoneTheme.inkMuted.opacity(0.7))
                 }

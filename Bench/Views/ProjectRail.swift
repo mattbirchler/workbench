@@ -1,10 +1,12 @@
 import SwiftUI
+import BenchKit
 
 /// What's left of the sidebar when it's collapsed: a thin column of
 /// project icons, so you can still see your projects and switch between
 /// them. Each icon shows what its agents are doing; hover for the name.
 struct ProjectRail: View {
     @Environment(AppStore.self) private var store
+    private var shownItems = ShownSidebarItems()
 
     static let width: CGFloat = 52
 
@@ -14,16 +16,23 @@ struct ProjectRail: View {
             Color.clear
                 .frame(height: WindowChrome.bandHeight)
                 .background(WindowTitleArea())
-            RailOverviewButton()
-                .padding(.top, 6)
-            Divider()
-                .frame(width: 24)
-                .padding(.vertical, 8)
+            if shownItems.contains(.overview) {
+                RailOverviewButton()
+                    .padding(.top, 6)
+                Divider()
+                    .frame(width: 24)
+                    .padding(.vertical, 8)
+            } else {
+                Color.clear.frame(height: 6)
+            }
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(projects) { project in
-                        RailProjectButton(project: project, isSelected: isSelected(project))
-                        ForEach(store.worktrees(of: project.id)) { worktree in
+                        let hidden = store.sidebarWorktrees(of: project.id).hidden
+                        RailProjectButton(project: project, isSelected: isSelected(project), hidden: hidden)
+                        ForEach(store.worktrees(of: project.id).filter { worktree in
+                            !hidden.contains { $0.id == worktree.id }
+                        }) { worktree in
                             RailProjectButton(project: worktree, isSelected: isSelected(worktree))
                         }
                     }
@@ -64,23 +73,44 @@ private struct RailProjectButton: View {
     @Environment(ProjectIcons.self) private var icons
     let project: Project
     let isSelected: Bool
+    /// Worktrees folded away in the sidebar. Its mark speaks for them too.
+    var hidden: [Project] = []
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
-        let activity = terminals.activity(for: project)
+        let activity = TabActivity.mostNotable(([project] + hidden).map { terminals.activity(for: $0) }) ?? .idle
         let size: CGFloat = project.isWorktree ? 20 : 28
         ProjectIcon(project: project, image: icons.image(for: project), size: size)
             .frame(width: 38, height: project.isWorktree ? 28 : 38)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                     .fill(isSelected ? Color(nsColor: .controlBackgroundColor)
-                          : Color.primary.opacity(isHovering ? 0.07 : 0))
+                          : Color.primary.opacity(isPressed ? 0.12 : isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(isSelected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .strokeBorder(Theme.accent, lineWidth: 2)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if store.isWindowed(project.id) {
+                    Image(benchSymbol: "macwindow.on.rectangle")
+                        .font(.ui(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(2)
+                        .background(Circle().fill(.background))
+                        .offset(x: 3, y: 3)
+                        .accessibilityLabel("In a window of its own")
+                }
+            }
+            .contextMenu {
+                if store.isWindowed(project.id) {
+                    Button("Move Back to Main Window") { store.moveToMainWindow(project.id) }
+                } else {
+                    Button("Open in New Window") { store.openInWindow(project.id) }
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -93,11 +123,13 @@ private struct RailProjectButton: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { store.selectedProjectID = project.id }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
             .help(name)
             .task { icons.reload(project) }
             .animation(.easeOut(duration: 0.15), value: isSelected)
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .pressAnimation(isPressed)
     }
 
     /// A worktree goes by its branch, like in the sidebar.
@@ -111,21 +143,22 @@ private struct RailOverviewButton: View {
     @Environment(AppStore.self) private var store
     @Environment(TerminalManager.self) private var terminals
     @State private var isHovering = false
+    @State private var isPressed = false
 
     var body: some View {
         let waiting = OverviewView.items(store: store, terminals: terminals).filter { $0.activity == .waiting }.count
         let selected = store.showsOverview
-        Image(systemName: "square.grid.2x2")
+        BenchIcon("square.grid.2x2")
             .font(.ui(size: 14, weight: .medium))
             .frame(width: 38, height: 32)
             .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isHovering ? 0.07 : 0))
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                    .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(isPressed ? 0.12 : isHovering ? 0.07 : 0))
                     .shadow(color: .black.opacity(selected ? 0.14 : 0), radius: 3, y: 1)
             }
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .strokeBorder(Theme.accent, lineWidth: 2)
                 }
             }
@@ -133,6 +166,7 @@ private struct RailOverviewButton: View {
                 if waiting > 0 {
                     Text("\(waiting)")
                         .font(.ui(size: 9, weight: .bold).monospacedDigit())
+                        .rolls(with: waiting)
                         .foregroundStyle(Color(light: .white, dark: .black))
                         .padding(.horizontal, 4)
                         .background(Capsule().fill(Theme.Status.waiting))
@@ -140,8 +174,14 @@ private struct RailOverviewButton: View {
                 }
             }
             .contentShape(Rectangle())
+            .playsIcons(hovering: isHovering, pressed: isPressed)
             .onTapGesture { store.showOverview(from: .rail) }
+            .onPressing { isPressed = $0 }
             .onHover { isHovering = $0 }
+            // On the same clocks as the project icons under it.
+            .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+            .pressAnimation(isPressed)
             .help(waiting > 0 ? "Overview: \(waiting) waiting for you" : "Overview: every agent session at a glance")
     }
 }
