@@ -6,6 +6,25 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.20</title>
+      <pubDate>Sun, 27 Dec 2026 19:29:20 GMT</pubDate>
+      <sparkle:version>89</sparkle:version>
+      <sparkle:shortVersionString>0.20</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>I hope everyone had a good holiday! This one doesn&#x27;t change how you work, it&#x27;s mostly about making Workbench feel nicer to use.</p>
+<p><img src="https://workbenchapp.dev/images/0.20/sweep.png" alt="Workbench in dark mode, caught halfway through switching to light. A warm glow like a sunrise rises from the bottom of the window, with the light look inside it." style="max-width:100%;height:auto;border-radius:8px"></p>
+<p><strong>Main stuff</strong></p>
+<ul><li>Switching between light and dark sweeps across the window, like a sunrise or nightfall.</li><li>Icons in the sidebar, toolbars, start page, and settings move a little when your pointer is on them.</li><li>When you commit, the change bar&#x27;s stripes turn solid and the commit settles into the list.</li><li>New agents branch off their project in the sidebar, and cleaned up ones tuck back into it.</li><li>A short light runs around the message box when you click into it.</li><li>Not your thing? Set Animations to Still in Settings &gt; Appearance and things just switch.</li></ul>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>Android emulators join Xcode simulators in the sidebar&#x27;s count, so you can spot one an agent left running and shut it down.</li><li>The refresh button in Changes fetches from the remote, and shows that it&#x27;s working.</li><li>Ports that belong to Android&#x27;s build tools stay out of Try it.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Clicking a file path or code in a reply works even if your pointer moves a hair during the click.</li><li>If a turn ends on an API error (an expired sign-in, a rate limit), the session shows as finished instead of working forever.</li><li>A finished turn&#x27;s summary could show the reply from the turn before. Not anymore.</li><li>Clicking the Dock icon brings back a minimized main window, even with a smaller window open.</li></ul>
+<p>There&#x27;s also some early groundwork in here for managing remote Linux machines. More on that later.</p>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.20-89/Workbench-0.20-89.zip" type="application/octet-stream" sparkle:edSignature="yQAWCJi0a/Dq3OXrYix+zNrCNMCTy1AI3AF5TNyzL3M9sYMkGB91C/ttWcqCV13Kn2oJgEgVOyS4apBGe1BSBg==" length="74899501"/>
+    </item>
+    <item>
       <title>Workbench 0.19</title>
       <pubDate>Tue, 22 Dec 2026 17:46:26 GMT</pubDate>
       <sparkle:version>88</sparkle:version>
