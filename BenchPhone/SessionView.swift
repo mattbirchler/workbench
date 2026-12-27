@@ -339,8 +339,10 @@ struct SessionView: View {
                 }
             }
         }
+        .modifier(KeyboardClearance(isTyping: composing))
         .onGeometryChange(for: Bool.self) { $0.size.height < 700 } action: { shortWindow = $0 }
-        .background(PhoneTheme.canvas)
+        // Behind the side bar and the keyboard's corners too, which showed white.
+        .background { PhoneTheme.canvas.ignoresSafeArea() }
         .imageDrop(enabled: session?.canReply ?? false) { attachments += $0 }
     }
 
@@ -1760,6 +1762,28 @@ private struct DockPanels<Content: View>: View {
     }
 }
 
+/// Holds the text field, and decides how tall it is. The system's field can
+/// keep the height it had before the keyboard came or the box changed size.
+/// Trusted, that left the box mostly empty, or with Send under the
+/// keyboard. So it never gets more than its lines, or the room there is.
+private struct FieldSlot: Layout {
+    let maxHeight: CGFloat
+    /// Takes all the height on offer, for the expanded editor.
+    let fills: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let field = subviews.first else { return .zero }
+        let size = field.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        // With nothing on offer to fill, its smallest, so the row below keeps its place.
+        let height = fills ? (proposal.height ?? min(size.height, maxHeight)) : min(size.height, maxHeight)
+        return CGSize(width: proposal.width ?? size.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 /// The light that grows around the message box while the agent starts, and
 /// closes at the send button when it's ready, as on the Mac. You can type
 /// from that moment: the ending plays around you.
@@ -1936,10 +1960,13 @@ private struct ComposeBar<Cards: View>: View {
             DockPanels(maxHeight: layout.panelHeight, measured: { panelContent = $0 }) { panels }
                 .padding(.bottom, panelContent > 0 ? 8 : 0)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    chip
-                    textField
+                FieldSlot(maxHeight: CGFloat(layout.lines) * lineHeight, fills: expanded) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        chip
+                        textField
+                    }
                 }
+                .clipped()
                 // While the agent starts, the box says so where you'll type,
                 // and hands over to the field once it's ready: the label
                 // clears first, so the two never show through each other.
@@ -2031,7 +2058,9 @@ private struct ComposeBar<Cards: View>: View {
                 }
             }
         }
-        .frame(height: expanded ? height : nil)
+        // From the bottom: if anything in here is ever too tall, it runs off
+        // the top. Centered, it pushed Send under the keyboard.
+        .frame(height: expanded ? height : nil, alignment: .bottom)
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .animation(.snappy, value: attachments.map(\.id))
@@ -2175,7 +2204,7 @@ private struct ComposeBar<Cards: View>: View {
     private var textField: some View {
         TextField(isShellCommand ? "Command to run" : isSideQuestion ? "Ask a side question" : !session.canReply ? "Can't send right now" : session.activity == .working ? "Queue a message for \(session.agentTitle)" : "Message \(session.agentTitle)",
                   text: $field, selection: $selection, axis: .vertical)
-            .lineLimit(layout.lines, reservesSpace: expanded)
+            .lineLimit(layout.lines)
             .textFieldStyle(.plain)
             .font(isShellCommand ? .body.monospaced() : .body)
             .foregroundStyle(PhoneTheme.ink)
