@@ -1,6 +1,6 @@
 # The Workbench host (Workbench with no window, for Linux), built and
 # tested on Linux on pull requests that change it or the shared kit it is
-# built from. This is also what catches Mac-only code slipping into the
+# built from, and on main after they land. This is also what catches Mac-only code slipping into the
 # parts of BenchKit the host uses.
 #
 # No secrets, read-only: this is a public repo, and the job runs on pull
@@ -9,6 +9,19 @@ name: Host
 
 on:
   pull_request:
+    paths:
+      - "host/**"
+      - "BenchKit/Package.swift"
+      - "BenchKit/Sources/**"
+      - "scripts/build-host-terminal.sh"
+      - "scripts/build-ghostty.sh"
+      - ".github/workflows/host.yml"
+  # Also on main, so the built terminal library is cached where every pull
+  # request can use it. A cache made on one pull request's branch isn't
+  # shared with the next, and building it downloads from servers that are
+  # sometimes down.
+  push:
+    branches: [main]
     paths:
       - "host/**"
       - "BenchKit/Package.swift"
