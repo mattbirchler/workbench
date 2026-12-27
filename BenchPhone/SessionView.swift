@@ -115,13 +115,14 @@ struct SessionView: View {
     @State private var resumeEditing = false
     @State private var selection: TextSelection?
     @State private var savedSelection: TextSelection?
-    @State private var shortWindow = false
     // The outgoing stack can receive the new size class before disappearing.
     @State private var splitOnEntry: Bool?
     @State private var resuming: Navigator.EditorPosition?
 
+    /// With one tab, its title goes in the header and there's no tab row,
+    /// which would only say the same again.
     private var combinedHeader: Bool {
-        guard shortWindow || composing, let project, session != nil else { return false }
+        guard let project, session != nil else { return false }
         return project.sessions.count == 1 && client.artifactTabs(in: project).isEmpty
     }
 
@@ -190,6 +191,8 @@ struct SessionView: View {
     /// and the name goes in it. With no list there's no such row, and the
     /// header stays where it is, full width.
     private var headerInBar: Bool { hasVerticalBar && toggleSidebar != nil }
+
+    private var headerFillsTop: Bool { hasVerticalBar && !headerInBar && !expandedEditor }
 
     @ViewBuilder private var header: some View {
         if let project, let session {
@@ -340,7 +343,9 @@ struct SessionView: View {
             }
         }
         .modifier(KeyboardClearance(isTyping: composing))
-        .onGeometryChange(for: Bool.self) { $0.size.height < 700 } action: { shortWindow = $0 }
+        // The bar down the side still keeps a strip across the top with
+        // nothing in it. The header uses that, clear of the round corner.
+        .ignoresSafeArea(.container, edges: headerFillsTop ? .top : [])
         // Behind the side bar and the keyboard's corners too, which showed white.
         .background { PhoneTheme.canvas.ignoresSafeArea() }
         .imageDrop(enabled: session?.canReply ?? false) { attachments += $0 }
@@ -842,13 +847,15 @@ private struct SessionBackButton: View {
 private extension View {
     /// The header's own background and rule. In the system's bar it has
     /// neither: the bar is the background.
-    @ViewBuilder func headerChrome(inBar: Bool, leading: CGFloat, rule: Color) -> some View {
+    @ViewBuilder func headerChrome(inBar: Bool, sideBar: Bool, rule: Color) -> some View {
         if inBar {
             self
         } else {
-            padding(.leading, leading)
+            // With the bar down the side there's no status bar above, so
+            // the header keeps itself clear of the screen's round corner.
+            padding(.leading, sideBar ? 16 : 12)
                 .padding(.trailing, 12)
-                .padding(.top, 6)
+                .padding(.top, sideBar ? 16 : 6)
                 .padding(.bottom, 8)
                 .background(PhoneTheme.canvas.opacity(0.96))
                 .background(.ultraThinMaterial)
@@ -896,7 +903,7 @@ private struct ClosedSessionHeader: View {
             }
             Spacer(minLength: 6)
         }
-        .headerChrome(inBar: inTitleRow, leading: buttonsInBar ? 16 : 12, rule: PhoneTheme.inkMuted.opacity(0.15))
+        .headerChrome(inBar: inTitleRow, sideBar: buttonsInBar, rule: PhoneTheme.inkMuted.opacity(0.15))
     }
 }
 
@@ -921,8 +928,6 @@ private struct SessionHeader: View {
     /// Switches the permission mode, from the Bypass warning.
     let setMode: (PermissionMode) -> Void
 
-    private var tint: Color { PhoneTheme.color(for: session.activity) ?? PhoneTheme.inkMuted }
-
     /// Bypass is the one mode worth a warning on screen. It sits up here
     /// with the session's status, not in the message box, where it took
     /// room from what you type. Tap it to pick another mode.
@@ -937,36 +942,83 @@ private struct SessionHeader: View {
 
     var body: some View {
         Group {
-            if combined {
-                HStack(spacing: 8) {
-                    if !buttonsInBar { SessionBackButton() }
-                    CompanionProjectIcon(project: project, icon: icon, size: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                            .font(.subheadline.weight(.semibold))
-                        HStack(spacing: 5) {
-                            ActivityMark(activity: session.activity, size: 11)
-                            Text(session.title).font(.caption).foregroundStyle(PhoneTheme.inkMuted)
-                        }
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 0)
-                    bypassPill(compact: true, bare: true)
-                    NewTabButton(projectID: project.id, newTab: newTab)
-                    if !buttonsInBar {
-                        if inspector != nil { ChangesButton(project: project) }
-                        ProjectMenuButton(projectID: project.id, session: session)
-                    }
-                }
-                .headerChrome(inBar: inTitleRow, leading: buttonsInBar ? 16 : 12, rule: PhoneTheme.hairline)
-            } else if buttonsInBar || inTitleRow { header } else { floating }
+            if combined || (buttonsInBar && !inTitleRow) {
+                compact
+            } else if inTitleRow { titleRow } else { floating }
         }
             .modelSwitching($request, switching: $switching, model: session.model,
                             switchModel: switchModel, setEffort: setEffort)
     }
 
-    /// Floating over the conversation: Back, a pill that says who this is
-    /// and what it's doing, and the way to everything else.
+    /// One short row. With one tab its title is here, since there's no tab
+    /// row; with more, the tabs are right below.
+    private var compact: some View {
+        HStack(spacing: 8) {
+            if !buttonsInBar { SessionBackButton() }
+            CompanionProjectIcon(project: project, icon: icon, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(PhoneTheme.ink)
+                HStack(spacing: 5) {
+                    ActivityMark(activity: session.activity, size: 11)
+                    if combined {
+                        if isActive { statusWord }
+                        Text(isActive ? "· \(session.title)" : session.title)
+                            .font(.caption)
+                            .foregroundStyle(PhoneTheme.inkMuted)
+                    } else {
+                        statusLine
+                    }
+                }
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            bypassPill(compact: true, bare: true)
+            if combined { NewTabButton(projectID: project.id, newTab: newTab) }
+            if !buttonsInBar {
+                if inspector != nil { ChangesButton(project: project) }
+                ProjectMenuButton(projectID: project.id, session: session)
+            }
+        }
+        .headerChrome(inBar: inTitleRow, sideBar: buttonsInBar, rule: combined ? PhoneTheme.hairline : .clear)
+        .animation(.easeInOut(duration: 0.3), value: session.activity)
+    }
+
+    private var isActive: Bool { [.working, .remoteWorking, .waiting].contains(session.activity) }
+
+    /// "Working 6m 07s".
+    private var statusWord: some View {
+        HStack(spacing: 4) {
+            Text(pillStatus)
+                .foregroundStyle(session.activity == .idle ? PhoneTheme.inkMuted : PhoneTheme.palette.ink(for: session.activity))
+                .contentTransition(.opacity)
+            if let since = session.since, isActive {
+                ActiveTimer(since: since, activity: session.activity)
+            }
+        }
+        .font(.caption.weight(.medium))
+        .layoutPriority(1)
+    }
+
+    /// The same, with where it's working.
+    private var statusLine: some View {
+        HStack(spacing: 4) {
+            statusWord
+            if let place = pillPlace {
+                Text("· \(place)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(PhoneTheme.inkMuted)
+                    .truncationMode(.middle)
+            }
+        }
+        .lineLimit(1)
+    }
+
+    /// Back, a pill that says who this is and what it's doing, and the way
+    /// to everything else, over the tabs. Solid down to them: when it faded
+    /// out, the conversation showed again in the gap above the tabs.
     private var floating: some View {
         HStack(spacing: 8) {
             SessionBackButton()
@@ -980,21 +1032,7 @@ private struct SessionHeader: View {
                             .foregroundStyle(PhoneTheme.ink)
                             .lineLimit(1)
                     }
-                    HStack(spacing: 4) {
-                        Text(pillStatus)
-                            .foregroundStyle(session.activity == .idle ? PhoneTheme.inkMuted : PhoneTheme.palette.ink(for: session.activity))
-                            .contentTransition(.opacity)
-                        if let since = session.since, [.working, .remoteWorking, .waiting].contains(session.activity) {
-                            ActiveTimer(since: since, activity: session.activity)
-                        }
-                        if let place = pillPlace {
-                            Text("· \(place)")
-                                .foregroundStyle(PhoneTheme.inkMuted)
-                                .truncationMode(.middle)
-                        }
-                    }
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
+                    statusLine
                 }
                 bypassPill(compact: true, bare: true)
             }
@@ -1011,13 +1049,8 @@ private struct SessionHeader: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
-        .padding(.bottom, 12)
-        .background {
-            // The conversation scrolls under the header and fades out behind it.
-            LinearGradient(colors: [PhoneTheme.canvas, PhoneTheme.canvas.opacity(0)],
-                           startPoint: .init(x: 0.5, y: 0.6), endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
-        }
+        .padding(.bottom, 4)
+        .background { PhoneTheme.canvas.ignoresSafeArea(edges: .top) }
         .animation(.easeInOut(duration: 0.3), value: session.activity)
     }
 
@@ -1038,50 +1071,21 @@ private struct SessionHeader: View {
         project.isWorktree ? project.repoName : project.branch
     }
 
-    /// Who this is on one row, what it's doing on the next. The status
-    /// has the row to itself: sharing one with the name, the model and the
-    /// buttons, it was cut down to a word or two.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                if !buttonsInBar { SessionBackButton() }
-                CompanionProjectIcon(project: project, icon: icon, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .foregroundStyle(PhoneTheme.ink)
-                            .lineLimit(1)
-                    }
-                    if inTitleRow {
-                        // No second row in the bar's title row: the status
-                        // stays under the name there.
-                        status
-                    } else if let place {
-                        HStack(spacing: 4) {
-                            Image(benchSymbol: "arrow.triangle.branch")
-                                .font(.caption2.weight(.semibold))
-                            Text(place)
-                                .font(.caption.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .foregroundStyle(PhoneTheme.inkMuted)
-                    }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
-                if !buttonsInBar {
-                    ChangesButton(project: project)
-                    ProjectMenuButton(projectID: project.id, session: session)
-                }
-            }
-            if !inTitleRow {
+    /// In the system bar's own title row: who this is, with what it's
+    /// doing underneath.
+    private var titleRow: some View {
+        HStack(spacing: 8) {
+            CompanionProjectIcon(project: project, icon: icon, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
+                    .foregroundStyle(PhoneTheme.ink)
+                    .lineLimit(1)
                 status
-                    .padding(.leading, buttonsInBar ? 0 : 4)
             }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
         }
-        .headerChrome(inBar: inTitleRow, leading: buttonsInBar ? 16 : 12, rule: tint.opacity(session.activity == .idle ? 0.15 : 0.45))
         .animation(.easeInOut(duration: 0.3), value: session.activity)
     }
 
@@ -1090,35 +1094,17 @@ private struct SessionHeader: View {
         HStack(spacing: 6) {
             ActivityMark(activity: session.activity, size: 11)
             Text(statusText)
-                .font(inTitleRow ? .caption.weight(.medium) : .footnote.weight(.medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(session.activity == .idle ? PhoneTheme.inkMuted : PhoneTheme.ink.opacity(0.85))
                 .lineLimit(1)
                 .contentTransition(.opacity)
-            if !inTitleRow { Spacer(minLength: 6) }
-            bypassPill(compact: inTitleRow)
+            bypassPill(compact: true)
             // Kept whole: the status beside it gives way first.
             if let tokens = session.contextTokens, let window = session.contextWindow {
-                if !inTitleRow {
-                    Text("\(shortTokens(tokens)) of \(shortTokens(window))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(PhoneTheme.inkMuted)
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                }
                 ContextRing(tokens: tokens, window: window)
-                    .padding(.leading, inTitleRow ? 2 : 0)
+                    .padding(.leading, 2)
             }
         }
-    }
-
-    /// Where the session is working: its branch, or for a worktree (whose
-    /// name is its branch) the repo and its pull request.
-    private var place: String? {
-        if project.isWorktree {
-            return [project.ticket?.identifier, project.repoName, project.pullRequest.map { "#\($0.number)" }]
-                .compactMap { $0 }.joined(separator: " · ")
-        }
-        return project.branch
     }
 
     private var statusText: String {
