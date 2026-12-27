@@ -18,6 +18,35 @@ final class TerminalPickerTests: XCTestCase {
 
         """
 
+    /// A notice Claude Code 2.1.358 put up after a turn finished. Its
+    /// hints are in lower case, with a blank line above them.
+    private let autocompact = """
+        ● You picked Blue, and I created color.txt in /home/matt.guest/s5-proj.
+
+        ✻ Churned for 3s · done 8:26 AM
+
+
+        ────────────────────────────────────────────────────────────
+          Autocompact now defaults to 400k tokens
+
+          Auto will now compact near 400k tokens instead of 1M. Quality should stay the same for most tasks at lower usage and
+          cost, especially on long sessions. You can change your model's compaction threshold at any time with /autocompact.
+
+          ❯ Apply (all models)
+            Apply (Haiku 5.5 only)
+            Keep 1M
+
+          enter to confirm · esc to close
+        """
+
+    func testReadsANoticeWithLowerCaseHints() throws {
+        let prompt = try XCTUnwrap(TerminalPicker.prompt(in: autocompact))
+        XCTAssertEqual(prompt.question.question, "Autocompact now defaults to 400k tokens")
+        XCTAssertEqual(prompt.question.options.map(\.label), ["Apply (all models)", "Apply (Haiku 5.5 only)", "Keep 1M"])
+        XCTAssertEqual(prompt.question.options[0].description?.hasPrefix("Auto will now compact near 400k"), true)
+        XCTAssertEqual(prompt.answers.map(\.moves), [[], [.downArrow], [.downArrow, .downArrow]])
+    }
+
     func testReadsThePickerOffTheScreen() throws {
         let prompt = try XCTUnwrap(TerminalPicker.prompt(in: autoMode))
         XCTAssertEqual(prompt.question.question, "Make auto mode your default permission mode?")

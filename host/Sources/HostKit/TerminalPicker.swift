@@ -68,8 +68,12 @@ enum TerminalPicker {
             answers: answers)
     }
 
+    /// The line of key hints under a picker. Claude Code words and
+    /// capitalises it differently from one picker to the next ("Esc to
+    /// cancel", "enter to confirm · esc to close").
     private static func isHints(_ line: String) -> Bool {
-        line.contains("Esc to cancel") || line.contains("to choose") || line.contains("Enter to confirm")
+        let line = line.lowercased()
+        return ["esc to c", "enter to c", "to choose", "to select"].contains { line.contains($0) }
     }
 
     private static func column(of mark: Character, in line: String) -> Int? {
