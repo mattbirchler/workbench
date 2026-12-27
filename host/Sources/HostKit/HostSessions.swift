@@ -23,6 +23,8 @@ public final class HostSessions {
         var lastState: AgentState?
         /// Finishes up to here have been looked at on some device.
         var seenStopAt: Date?
+        /// The finish phones were last told about.
+        var announcedStopAt: Date?
         /// When a question was last answered from a device. Until the hooks
         /// catch up, the session counts as working again.
         var answeredAt: Date?
@@ -206,13 +208,26 @@ public final class HostSessions {
                                   allowOrDeny: detail?.isAllowOrDeny ?? false))
             case .done:
                 runtime.since = nil
-                if before == .working || before == .waiting {
-                    onEvent?(.finished(tabID: runtime.tabID, projectID: runtime.projectID, summary: detail?.summary))
-                }
             case nil:
                 runtime.since = nil
             }
         }
+        // Checked on every read, not only when the state changes: the hook
+        // that says "done" runs before the one that records the finish.
+        for runtime in runtimes.values where effectiveState(runtime) == .done {
+            let detail = details[runtime.tabID]
+            guard let stopped = Self.finishToAnnounce(detail, announced: runtime.announcedStopAt) else { continue }
+            runtime.announcedStopAt = stopped
+            onEvent?(.finished(tabID: runtime.tabID, projectID: runtime.projectID, summary: detail?.summary))
+        }
+    }
+
+    /// When a turn finished, if phones haven't been told about it yet. A
+    /// turn you stopped or denied ends with no finish of its own: what's on
+    /// record is the turn before, and its summary would be about that one.
+    static func finishToAnnounce(_ detail: AgentDetails?, announced: Date?) -> Date? {
+        guard let stopped = detail?.stoppedAt, stopped >= (detail?.promptAt ?? .distantPast), stopped != announced else { return nil }
+        return stopped
     }
 
     /// The hooks' word for a session, except that one just answered from a
