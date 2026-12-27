@@ -180,6 +180,11 @@ public enum ClaudeHooks {
                     "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],
                 ]],
                 "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
+                // The turn ended on an error from the API: the sign-in ran out,
+                // a rate limit, the service is down. Stop doesn't run then,
+                // and Claude's last message is the error, so it reads as a
+                // finished turn that says what went wrong.
+                "StopFailure": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
                 // You stopped it, or denied a tool, so it's your turn again.
                 // Stop doesn't run then. Claude Code before 2.1.335 has no such
                 // event; for those, the transcript's note of it is watched for

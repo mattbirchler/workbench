@@ -185,6 +185,24 @@
         ]
       }
     ],
+    "StopFailure" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'done' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.stop.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.stop.$$.tmp\" \"$BENCH_STATE_FILE.stop.json\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then d=$(dirname \"$BENCH_STATE_FILE\"); n=\"$(basename \"$BENCH_STATE_FILE\").ask-*.json\"; find \"$d\" -maxdepth 1 -name \"$n\" -delete 2>/dev/null; fi; exit 0",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
     "SubagentStop" : [
       {
         "hooks" : [
