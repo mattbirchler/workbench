@@ -3,12 +3,14 @@ SessionStart (startup)  session file: yes
   transcript: /recorded/interactive.jsonl
 Stop  session file: yes
   state: done
+  summary: The directory has three files: NOTES.md, README.md, and hello.py. NOTES.md is untracked, and the last two commits are "after session a" and "Start". What would you like to do next?
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
 UserPromptSubmit  session file: yes
   state: working
   prompt: Use the AskUserQuestion tool to ask me one multiple choice question: which color do I prefer, red or blue? Then reply with my choice in one short sentence.
+  summary: The directory has three files: NOTES.md, README.md, and hello.py. NOTES.md is untracked, and the last two commits are "after session a" and "Start". What would you like to do next?
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PreToolUse (AskUserQuestion)  session file: yes
@@ -19,6 +21,7 @@ PreToolUse (AskUserQuestion)  session file: yes
   plain action: Asking you a question
   question: Which color do you prefer, red or blue?
   picker: Which color do you prefer, red or blue? [Red, Blue]
+  summary: The directory has three files: NOTES.md, README.md, and hello.py. NOTES.md is untracked, and the last two commits are "after session a" and "Start". What would you like to do next?
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 Notification (permission_prompt)  session file: yes
@@ -30,6 +33,7 @@ Notification (permission_prompt)  session file: yes
   question: Which color do you prefer, red or blue?
   question kind: permission_prompt
   picker: Which color do you prefer, red or blue? [Red, Blue]
+  summary: The directory has three files: NOTES.md, README.md, and hello.py. NOTES.md is untracked, and the last two commits are "after session a" and "Start". What would you like to do next?
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PostToolUse (AskUserQuestion)  session file: yes
@@ -40,6 +44,7 @@ PostToolUse (AskUserQuestion)  session file: yes
   plain action: Asking you a question
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The directory has three files: NOTES.md, README.md, and hello.py. NOTES.md is untracked, and the last two commits are "after session a" and "Start". What would you like to do next?
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 Stop  session file: yes
@@ -50,6 +55,7 @@ Stop  session file: yes
   plain action: Asking you a question
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: You prefer red.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -61,6 +67,7 @@ UserPromptSubmit  session file: yes
   plain action: Asking you a question
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: You prefer red.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PreToolUse (Bash)  session file: yes
@@ -72,6 +79,7 @@ PreToolUse (Bash)  session file: yes
   command: sleep 10 && echo slept
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: You prefer red.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PostToolUse (Bash)  session file: yes
@@ -84,6 +92,7 @@ Stop  session file: yes
   command: sleep 10 && echo slept
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The command printed slept.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -96,6 +105,7 @@ UserPromptSubmit  session file: yes
   command: sleep 10 && echo slept
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The command printed slept.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 Stop  session file: yes
@@ -107,6 +117,7 @@ Stop  session file: yes
   command: sleep 10 && echo slept
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: queued-received
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -119,6 +130,7 @@ UserPromptSubmit  session file: yes
   command: sleep 10 && echo slept
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: queued-received
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PreToolUse (Bash)  session file: yes
@@ -130,6 +142,7 @@ PreToolUse (Bash)  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: queued-received
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 PostToolUse (Bash)  session file: yes
@@ -142,6 +155,7 @@ Stop  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The foreground sleep 40 was blocked by the harness, so I ran it in the background instead (task bheqcdlcs). I'll report when it finishes.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -154,6 +168,7 @@ UserPromptSubmit  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The foreground sleep 40 was blocked by the harness, so I ran it in the background instead (task bheqcdlcs). I'll report when it finishes.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 Stop  session file: yes
@@ -165,6 +180,7 @@ Stop  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: 1. Read hello.py to check its existing first line and shebang, then insert # <comment> above it with Edit, keeping any shebang on line 1. 2. Confirm the file still runs with python3 hello.py, then leave the change uncom…
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -177,6 +193,7 @@ UserPromptSubmit  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: 1. Read hello.py to check its existing first line and shebang, then insert # <comment> above it with Edit, keeping any shebang on line 1. 2. Confirm the file still runs with python3 hello.py, then leave the change uncom…
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 Stop  session file: yes
@@ -188,6 +205,7 @@ Stop  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The background sleep 40 finished with exit code 0.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SubagentStop  session file: yes
@@ -200,6 +218,7 @@ PreCompact  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The background sleep 40 finished with exit code 0.
   start model: claude-haiku-5-5
   compacting: yes
   transcript: /recorded/interactive.jsonl
@@ -214,6 +233,7 @@ PostCompact  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The background sleep 40 finished with exit code 0.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl
 SessionEnd (other)  session file: yes
@@ -224,5 +244,6 @@ SessionEnd (other)  session file: yes
   command: sleep 40
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: The background sleep 40 finished with exit code 0.
   start model: claude-haiku-5-5
   transcript: /recorded/interactive.jsonl

@@ -28,6 +28,7 @@ Stop  session file: no
   plain action: Running printf '%s\n' hi > hello.txt
   command: printf '%s\n' hi > hello.txt
   question: Allow writing hi to hello.txt in the read-only workspace?
+  summary: 2
   transcript: /recorded/permission.jsonl
 SessionEnd (other)  session file: no
   tool: Bash
@@ -35,4 +36,5 @@ SessionEnd (other)  session file: no
   plain action: Running printf '%s\n' hi > hello.txt
   command: printf '%s\n' hi > hello.txt
   question: Allow writing hi to hello.txt in the read-only workspace?
+  summary: 2
   transcript: /recorded/permission.jsonl

@@ -334,7 +334,12 @@ public struct AgentStateFiles {
                     if let path = json["transcript_path"] as? String {
                         let key = "\(path)@\(modified?.timeIntervalSince1970 ?? 0)"
                         if summaryCache[key] == nil {
-                            let message = message(path) ?? ""
+                            // Claude Code says what the final message was
+                            // when it stops. Its transcript may not have
+                            // that line yet, and reading it then gave the
+                            // turn before's reply, which was then kept.
+                            let said = (json["last_assistant_message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                            let message = said ?? message(path) ?? ""
                             summaryCache[key] = (MarkdownPlain.line(message, limit: 220), Self.closing(of: message))
                         }
                         // A recap of the whole turn when there is one, or

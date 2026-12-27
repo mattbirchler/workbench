@@ -58,5 +58,6 @@ Stop  session file: yes
   plain action: Asking you a question
   question: Claude needs your permission
   question kind: permission_prompt
+  summary: OK
   start model: claude-haiku-5-5
   transcript: /recorded/parallel-questions.jsonl

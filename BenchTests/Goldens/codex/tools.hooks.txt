@@ -43,6 +43,7 @@ Stop  session file: yes
   action: Running ls
   plain action: Listing files
   command: ls
+  summary: The notes say a shopping list feature is planned for the recipes app. Created hello.txt containing hi. ls listed hello.txt and notes.txt.
   start model: gpt-6.2-sol
   transcript: /recorded/tools.jsonl
 UserPromptSubmit  session file: yes
@@ -52,6 +53,7 @@ UserPromptSubmit  session file: yes
   action: Running ls
   plain action: Listing files
   command: ls
+  summary: The notes say a shopping list feature is planned for the recipes app. Created hello.txt containing hi. ls listed hello.txt and notes.txt.
   start model: gpt-6.2-sol
   transcript: /recorded/tools.jsonl
 Stop  session file: yes
@@ -61,6 +63,7 @@ Stop  session file: yes
   action: Running ls
   plain action: Listing files
   command: ls
+  summary: 4
   start model: gpt-6.2-sol
   transcript: /recorded/tools.jsonl
 SessionEnd (other)  session file: no
@@ -69,5 +72,6 @@ SessionEnd (other)  session file: no
   action: Running ls
   plain action: Listing files
   command: ls
+  summary: 4
   start model: gpt-6.2-sol
   transcript: /recorded/tools.jsonl

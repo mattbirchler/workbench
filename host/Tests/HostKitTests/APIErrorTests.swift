@@ -57,4 +57,32 @@ final class APIErrorTests: XCTestCase {
         XCTAssertNotNil(details.stoppedAt)
         XCTAssertEqual(details.summary, error)
     }
+
+    /// Claude Code can run Stop before its transcript has the final
+    /// message. Read then, the transcript gave the turn before's reply,
+    /// and that was kept as this turn's summary. Seen after a question
+    /// that was answered at once.
+    func testTheSummaryIsWhatTheStopHookSaysNotAStaleTranscript() throws {
+        let tab = UUID()
+        let stateFile = folder.appendingPathComponent(tab.uuidString)
+        let transcript = folder.appendingPathComponent("conversation.jsonl").path
+        try runHooks("UserPromptSubmit", payload: #"{"hook_event_name":"UserPromptSubmit","prompt":"Odd or even?"}"#, stateFile: stateFile)
+        try runHooks("Stop", payload: #"{"hook_event_name":"Stop","transcript_path":"\#(transcript)","last_assistant_message":"Even"}"#,
+                     stateFile: stateFile)
+        var files = AgentStateFiles()
+        // The transcript still ends with the turn before.
+        let details = try XCTUnwrap(files.read(folder: folder, message: { _ in "35" }).details[tab])
+        XCTAssertEqual(details.state, .done)
+        XCTAssertEqual(details.summary, "Even")
+    }
+
+    /// An agent whose hook doesn't say falls back on the transcript.
+    func testTheSummaryComesFromTheTranscriptWhenTheHookDoesNotSay() throws {
+        let tab = UUID()
+        let stateFile = folder.appendingPathComponent(tab.uuidString)
+        let transcript = folder.appendingPathComponent("conversation.jsonl").path
+        try runHooks("Stop", payload: #"{"hook_event_name":"Stop","transcript_path":"\#(transcript)"}"#, stateFile: stateFile)
+        var files = AgentStateFiles()
+        XCTAssertEqual(files.read(folder: folder, message: { _ in "From the transcript" }).details[tab]?.summary, "From the transcript")
+    }
 }
