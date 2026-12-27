@@ -132,10 +132,15 @@ case "pair":
     }
     for note in notes { print(note) }
     let link = info.url?.absoluteString ?? ""
+    var showedCode = false
     if !plain.contains("--no-qr"), let code = QRCode(link) {
         print("\nScan this with the Workbench app on your iPhone:\n")
         for line in code.terminalLines() { print("  " + line) }
+        showedCode = true
     }
+    // Don't point at a code that wasn't drawn.
+    let onAnIPhone = showedCode ? "scan the code above, or choose Enter Details and paste the link."
+        : "choose Enter Details and paste the link."
     print("""
 
         Pairing link:
@@ -143,7 +148,7 @@ case "pair":
           \(link)
 
         On a Mac: Workbench, the + beside This Mac in the sidebar, then paste the link.
-        On an iPhone: scan the code above, or choose Enter Details and paste the link.
+        On an iPhone: \(onAnIPhone)
         Anyone with this link can run commands here as you. Treat it like a password.
         """)
 
