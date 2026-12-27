@@ -21,14 +21,25 @@ public final class RelayLink: @unchecked Sendable {
         running = Task { [weak self] in
             var failures = 0
             while !Task.isCancelled {
-                let host = RelayHost(relay: endpoint, room: room, token: { token })
+                // Not Foundation's WebSocket: on Linux it breaks up large messages.
+                let host = RelayHost(socket: NIORelaySocket(request: room.hostRequest(relay: endpoint)), room: room.id, token: { token })
                 let arrivals = Task { [weak self] in
                     for await connection in host.connections { self?.accept(connection) }
                 }
                 let started = Date()
                 do {
-                    try await host.run()
+                    // Stopping has to close the socket too, not only stop
+                    // reading it. Left open, the relay goes on thinking
+                    // this host is in the room: devices connected with a
+                    // pairing code that was just replaced stay connected,
+                    // and new ones wait on a host that never answers.
+                    try await withTaskCancellationHandler {
+                        try await host.run()
+                    } onCancel: {
+                        host.close()
+                    }
                 } catch {
+                    host.close()
                     if Task.isCancelled { break }
                     // One that stayed up a while was working: start the
                     // wait over.
