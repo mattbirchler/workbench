@@ -23,6 +23,10 @@ public final class HostSessions {
         var lastState: AgentState?
         /// Finishes up to here have been looked at on some device.
         var seenStopAt: Date?
+        /// The model its conversation last used, read once from the
+        /// conversation when Claude Code didn't say at the start.
+        var resumedModel: String?
+        var lookedForModel = false
         /// The finish phones were last told about.
         var announcedStopAt: Date?
         /// When a question was last answered from a device. Until the hooks
@@ -338,7 +342,7 @@ public final class HostSessions {
             isAllowOrDeny: isWaiting && (detail?.isAllowOrDeny ?? false),
             summary: detail?.summary,
             stoppedAt: detail?.stoppedAt,
-            model: Self.modelName(detail?.switchedModel ?? detail?.startModel),
+            model: Self.modelName(detail?.switchedModel ?? detail?.startModel ?? resumedModel(runtime)),
             canReply: problem == nil,
             replyProblem: problem,
             since: runtime.since,
@@ -349,6 +353,17 @@ public final class HostSessions {
             command: detail?.command,
             permissionMode: isUp(runtime) ? driver.permissionMode(in: runtime.terminal.screen)?.rawValue : nil,
             isStarting: isStarting(runtime))
+    }
+
+    /// Claude Code names the model when a session starts fresh, but not
+    /// when it picks a conversation back up, as every session does after
+    /// the host restarts. The conversation's last reply says which it was.
+    private func resumedModel(_ runtime: Runtime) -> String? {
+        if !runtime.lookedForModel, let path = transcriptPath(runtime.tabID) {
+            runtime.lookedForModel = true
+            runtime.resumedModel = Self.lastModel(transcript: path)
+        }
+        return runtime.resumedModel
     }
 
     /// The window title without the mark Claude Code puts in front of it,
@@ -619,6 +634,25 @@ public final class HostSessions {
     }
 
     // MARK: Reading a conversation's end
+
+    /// The model that wrote the last reply in a transcript.
+    static func lastModel(transcript path: String) -> String? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let end = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: end > 262_144 ? end - 262_144 : 0)
+        guard let data = try? handle.readToEnd() else { return nil }
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n").reversed() {
+            guard let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  entry["type"] as? String == "assistant",
+                  let message = entry["message"] as? [String: Any],
+                  let model = message["model"] as? String,
+                  // Claude Code's own notes, like an API error, carry this.
+                  model.hasPrefix("claude-") else { continue }
+            return model
+        }
+        return nil
+    }
 
     /// Claude's final message, from the end of its transcript.
     static func lastAssistantMessage(transcript path: String) -> String? {
