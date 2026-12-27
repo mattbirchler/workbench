@@ -122,10 +122,10 @@ struct SessionDetailsView: View {
     @ViewBuilder
     private func tiles(_ project: CompanionProject) -> some View {
         let showsOwn = inspector == nil && !client.isShowingSaved
-        let hasAny = (showsOwn && (project.isGit != false || client.canBrowseFiles || client.canListArtifacts)) || project.pullRequest != nil
+        let hasAny = (showsOwn && ((project.isGit != false && client.canShowChanges) || client.canBrowseFiles || client.canListArtifacts)) || project.pullRequest != nil
         if hasAny {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                if showsOwn, project.isGit != false {
+                if showsOwn, project.isGit != false, client.canShowChanges {
                     NavigationLink(value: ChangesRoute(projectID: projectID)) {
                         DetailTile(symbol: "plus.forwardslash.minus", title: "Changes") { changeCounts(project) }
                     }
@@ -294,8 +294,10 @@ struct SessionDetailsView: View {
                     }
                     DetailRule()
                 }
-                NavigationLink(value: NewAgentRoute(projectID: projectID)) {
-                    DetailRow(symbol: "arrow.triangle.branch", title: "New agent on a branch", chevron: "chevron.right")
+                if client.canStartBranchAgents {
+                    NavigationLink(value: NewAgentRoute(projectID: projectID)) {
+                        DetailRow(symbol: "arrow.triangle.branch", title: "New agent on a branch", chevron: "chevron.right")
+                    }
                 }
                 if client.canManageAgents {
                     DetailRule()

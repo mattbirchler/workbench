@@ -41,9 +41,11 @@ struct ProjectsView: View {
     private var fitsThreePanes: Bool { width >= 1180 }
 
     /// The project the inspector shows, when there's one to show. A Mac
-    /// that's out of reach has no changes or files to send.
+    /// that's out of reach has no changes or files to send, and neither
+    /// has a Workbench server yet.
     private var inspectorProject: UUID? {
         guard let id = navigator.selected, !client.isShowingSaved,
+              client.canShowChanges || client.canBrowseFiles || client.canListArtifacts,
               client.snapshot?.projects.contains(where: { $0.id == id }) == true else { return nil }
         return id
     }
@@ -738,8 +740,10 @@ struct BoardList: View {
         }
         Divider()
         NewAgentTabButtons(agents: client.snapshot?.agents) { client.newClaudeTab(projectID: project.id, prompt: nil, agent: $0) }
-        Button("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch") {
-            navigator.push(NewAgentRoute(projectID: project.id))
+        if client.canStartBranchAgents {
+            Button("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch") {
+                navigator.push(NewAgentRoute(projectID: project.id))
+            }
         }
         if let session, client.canManageAgents {
             Divider()

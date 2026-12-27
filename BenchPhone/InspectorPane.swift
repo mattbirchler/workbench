@@ -19,7 +19,7 @@ struct InspectorPane: View {
     /// changes, as on the Mac.
     private var tabs: [InspectorTab] {
         var tabs: [InspectorTab] = []
-        if project?.isGit != false { tabs.append(.changes) }
+        if project?.isGit != false, client.canShowChanges { tabs.append(.changes) }
         if client.canBrowseFiles { tabs.append(.files) }
         if client.canListArtifacts { tabs.append(.artifacts) }
         return tabs

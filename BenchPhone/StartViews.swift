@@ -46,7 +46,7 @@ struct ProjectMenu: ToolbarContent {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    if inspector == nil, !client.isHeadless {
+                    if inspector == nil, client.canShowChanges {
                         NavigationLink(value: ChangesRoute(projectID: projectID)) {
                             Label("Changes", benchSymbol: "plus.forwardslash.minus")
                         }
@@ -61,8 +61,10 @@ struct ProjectMenu: ToolbarContent {
                     }
                     Divider()
                     NewAgentTabButtons(agents: client.snapshot?.agents) { client.newClaudeTab(projectID: projectID, prompt: nil, agent: $0) }
-                    NavigationLink(value: NewAgentRoute(projectID: projectID)) {
-                        Label("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch")
+                    if client.canStartBranchAgents {
+                        NavigationLink(value: NewAgentRoute(projectID: projectID)) {
+                            Label("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch")
+                        }
                     }
                 } label: {
                     // A plain ⋯, like the chat's: the bar draws the circle.

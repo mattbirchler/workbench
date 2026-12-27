@@ -164,6 +164,13 @@ struct AppActions {
         case remote(session: UUID)
     }
 
+    /// True with a Workbench server's project in front. A server has no
+    /// worktrees yet, so New Agent on a Branch isn't offered for one.
+    var frontIsServer: Bool {
+        guard let remote = store.frontRemote else { return false }
+        return RemoteFileDrafts.shared.macs?.client(for: remote.host)?.isHeadless == true
+    }
+
     /// The chat ⌘I goes to. Nil when none is on screen: a page (Overview,
     /// Settings), the start page, or a tab that isn't Claude's.
     private func composerTarget(macs: RemoteMacs) -> ComposerTarget? {
@@ -446,8 +453,10 @@ struct AppActions {
                 actions.append(CommandBarAction(id: "unsplit", title: "Unsplit", symbol: "rectangle",
                                                 keywords: ["pane", "split", "join"]) { unsplit() })
             }
-            actions.append(CommandBarAction(id: "new-agent", title: "New Agent on a Branch…", symbol: "arrow.triangle.branch",
-                                            shortcut: "⇧⌘N", keywords: ["worktree", "branch"]) { store.startNewAgent() })
+            if !frontIsServer {
+                actions.append(CommandBarAction(id: "new-agent", title: "New Agent on a Branch…", symbol: "arrow.triangle.branch",
+                                                shortcut: "⇧⌘N", keywords: ["worktree", "branch"]) { store.startNewAgent() })
+            }
             if let url = pullRequestURL(in: pullRequests, macs: macs) {
                 actions.append(CommandBarAction(id: "open-pull-request", title: pullRequestTitle(in: pullRequests, macs: macs), symbol: "arrow.triangle.pull",
                                                 shortcut: "⇧⌘G", keywords: ["pr", "github", "browser", "review"]) { NSWorkspace.shared.open(url) })

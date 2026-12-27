@@ -160,7 +160,7 @@ struct ProjectStartView: View {
                 .disabled(starting)
                 .accessibilityLabel(hasPrompt ? "Start \(agent.name) with This Message" : "Start \(agent.name)")
             }
-            if project.isGit != false {
+            if project.isGit != false, client.canStartBranchAgents {
                 NavigationLink(value: NewAgentRoute(projectID: project.parentID ?? project.id)) {
                     Tile(symbol: "arrow.triangle.branch", title: "Agent on a Branch")
                 }
@@ -168,7 +168,7 @@ struct ProjectStartView: View {
             NavigationLink(value: PastSessionsRoute(projectID: project.id)) {
                 Tile(symbol: "clock.arrow.circlepath", title: "Past Sessions")
             }
-            if project.isGit != false {
+            if project.isGit != false, client.canShowChanges {
                 NavigationLink(value: ChangesRoute(projectID: project.id)) {
                     Tile(symbol: "plus.forwardslash.minus", title: "Changes", trailing: changeCounts)
                 }

@@ -60,7 +60,9 @@ struct ChangesView: View {
         Group {
             if let changes {
                 if !changes.isRepository {
-                    EmptyStateScaffold(title: "Not a Git repository", message: project?.name ?? "", symbol: "folder")
+                    // A Workbench server says why it has no changes to show.
+                    EmptyStateScaffold(title: changes.error == nil ? "Not a Git repository" : "No changes to show",
+                                       message: changes.error ?? project?.name ?? "", symbol: "folder")
                 } else if changes.fileCount == 0, listsFilesOnly || changes.commits.isEmpty && !hasNews(progress(changes)) && !(isSummary && hasLatest) {
                     EmptyStateScaffold(title: "No changes",
                                        message: changes.baseRef.map { "Nothing differs from \($0)." } ?? "The working copy is clean.") {

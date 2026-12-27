@@ -618,8 +618,16 @@ public final class CompanionClient {
 
     // MARK: Files
 
-    /// True once the Mac is new enough to share its files.
-    public var canBrowseFiles: Bool { (serverVersion ?? 0) >= 8 }
+    /// True once the Mac is new enough to share its files. A Workbench
+    /// server doesn't list its files yet, so nothing offers them there.
+    public var canBrowseFiles: Bool { (serverVersion ?? 0) >= 8 && !isHeadless }
+
+    /// False for a Workbench server, which doesn't read git yet. Anything
+    /// that opens Changes checks it, so nobody lands on an empty screen.
+    public var canShowChanges: Bool { !isHeadless }
+
+    /// False for a Workbench server, which has no worktrees yet.
+    public var canStartBranchAgents: Bool { !isHeadless }
 
     /// Call when a view starts showing a project's files, and
     /// `unwatchFiles` when it stops. Several views can watch at once.

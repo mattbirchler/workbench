@@ -524,7 +524,7 @@ struct SessionView: View {
     }
 
     private var turnReview: TurnReviewActions? {
-        guard let project, project.isGit != false, !client.isShowingSaved else { return nil }
+        guard let project, project.isGit != false, client.canShowChanges, !client.isShowingSaved else { return nil }
         let navigator = navigator, projectID = projectID
         let client = client, root = project.path
         return TurnReviewActions(root: project.path) { _, file in
@@ -800,7 +800,7 @@ struct ChangesButton: View {
                 }
                 .accessibilityLabel(inspector.isShown ? "Hide Inspector" : "Show Inspector")
             }
-        } else if project.isGit != false, !client.isHeadless {
+        } else if project.isGit != false, client.canShowChanges {
             NavigationLink(value: ChangesRoute(projectID: project.id)) {
                 if inBar {
                     Label("Changes", benchSymbol: "plus.forwardslash.minus")
@@ -1433,7 +1433,8 @@ private struct ProjectMenuButton: View {
             canManageAgents: client.canManageAgents,
             isRemovableAgent: project?.isWorktree == true && project?.isExternalWorktree != true,
             hasCleanup: project?.cleanup != nil,
-            showsChanges: !client.isHeadless,
+            showsChanges: client.canShowChanges,
+            canStartBranchAgents: client.canStartBranchAgents,
             agents: client.snapshot?.agents
         )
     }
@@ -1524,6 +1525,8 @@ private struct ProjectMenuModel: Equatable {
     var hasCleanup: Bool
     /// False for a server, which doesn't send changes yet.
     var showsChanges = true
+    /// False for a Workbench server, which has no worktrees yet.
+    var canStartBranchAgents = true
     /// The agents a new tab can run, the default first.
     var agents: [CompanionAgentOption]?
 }
@@ -1624,8 +1627,10 @@ private struct ProjectMenuList: View, Equatable {
             }
             Divider()
             NewAgentTabButtons(agents: model.agents) { perform(.newTab($0)) }
-            NavigationLink(value: NewAgentRoute(projectID: projectID)) {
-                Label("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch")
+            if model.canStartBranchAgents {
+                NavigationLink(value: NewAgentRoute(projectID: projectID)) {
+                    Label("New Agent on a Branch…", benchSymbol: "arrow.triangle.branch")
+                }
             }
             if model.canManageAgents {
                 Divider()

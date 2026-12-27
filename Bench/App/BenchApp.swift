@@ -747,7 +747,7 @@ struct BenchCommands: Commands {
                 .disabled(!actions.canSplit)
             Button("New Agent on a Branch…") { store.startNewAgent() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(!store.hasProjectOnScreen)
+                .disabled(!store.hasProjectOnScreen || actions.frontIsServer)
             Button("Brain Dump…") { actions.startSendTasks() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
             Button("Linear Tickets") { actions.openLinear() }

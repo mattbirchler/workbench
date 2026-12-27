@@ -18,7 +18,7 @@ struct PhoneCommands: Commands {
                 if let project = navigator.selected { navigator.push(NewAgentRoute(projectID: project)) }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(navigator.selected == nil)
+            .disabled(navigator.selected == nil || !client.canStartBranchAgents)
             Button("Brain Dump…") { navigator.showsSendTasks = true }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(!client.canSendTasks)
