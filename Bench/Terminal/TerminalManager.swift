@@ -368,6 +368,34 @@ final class TerminalSession: TerminalSurfaceDelegate {
         titleSpinning || titleDriver.titleIsAgents(terminalTitle)
     }
 
+    /// What the hooks say now. The details go first: an alert about the
+    /// new state takes its words, and whether a yes or no answers it, from them.
+    func take(_ latest: AgentDetails?) {
+        if details != latest { details = latest }
+        setClaudeState(latest?.state)
+    }
+
+    /// Tells you about a question while you're not looking. The hooks for
+    /// "waiting" and for the question itself run at the same time, so this
+    /// gives the second one a moment to land.
+    private func alertWaiting() {
+        waitingAlert?.cancel()
+        waitingAlert = Task { [weak self] in
+            try? await Task.sleep(for: Self.questionSettles)
+            guard !Task.isCancelled, let self, claudeState == .waiting else { return }
+            sendWaitingAlert()
+        }
+    }
+
+    private static let questionSettles: Duration = .milliseconds(400)
+    @ObservationIgnored private var waitingAlert: Task<Void, Never>?
+
+    private func sendWaitingAlert() {
+        let name = manager?.store?.projects.first { $0.id == projectID }?.name ?? "Workbench"
+        manager?.notifier.notifyWaiting(project: name, tabID: tabID, projectID: projectID, agent: (agent ?? Agents.standard).name,
+                                        question: details?.question, allowOrDeny: details?.isAllowOrDeny == true)
+    }
+
     func setClaudeState(_ state: AgentState?) {
         guard state != claudeState else { return }
         let wasWaiting = claudeState == .waiting
@@ -377,12 +405,11 @@ final class TerminalSession: TerminalSurfaceDelegate {
             // it, the question appearing is enough.
             if !userCanSee { Chime.play(.needsYou) }
             if !NSApp.isActive {
-                let name = manager?.store?.projects.first { $0.id == projectID }?.name ?? "Workbench"
-                manager?.notifier.notifyWaiting(project: name, tabID: tabID, projectID: projectID, agent: (agent ?? Agents.standard).name, question: details?.question,
-                                                  allowOrDeny: details?.isAllowOrDeny == true)
+                alertWaiting()
                 NSApp.requestUserAttention(.informationalRequest)
             }
         } else if wasWaiting {
+            waitingAlert?.cancel()
             manager?.notifier.clear(tabID: tabID)
         }
         if agent?.driver.marksWorkInTitle == false { updateWorking() }
@@ -612,8 +639,7 @@ final class TerminalManager {
                     if let prompt = all[id]?.promptAt, prompt != session.details?.promptAt {
                         store.noteUse(session.projectID, at: prompt)
                     }
-                    session.setClaudeState(all[id]?.state)
-                    if session.details != all[id] { session.details = all[id] }
+                    session.take(all[id])
                 }
                 // For the Overview's timeline: how long it sits on a permission prompt.
                 if session.isAgent { WaitLog.shared.note(tab: id, project: session.projectID, details: session.claudeState == .waiting ? session.details : nil) }
