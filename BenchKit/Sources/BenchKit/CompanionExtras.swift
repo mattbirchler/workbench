@@ -1,6 +1,17 @@
 import Foundation
 
+/// The push services a phone's token can belong to.
+public enum PushService {
+    /// Firebase Cloud Messaging. Apple's has no name: older phones don't say.
+    public static let fcm = "fcm"
+}
+
 extension CompanionFeature {
+    /// Sending to a phone through Firebase, always sealed, including status
+    /// updates for a dashboard registered with the same token.
+    public static let fcmPush = "fcmPush"
+    /// Forgetting a push token when asked (`ClientMessage.unregisterPush`).
+    public static let pushUnregister = "pushUnregister"
     /// The lock screen dashboard: one Live Activity for every session,
     /// started from the phone (`ClientMessage.registerDashboard`).
     public static let dashboard = "dashboard"

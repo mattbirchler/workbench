@@ -809,8 +809,15 @@ public enum ClientMessage: Codable, Sendable {
     case readFilePart(projectID: UUID, path: String, offset: Int, length: Int)
     /// The phone's push token, so the Mac can notify it.
     /// `sealed` is true when the phone can open sealed notifications
-    /// (see NotificationSeal); older phones leave it out.
-    case registerPush(token: String, sealed: Bool? = nil)
+    /// (see NotificationSeal); older phones leave it out. `service` is
+    /// which push service the token belongs to: nil for Apple's, or
+    /// `PushService.fcm`, only to a machine that offers
+    /// `CompanionFeature.fcmPush`.
+    case registerPush(token: String, sealed: Bool? = nil, service: String? = nil)
+    /// Stop sending to a push token: notifications were turned off, or this
+    /// machine is being unpaired. Only to one that offers
+    /// `CompanionFeature.pushUnregister`.
+    case unregisterPush(token: String)
     /// From phones before the dashboard: a Live Activity's push token for
     /// one session, and the token to start one. Macs now ignore both.
     case registerActivity(sessionID: UUID, token: String?)
