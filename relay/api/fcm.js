@@ -2,19 +2,23 @@
 // Cloud Messaging.
 //
 // Google only accepts messages from the project the app was built with, so
-// that project's key lives here instead of on every Mac. Workbench sends the
+// signing in to it happens here instead of on every Mac. Workbench sends the
 // phone's id and a sealed message only that phone can open. The fields it
 // may send are listed below and none of them can hold readable text, so
 // neither this relay nor Google learns more than that something happened.
 // Nothing is stored or logged.
 //
-// Environment, from a service account's JSON key: FCM_PROJECT_ID,
-// FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY.
+// There is no key. Vercel vouches for this deployment with a short-lived
+// token on every request, and Google trades it for access to one service
+// account that can only send messages.
+//
+// Environment, none of it secret: FCM_PROJECT_ID, FCM_CLIENT_EMAIL (the
+// service account), FCM_IDENTITY_PROVIDER (projects/NUMBER/locations/global/
+// workloadIdentityPools/POOL/providers/PROVIDER).
 
-import crypto from "node:crypto";
 import { limiter } from "./_limit.js";
 
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const EXCHANGE_URL = "https://sts.googleapis.com/v1/token";
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FIELDS = new Set(["type", "sealed", "kid", "thread", "collapse"]);
 const TYPES = new Set(["alert", "status", "clear"]);
@@ -27,36 +31,48 @@ const TIMEOUT = 10_000;
 // Per caller, as for Apple's.
 const tooMany = limiter({ windowMs: 60 * 60 * 1000, perWindow: 3000 });
 
-const isSetUp = () => Boolean(process.env.FCM_PROJECT_ID && process.env.FCM_CLIENT_EMAIL && process.env.FCM_PRIVATE_KEY);
+const isSetUp = () => Boolean(process.env.FCM_PROJECT_ID && process.env.FCM_CLIENT_EMAIL && process.env.FCM_IDENTITY_PROVIDER);
 
 class SignInError extends Error {}
 
+async function signInStep(url, options) {
+  const answer = await fetch(url, { method: "POST", signal: AbortSignal.timeout(TIMEOUT), ...options });
+  const body = answer.ok ? await answer.json() : null;
+  if (!body) throw new SignInError("Couldn't sign in to Google.");
+  return body;
+}
+
 // Google's access tokens last an hour.
 let cached = null;
-async function accessToken() {
+async function accessToken(identity) {
   const now = Math.floor(Date.now() / 1000);
   if (cached && now - cached.issued < 50 * 60) return cached.token;
-  const part = (object) => Buffer.from(JSON.stringify(object)).toString("base64url");
-  const claims = { iss: process.env.FCM_CLIENT_EMAIL, scope: SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600 };
-  const input = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
-  const key = process.env.FCM_PRIVATE_KEY.replace(/\\n/g, "\n");
-  const signature = crypto.sign("sha256", Buffer.from(input), key).toString("base64url");
-  const answer = await fetch(TOKEN_URL, {
-    method: "POST",
+  if (!identity) throw new SignInError("Couldn't sign in to Google.");
+  const { access_token: exchanged } = await signInStep(EXCHANGE_URL, {
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${input}.${signature}` }).toString(),
-    signal: AbortSignal.timeout(TIMEOUT),
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      audience: `//iam.googleapis.com/${process.env.FCM_IDENTITY_PROVIDER}`,
+      scope: "https://www.googleapis.com/auth/cloud-platform",
+      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+      subject_token: identity,
+    }).toString(),
   });
-  const token = answer.ok ? (await answer.json()).access_token : null;
+  const account = `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${process.env.FCM_CLIENT_EMAIL}`;
+  const { accessToken: token } = await signInStep(`${account}:generateAccessToken`, {
+    headers: { authorization: `Bearer ${exchanged}`, "content-type": "application/json" },
+    body: JSON.stringify({ scope: [SCOPE], lifetime: "3600s" }),
+  });
   if (!token) throw new SignInError("Couldn't sign in to Google.");
   cached = { token, issued: now };
   return token;
 }
 
-async function toGoogle(message) {
+async function toGoogle(message, identity) {
   const answer = await fetch(`https://fcm.googleapis.com/v1/projects/${process.env.FCM_PROJECT_ID}/messages:send`, {
     method: "POST",
-    headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${await accessToken(identity)}`, "content-type": "application/json" },
     body: JSON.stringify({ message }),
     signal: AbortSignal.timeout(TIMEOUT),
   });
@@ -104,12 +120,14 @@ export default async function handler(req, res) {
   if (collapseKey) android.collapse_key = collapseKey;
   const message = { fid: token, data, android };
 
+  const identity = req.headers["x-vercel-oidc-token"];
+
   try {
-    let answer = await toGoogle(message);
+    let answer = await toGoogle(message, identity);
     if (answer.status === 401) {
       // The access token was turned down early. A new one, once.
       cached = null;
-      answer = await toGoogle(message);
+      answer = await toGoogle(message, identity);
       if (answer.status === 401) throw new SignInError("Couldn't sign in to Google.");
     }
     if (!answer.error) return res.status(200).json({ ok: true });

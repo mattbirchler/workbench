@@ -1,13 +1,16 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 
-const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const PROVIDER = "projects/123/locations/global/workloadIdentityPools/vercel/providers/vercel";
+const EXCHANGE = "https://sts.googleapis.com/v1/token";
+const ACCOUNT = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/sender@bench-test.iam.gserviceaccount.com:generateAccessToken";
 const SEND = "https://fcm.googleapis.com/v1/projects/bench-test/messages:send";
 
 let handler;
 let sent;
 let signIns;
+let exchanges;
+let turnsDown;
 let answers;
 let copies = 0;
 
@@ -17,15 +20,21 @@ const failure = (status, error) => ({ status, error });
 beforeEach(async () => {
   process.env.FCM_PROJECT_ID = "bench-test";
   process.env.FCM_CLIENT_EMAIL = "sender@bench-test.iam.gserviceaccount.com";
-  // As Vercel may hold it, with its line breaks written out.
-  process.env.FCM_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).replace(/\n/g, "\\n");
+  process.env.FCM_IDENTITY_PROVIDER = PROVIDER;
   sent = [];
   signIns = [];
+  exchanges = [];
+  turnsDown = null;
   answers = [];
   globalThis.fetch = async (url, options) => {
-    if (url === "https://oauth2.googleapis.com/token") {
-      signIns.push(new URLSearchParams(options.body));
-      return new Response(JSON.stringify({ access_token: `access-${signIns.length}` }));
+    if (url === turnsDown) return new Response("{}", { status: 403 });
+    if (url === EXCHANGE) {
+      exchanges.push(Object.fromEntries(new URLSearchParams(options.body)));
+      return new Response(JSON.stringify({ access_token: "exchanged" }));
+    }
+    if (url === ACCOUNT) {
+      signIns.push({ authorization: options.headers.authorization, body: JSON.parse(options.body) });
+      return new Response(JSON.stringify({ accessToken: `access-${signIns.length}` }));
     }
     assert.equal(url, SEND);
     sent.push({ body: JSON.parse(options.body), authorization: options.headers.authorization });
@@ -37,16 +46,16 @@ beforeEach(async () => {
   ({ default: handler } = await import(`../api/fcm.js?copy=${copies++}`));
 });
 
-async function call(body, method = "POST") {
+async function call(body, method = "POST", identity = "vercel-token") {
   const answer = {};
   const res = { status(code) { answer.status = code; return res; }, json(value) { answer.body = value; } };
-  await handler({ method, headers: { "x-forwarded-for": "1.2.3.4" }, body }, res);
+  await handler({ method, headers: { "x-forwarded-for": "1.2.3.4", "x-vercel-oidc-token": identity }, body }, res);
   return answer;
 }
 
 test("says whether it's set up", async () => {
   assert.deepEqual((await call(null, "GET")).body, { ok: true, configured: true });
-  delete process.env.FCM_PRIVATE_KEY;
+  delete process.env.FCM_IDENTITY_PROVIDER;
   assert.deepEqual((await call(null, "GET")).body, { ok: true, configured: false });
   assert.equal((await call(good())).status, 503);
   assert.equal((await call(null, "PUT")).status, 405);
@@ -62,17 +71,27 @@ test("sends exactly the sealed message", async () => {
   assert.deepEqual(sent[1].body.message.android, { priority: "NORMAL", ttl: "1200s", collapse_key: "one" });
 });
 
-test("signs in with the service account, once for many messages", async () => {
+test("signs in as the deployment, once for many messages", async () => {
   await call(good());
   await call(good());
-  assert.equal(signIns.length, 1);
-  const [header, claims, signature] = signIns[0].get("assertion").split(".");
-  assert.ok(crypto.verify("sha256", Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(signature, "base64url")));
-  const { iss, scope, aud, iat, exp } = JSON.parse(Buffer.from(claims, "base64url"));
-  assert.deepEqual({ iss, scope, aud, life: exp - iat }, {
-    iss: "sender@bench-test.iam.gserviceaccount.com", scope: "https://www.googleapis.com/auth/firebase.messaging",
-    aud: "https://oauth2.googleapis.com/token", life: 3600,
-  });
+  assert.deepEqual(exchanges, [{
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", audience: `//iam.googleapis.com/${PROVIDER}`,
+    scope: "https://www.googleapis.com/auth/cloud-platform", requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    subject_token_type: "urn:ietf:params:oauth:token-type:jwt", subject_token: "vercel-token",
+  }]);
+  assert.deepEqual(signIns, [{
+    authorization: "Bearer exchanged", body: { scope: ["https://www.googleapis.com/auth/firebase.messaging"], lifetime: "3600s" },
+  }]);
+});
+
+test("sends nothing when it can't sign in", async () => {
+  const failed = { status: 502, body: { reason: "Couldn't sign in to Google." } };
+  assert.deepEqual(await call(good(), "POST", null), failed);
+  for (const step of [EXCHANGE, ACCOUNT]) {
+    turnsDown = step;
+    assert.deepEqual(await call(good()), failed);
+  }
+  assert.equal(sent.length, 0);
 });
 
 const refused = [

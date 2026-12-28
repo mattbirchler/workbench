@@ -33,14 +33,31 @@ vercel deploy --prod
 
 `GET /api/push` answers `{"ok":true,"configured":true}` once the key is set.
 
-For Android, with a Firebase service account's JSON key (the role "Firebase
-Cloud Messaging API Admin" is enough):
+For Android there's no key to store. The relay signs in to Google with the
+identity Vercel gives each deployment (Workload Identity Federation). In the
+Firebase project's Google Cloud project, where `TEAM` is the Vercel team's
+slug and `NUMBER` the project's number:
 
 ```sh
-jq -j .project_id key.json | vercel env add FCM_PROJECT_ID production
-jq -j .client_email key.json | vercel env add FCM_CLIENT_EMAIL production
-jq -j .private_key key.json | vercel env add FCM_PRIVATE_KEY production
-rm key.json
+P=your-firebase-project; TEAM=your-team; NUMBER=123456789
+SUBJECT="owner:$TEAM:project:workbench-push:environment:production"
+SENDER="push-relay@$P.iam.gserviceaccount.com"
+gcloud services enable fcm.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project $P
+gcloud iam service-accounts create push-relay --project $P
+gcloud projects add-iam-policy-binding $P --member "serviceAccount:$SENDER" \
+  --role roles/firebasecloudmessaging.admin --condition=None
+gcloud iam workload-identity-pools create vercel --location global --project $P
+gcloud iam workload-identity-pools providers create-oidc vercel --project $P \
+  --location global --workload-identity-pool vercel \
+  --issuer-uri "https://oidc.vercel.com/$TEAM" --allowed-audiences "https://vercel.com/$TEAM" \
+  --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$SUBJECT'"
+gcloud iam service-accounts add-iam-policy-binding $SENDER --project $P \
+  --role roles/iam.workloadIdentityUser \
+  --member "principal://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/vercel/subject/$SUBJECT"
+
+printf $P | vercel env add FCM_PROJECT_ID production
+printf $SENDER | vercel env add FCM_CLIENT_EMAIL production
+printf projects/$NUMBER/locations/global/workloadIdentityPools/vercel/providers/vercel | vercel env add FCM_IDENTITY_PROVIDER production
 vercel deploy --prod
 ```
 
