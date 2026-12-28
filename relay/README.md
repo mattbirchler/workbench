@@ -1,10 +1,12 @@
 # Workbench relay
 
-Two small Vercel functions:
+Small Vercel functions:
 
 - `/api/push` forwards Workbench's phone notifications to Apple, so people
   don't need their own APNs key. Workbench uses it whenever it has no key of
   its own (Settings > iPhone > Notifications).
+- `/api/fcm` does the same for Android phones, through Google's Firebase
+  Cloud Messaging. It only takes sealed messages.
 - `/api/feedback` emails what people send from Help > Send Feedback, so
   the destination address never ships in the app.
 
@@ -13,7 +15,7 @@ Two small Vercel functions:
 - `/api/queue` holds prompts typed on the iPhone while the Mac is asleep,
   until the Mac wakes and picks them up.
 
-Nothing is logged. Notification text passes through on its way to Apple,
+Nothing is logged. Notifications pass through on their way to Apple or Google,
 and feedback on its way to the inbox. With the feedback queue set up, each
 message (without the sender's email) is also kept until the Mac picks it
 up, for up to two weeks.
@@ -30,6 +32,19 @@ vercel deploy --prod
 ```
 
 `GET /api/push` answers `{"ok":true,"configured":true}` once the key is set.
+
+For Android, with a Firebase service account's JSON key (the role "Firebase
+Cloud Messaging API Admin" is enough):
+
+```sh
+jq -j .project_id key.json | vercel env add FCM_PROJECT_ID production
+jq -j .client_email key.json | vercel env add FCM_CLIENT_EMAIL production
+jq -j .private_key key.json | vercel env add FCM_PRIVATE_KEY production
+rm key.json
+vercel deploy --prod
+```
+
+`GET /api/fcm` answers `{"ok":true,"configured":true}` once all three are set.
 
 For feedback, with a [Resend](https://resend.com) API key:
 
@@ -71,6 +86,21 @@ ready. Paste the secret into Workbench on the Mac that should do the work.
 | `payload` | the notification, up to 4 KB |
 
 Answers 200 on success, otherwise Apple's status with `{"reason": "..."}`.
+
+## Android push request
+
+`POST /api/fcm` with JSON:
+
+| Field | |
+|---|---|
+| `token` | the phone's Firebase installation id |
+| `data` | `type` (`alert`, `status` or `clear`), `sealed`, `kid`, and optionally `thread` and `collapse`, up to 4 KB. Anything else is refused |
+| `priority` | `high` (default) or `normal` |
+| `collapseKey` | optional, up to 64 bytes |
+| `ttl` | seconds to keep it for a phone that's off. A day by default, 28 at most |
+
+Answers 200 on success, otherwise a status with `{"reason": "..."}`.
+`Unregistered` and `BadDeviceToken` mean the phone is gone.
 
 ## Feedback request
 
