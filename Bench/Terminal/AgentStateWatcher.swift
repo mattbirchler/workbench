@@ -127,6 +127,8 @@ final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func notifyWaiting(project: String, tabID: UUID, projectID: UUID, agent: String, question: String? = nil, allowOrDeny: Bool = false) {
         remote?(.waiting(project: project, tabID: tabID, projectID: projectID, question: question, allowOrDeny: allowOrDeny))
+        // The tests' copy would ask to send you notifications.
+        if TestHost.isRunning { return }
         let center = center()
         let content = UNMutableNotificationContent()
         content.title = "\(agent) needs you"
