@@ -28,7 +28,10 @@ public final class WorkbenchHost {
         push = HostPush(file: paths.pushDevices)
         push.hostName = server.pairing.hostName
         push.pairingToken = server.pairing.token
-        server.onRegisterPush = { [push] token, device, sealed in push.register(token: token, device: device, sealed: sealed) }
+        server.onRegisterPush = { [push] token, device, sealed, service in
+            push.register(token: token, device: device, sealed: sealed, service: service)
+        }
+        server.onUnregisterPush = { [push] token in push.forget(token) }
         sessions.onEvent = { [weak self] event in self?.tellPhones(event) }
     }
 
@@ -37,12 +40,12 @@ public final class WorkbenchHost {
         case .waiting(let tabID, let projectID, let question, let allowOrDeny):
             let project = store.projects.first { $0.id == projectID }?.name ?? "a project"
             push.notify(title: "Claude needs you", body: question ?? "Waiting for your permission in \(project).",
-                        projectID: projectID, sessionID: tabID,
+                        projectID: projectID, sessionID: tabID, kind: .needsYou,
                         category: allowOrDeny ? NotificationActions.permissionCategory : NotificationActions.replyCategory)
         case .finished(let tabID, let projectID, let summary):
             let project = store.projects.first { $0.id == projectID }?.name ?? "Workbench"
             push.notify(title: "\(project): finished", body: summary ?? "Claude is done and waiting for your next message.",
-                        projectID: projectID, sessionID: tabID, category: NotificationActions.replyCategory)
+                        projectID: projectID, sessionID: tabID, kind: .finished, category: NotificationActions.replyCategory)
         }
     }
 

@@ -90,6 +90,7 @@ public final class HostServer {
         CompanionFeature.placement, CompanionFeature.paging, CompanionFeature.keepalive, CompanionFeature.turnTimes,
         CompanionFeature.relay, CompanionFeature.addProject, CompanionFeature.agentLifecycle,
         CompanionFeature.headless, CompanionFeature.commands,
+        CompanionFeature.fcmPush, CompanionFeature.pushUnregister,
     ]
 
     /// How many messages open a conversation, and each earlier page.
@@ -108,7 +109,8 @@ public final class HostServer {
     /// Slows down guessing at the pairing code.
     private var throttle = HelloThrottle()
     /// Set by whoever owns push tokens.
-    public var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool) -> Void)?
+    public var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool, _ service: String?) -> Void)?
+    public var onUnregisterPush: ((_ token: String) -> Void)?
 
     private var clients: [ObjectIdentifier: HostClient] = [:]
     private var lastSnapshot: ProjectsSnapshot?
@@ -331,8 +333,10 @@ public final class HostServer {
             case .notAFolder:
                 send(.projectAdded(path: full, projectID: nil, problem: "There's no folder at \(full) on \(name)."), to: client)
             }
-        case .registerPush(let token, let sealed):
-            onRegisterPush?(token, client.device ?? "A device", sealed ?? false)
+        case .registerPush(let token, let sealed, let service):
+            onRegisterPush?(token, client.device ?? "A device", sealed ?? false, service)
+        case .unregisterPush(let token):
+            onUnregisterPush?(token)
         case .watchChanges(let projectID):
             // Nothing reads git here yet. Say so once, so the panel isn't
             // left waiting.
