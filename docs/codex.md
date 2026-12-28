@@ -7,6 +7,7 @@ Workbench runs OpenAI's Codex in the same tabs it runs Claude Code in, with the 
 ## How it works
 
 - Workbench starts `codex` in a terminal tab and passes its hooks on the command line (`-c hooks.…`). It never writes to `~/.codex`. It reads your sessions there, and the starting effort from `config.toml`.
+- A model provider of your own in `config.toml` (`model_provider` naming a `[model_providers.…]` table, such as a company gateway or a local server) works without an OpenAI sign-in. Workbench shows Codex as ready, with the provider's name where the plan would be. Recaps, reviews and other background questions leave your settings out, so Workbench hands them that one provider, and reads the variables its `env_key` and `env_http_headers` name from your shell, since an app opened from the Finder doesn't have them. The values are kept in memory only. A provider with `requires_openai_auth = true` still needs the sign-in.
 - Codex asks you to trust the hooks the first time ("Hooks need review"). The chat shows that as a card. Without them Workbench can't tell what Codex is doing.
 - All agent-specific code is in `Bench/Agents/Codex` and `BenchKit/Sources/BenchKit/CodexTranscriptFormat.swift`. `ProviderLeakTests` fails if anything else names it.
 

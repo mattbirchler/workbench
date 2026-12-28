@@ -5,21 +5,40 @@ import Foundation
 nonisolated struct CodexBackground: AgentBackground {
     var agent: AgentID { .codex }
     var program: String { "codex" }
+    /// The provider of your own that Codex's settings choose, if any.
+    /// Read each time, since the settings can change under a running app.
+    var customProvider: @Sendable () -> CodexCustomProvider? = { CodexCustomProvider.read(home: CodexProfile.defaultHome) }
+    /// Reads a provider's key from your shell (`CodexShellVariables`).
+    var shellVariables: @Sendable ([String]) -> [String: String] = { CodexShellVariables.values(for: $0) }
+
+    /// What a question starts with. Your settings are left out, so a
+    /// provider of your own is handed over on its own, with its key.
+    private func settingsFreeStart(_ custom: CodexCustomProvider?) -> BackgroundCommand {
+        var command = BackgroundCommand(arguments: ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "--json"])
+        if let custom {
+            command.arguments += custom.overrides
+            command.environment = shellVariables(custom.variables)
+        }
+        return command
+    }
 
     /// A question answered from what it's given: your Codex settings
     /// (and so your MCP servers and hooks) are left out, nothing is
     /// saved, and commands can only read.
     func oneShot(instructions: String, model: BackgroundModel, profile: ClaudeProfile) -> BackgroundCommand {
-        var arguments = ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "--json"]
+        let custom = customProvider()
+        var command = settingsFreeStart(custom)
         var named: String?
         switch model {
-        case .small: if let small = CodexModelList.small { arguments += ["-m", small] }
+        // Another provider may not have OpenAI's small model, so it gets
+        // the model your settings name.
+        case .small: if let small = custom != nil ? custom?.model : CodexModelList.small { command.arguments += ["-m", small] }
         case .named(let alias):
-            arguments += ["-m", alias]
+            command.arguments += ["-m", alias]
             named = alias
         }
-        var command = BackgroundCommand(arguments: arguments + ["-c", "developer_instructions=" + tomlQuote(instructions), "-"])
-        command.replyModel = named
+        command.arguments += ["-c", "developer_instructions=" + tomlQuote(instructions), "-"]
+        command.replyModel = named ?? custom?.model
         return command
     }
 
@@ -28,11 +47,12 @@ nonisolated struct CodexBackground: AgentBackground {
     /// commands that read (`rg`, `git log`) but can't write or reach the
     /// network.
     func deepReview(instructions: String, model: String?, profile: ClaudeProfile) -> BackgroundCommand? {
-        var arguments = ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "--json",
-                         "-c", #"model_reasoning_effort="high""#]
-        let model = model ?? CodexModelList.models.first?.alias
-        if let model { arguments += ["-m", model] }
-        var command = BackgroundCommand(arguments: arguments + ["-c", "developer_instructions=" + tomlQuote(instructions), "-"])
+        let custom = customProvider()
+        var command = settingsFreeStart(custom)
+        command.arguments += ["-c", #"model_reasoning_effort="high""#]
+        let model = model ?? (custom != nil ? custom?.model : CodexModelList.models.first?.alias)
+        if let model { command.arguments += ["-m", model] }
+        command.arguments += ["-c", "developer_instructions=" + tomlQuote(instructions), "-"]
         command.replyModel = model ?? "codex"
         return command
     }
@@ -71,7 +91,11 @@ nonisolated struct CodexBackground: AgentBackground {
     func sideQuestion(_ prompt: String, sessionID: String, model: String?, profile: ClaudeProfile) -> BackgroundCommand {
         var arguments = ["exec", "fork", sessionID, "--ephemeral", "--json", "-c", #"sandbox_mode="read-only""#]
         if let model { arguments += ["-m", model] }
-        return BackgroundCommand(arguments: arguments + [prompt])
+        var command = BackgroundCommand(arguments: arguments + [prompt])
+        // This one reads your settings, so a provider of your own only
+        // needs its key.
+        if let custom = customProvider() { command.environment = shellVariables(custom.variables) }
+        return command
     }
 
     /// Codex gives each thing it says whole, not as it's written.
@@ -92,10 +116,20 @@ nonisolated struct CodexBackground: AgentBackground {
     func startsToolCall(_ line: String) -> Bool { sideQuestionEvent(in: line) == .toolCall }
 
     /// `codex login status` says "Logged in using ChatGPT", "Logged in
-    /// using an API key", or "Not logged in".
+    /// using an API key", or "Not logged in". It says the last of those
+    /// for a provider of your own too, which needs no sign-in.
     func signInStatus(program path: String, folder: String?) -> ClaudeAccount.Status? {
         guard let output = Tools.runInShell("\(shellQuote(path)) login status 2>&1", requireSuccess: false) else { return nil }
-        return Self.status(from: output, plan: CodexPlanLimits.latest()?.plan)
+        let custom = customProvider()
+        CodexShellVariables.warm(custom)
+        return Self.status(Self.status(from: output, plan: CodexPlanLimits.latest()?.plan), custom: custom)
+    }
+
+    /// A sign-in as Codex reports it, or, with none, the provider your
+    /// settings use in its place. A real sign-in is shown as it always was.
+    static func status(_ status: ClaudeAccount.Status?, custom: CodexCustomProvider?) -> ClaudeAccount.Status? {
+        guard status?.loggedIn != true, let custom else { return status }
+        return custom.status
     }
 
     static func status(from output: String, plan: String?) -> ClaudeAccount.Status? {

@@ -61,7 +61,7 @@ struct ReviewModelsTests {
         #expect(claude.oneShot(instructions: "x", model: .named("opus"), profile: .main()).arguments.starts(with: ["-p", "--model", "opus"]))
         #expect(claude.deepReview(instructions: "x", model: "sonnet", profile: .main())?.arguments.starts(with: ["-p", "--model", "sonnet"]) == true)
         #expect(claude.deepReview(instructions: "x", model: nil, profile: .main())?.arguments.starts(with: ["-p", "--model", "fable"]) == true)
-        let codex = CodexBackground()
+        let codex = CodexBackground(customProvider: { nil })
         let quick = codex.oneShot(instructions: "x", model: .named("gpt-soul"), profile: .main())
         #expect(quick.arguments.contains("gpt-soul") && quick.replyModel == "gpt-soul")
         let deep = codex.deepReview(instructions: "x", model: "gpt-luna", profile: .main())
