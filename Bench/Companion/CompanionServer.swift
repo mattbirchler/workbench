@@ -74,7 +74,8 @@ final class CompanionServer {
     @ObservationIgnored private var sentFiles: [ObjectIdentifier: [UUID: FileListing]] = [:]
     @ObservationIgnored private var sentRevisions: [ObjectIdentifier: [UUID: Int]] = [:]
     /// Set by the companion, which keeps the push tokens.
-    @ObservationIgnored var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool) -> Void)?
+    @ObservationIgnored var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool, _ service: String?) -> Void)?
+    @ObservationIgnored var onUnregisterPush: ((_ token: String) -> Void)?
     @ObservationIgnored var onRegisterDashboard: ((_ token: String, _ ended: Bool) -> Void)?
     /// This Mac's room on the relay, or nil when the relay is off. Set by
     /// the companion.
@@ -236,7 +237,8 @@ final class CompanionServer {
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
                            CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue, CompanionFeature.automations, CompanionFeature.pages,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal, CompanionFeature.commands]
+                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal, CompanionFeature.commands,
+                           CompanionFeature.fcmPush, CompanionFeature.pushUnregister]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -812,9 +814,12 @@ final class CompanionServer {
                 guard let self, let client else { return }
                 send(.image(image), to: client)
             }
-        case .registerPush(let token, let sealed):
+        case .registerPush(let token, let sealed, let service):
             guard client.isAuthorized else { return }
-            onRegisterPush?(token, client.device ?? "iPhone", sealed == true)
+            onRegisterPush?(token, client.device ?? (service == nil ? "iPhone" : "A phone"), sealed == true, service)
+        case .unregisterPush(let token):
+            guard client.isAuthorized else { return }
+            onUnregisterPush?(token)
         case .notificationPrefs(let token, let muted):
             guard client.isAuthorized else { return }
             onNotificationPrefs?(token, muted)

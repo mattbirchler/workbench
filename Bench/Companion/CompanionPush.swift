@@ -16,6 +16,10 @@ final class CompanionPush {
         /// True when the phone can open sealed notifications. Older
         /// phone builds get them in the clear.
         var sealed: Bool?
+        /// Which push service the token belongs to. Nil is Apple's.
+        var service: String?
+
+        var usesFirebase: Bool { service == PushService.fcm }
     }
 
     static let topic = "me.birchtree.BenchPhone"
@@ -37,7 +41,12 @@ final class CompanionPush {
     /// Nil when the key, team or key id is missing or wrong.
     private(set) var setupProblem: String?
 
-    @ObservationIgnored private var sender: PushSender?
+    @ObservationIgnored private var sender: PushSending?
+    /// A test's own sender, used instead of a real one.
+    @ObservationIgnored private let standIn: PushSending?
+    @ObservationIgnored private let devicesFile: URL
+    /// Sessions a phone was told need you, until they're answered.
+    @ObservationIgnored private var askedAbout: Set<UUID> = []
     /// Lock screen dashboards by push token, with what each was last sent.
     @ObservationIgnored private var dashboards: [String: Dashboard] = [:]
 
@@ -49,17 +58,19 @@ final class CompanionPush {
 
     private static let support = BenchPaths.support
     private static let keyFile = support.appendingPathComponent("apns-key.p8")
-    private static let devicesFile = support.appendingPathComponent("companion-devices.json")
+    private static let standardDevicesFile = support.appendingPathComponent("companion-devices.json")
 
     var isReady: Bool { sender != nil }
     /// Whether any phone is showing the lock screen dashboard.
     var hasDashboards: Bool { !dashboards.isEmpty }
 
-    init() {
+    init(devicesFile: URL = CompanionPush.standardDevicesFile, sender: PushSending? = nil) {
+        self.devicesFile = devicesFile
+        standIn = sender
         keyID = UserDefaults.standard.string(forKey: "companion.apnsKeyID") ?? ""
         teamID = UserDefaults.standard.string(forKey: "companion.apnsTeamID") ?? "ZPU7B69KH3"
         hasKeyFile = FileManager.default.fileExists(atPath: Self.keyFile.path)
-        if let data = try? Data(contentsOf: Self.devicesFile) {
+        if let data = try? Data(contentsOf: devicesFile) {
             devices = (try? JSONDecoder().decode([Device].self, from: data)) ?? []
         }
         reload()
@@ -105,6 +116,7 @@ final class CompanionPush {
     var usesRelay: Bool { sender?.usesRelay ?? false }
 
     private func reload() {
+        if let standIn { sender = standIn; return }
         sender = nil
         // Without a key of its own, the Mac sends through Workbench's relay.
         guard hasKeyFile else { sender = PushSender(); setupProblem = nil; return }
@@ -121,12 +133,12 @@ final class CompanionPush {
 
     // MARK: Devices
 
-    func register(token: String, device: String, sealed: Bool) {
+    func register(token: String, device: String, sealed: Bool, service: String? = nil) {
         let muted = devices.first { $0.token == token }?.muted
         // By token only: two phones both called "iPhone" kept evicting each
         // other. A token that has gone stale is forgotten when Apple says so.
         devices.removeAll { $0.token == token }
-        devices.append(Device(token: token, name: device, registered: .now, muted: muted, sealed: sealed))
+        devices.append(Device(token: token, name: device, registered: .now, muted: muted, sealed: sealed, service: service))
         save()
     }
 
@@ -138,13 +150,18 @@ final class CompanionPush {
     }
 
     func forget(_ device: Device) {
-        devices.removeAll { $0 == device }
+        forget(token: device.token)
+    }
+
+    func forget(token: String) {
+        devices.removeAll { $0.token == token }
+        dashboards[token] = nil
         save()
     }
 
     private func save() {
         try? FileManager.default.createDirectory(at: Self.support, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(devices) { try? data.write(to: Self.devicesFile, options: .atomic) }
+        if let data = try? JSONEncoder().encode(devices) { try? data.write(to: devicesFile, options: .atomic) }
     }
 
     // MARK: Notifications
@@ -156,6 +173,7 @@ final class CompanionPush {
     func notify(title: String, body: String, projectID: UUID?, sessionID: UUID?, url: URL? = nil, collapseID: String? = nil,
                 kind: CompanionNotificationKind? = nil, category: String? = nil) {
         guard let sender, !devices.isEmpty else { return }
+        if kind == .needsYou, let sessionID { askedAbout.insert(sessionID) }
         var payload: [String: Any] = [
             "aps": [
                 "alert": ["title": title, "body": body],
@@ -172,9 +190,17 @@ final class CompanionPush {
             payload["aps"] = aps
         }
         let contents = NotificationSeal.Contents(title: title, body: body, project: projectID?.uuidString, session: sessionID?.uuidString,
-                                                 url: url?.absoluteString, host: hostName, category: category)
+                                                 url: url?.absoluteString, host: hostName, category: category, kind: kind?.rawValue)
         let sealedPayload = sealed(contents, threadID: projectID?.uuidString ?? "bench")
         for device in devices where kind.map({ !(device.muted ?? []).contains($0) }) ?? true {
+            if device.usesFirebase {
+                // Never in the clear: without a key there's nothing to send.
+                guard let hostName, let pairingToken,
+                      let message = try? FirebaseMessage.alert(contents, thread: projectID?.uuidString ?? "bench", collapse: collapseID,
+                                                               token: pairingToken, host: hostName) else { continue }
+                send(message, to: device, saying: true)
+                continue
+            }
             // Phones that can open them get the words sealed, so the relay
             // and Apple only see that something happened.
             let seals = device.sealed == true && sealedPayload != nil
@@ -182,13 +208,38 @@ final class CompanionPush {
             let collapse = seals ? collapseID.map(NotificationSeal.opaque) : collapseID
             Task { [weak self] in
                 do {
-                    try await sender.send(payload: body, to: device.token, topic: Self.topic, pushType: "alert", collapseID: collapse)
+                    try await sender.send(payload: body, to: device.token, topic: Self.topic, pushType: "alert", collapseID: collapse, priority: 10)
                     self?.lastResult = "Sent to \(device.name) \(Date().formatted(date: .omitted, time: .shortened))"
                 } catch {
                     self?.lastResult = "Couldn't send to \(device.name): \(error.localizedDescription)"
                     if (error as? PushSender.Failure)?.message == "Unregistered" { self?.forget(device) }
                 }
             }
+        }
+    }
+
+    /// `saying` is whether Settings hears how it went.
+    private func send(_ message: FirebaseMessage, to device: Device, saying: Bool) {
+        guard let sender else { return }
+        Task { [weak self] in
+            do {
+                try await sender.send(message, to: device.token)
+                if saying { self?.lastResult = "Sent to \(device.name) \(Date().formatted(date: .omitted, time: .shortened))" }
+            } catch {
+                self?.lastResult = "Couldn't send to \(device.name): \(error.localizedDescription)"
+                if let failure = error as? PushSender.Failure, FirebaseMessage.goneReasons.contains(failure.message) { self?.forget(token: device.token) }
+            }
+        }
+    }
+
+    /// A session stopped waiting: answered here or on another device, or it
+    /// ended. A phone that was told about it takes its notification away.
+    /// Apple has no dependable way to ask for that.
+    func sessionAnswered(_ sessionID: UUID) {
+        guard askedAbout.remove(sessionID) != nil, let hostName, let pairingToken else { return }
+        for device in devices where device.usesFirebase && !(device.muted ?? []).contains(.needsYou) {
+            guard let message = try? FirebaseMessage.clear(session: sessionID, token: pairingToken, host: hostName) else { continue }
+            send(message, to: device, saying: false)
         }
     }
 
@@ -221,7 +272,16 @@ final class CompanionPush {
             dashboards[token] = nil
         } else if dashboards[token] == nil {
             dashboards[token] = Dashboard(registered: .now)
+        } else if firebaseDevice(token) != nil {
+            // It asks again each time it connects, which says it's still there.
+            dashboards[token]?.registered = .now
         }
+    }
+
+    /// The phone a dashboard is on, when it's one that draws its own. It
+    /// registers the dashboard with the token its notifications use.
+    private func firebaseDevice(_ token: String) -> Device? {
+        devices.first { $0.token == token && $0.usesFirebase }
     }
 
     /// Pushes the dashboard to every phone showing it, when it changed or
@@ -233,7 +293,10 @@ final class CompanionPush {
         for (token, dashboard) in dashboards {
             // iOS ends a Live Activity after 8 hours, and keeps it on the
             // lock screen up to 4 more. Past that it's surely gone.
-            if now.timeIntervalSince(dashboard.registered) > 12 * 60 * 60 {
+            // Nothing ends a dashboard on Firebase, so it's given three days
+            // to come back.
+            let firebase = firebaseDevice(token)
+            if now.timeIntervalSince(dashboard.registered) > (firebase == nil ? 12 : 72) * 60 * 60 {
                 dashboards[token] = nil
                 continue
             }
@@ -247,11 +310,18 @@ final class CompanionPush {
                 ? state.rows.first.map { ("An agent needs you", "\($0.project): \($0.text)") } : nil
             dashboards[token]?.state = state
             dashboards[token]?.sentAt = now
+            if let firebase {
+                if let hostName, let pairingToken,
+                   let message = try? FirebaseMessage.status(.init(state: state, at: now), isUrgent: newlyWaiting, token: pairingToken, host: hostName) {
+                    send(message, to: firebase, saying: false)
+                }
+                continue
+            }
             Task { [weak self] in
                 do {
                     let payload = try DashboardPayload.update(state, alert: alert, now: now)
                     try await sender.send(payload: payload, to: token, topic: Self.topic + ".push-type.liveactivity",
-                                          pushType: "liveactivity", priority: alert == nil ? 5 : 10)
+                                          pushType: "liveactivity", collapseID: nil, priority: alert == nil ? 5 : 10)
                 } catch let failure as PushSender.Failure where ["BadDeviceToken", "Unregistered", "ExpiredToken"].contains(failure.message) {
                     self?.dashboards[token] = nil
                 } catch {

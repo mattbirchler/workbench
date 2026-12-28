@@ -1,11 +1,20 @@
+import BenchKit
 import CryptoKit
 import Foundation
+
+/// What sends a phone's notifications, so tests can stand in for it.
+protocol PushSending: Sendable {
+    var usesRelay: Bool { get }
+    func send(payload: [String: Any], to deviceToken: String, topic: String, pushType: String, collapseID: String?, priority: Int) async throws
+    func send(_ message: FirebaseMessage, to token: String) async throws
+}
 
 /// Sends Apple push notifications. With an APNs key from the developer
 /// account the Mac talks to Apple itself. Without one it goes through
 /// Workbench's push relay, which holds the key for the phone app and
-/// passes each notification to Apple unchanged.
-final class PushSender: @unchecked Sendable {
+/// passes each notification to Apple unchanged. Phones on Firebase are
+/// always reached through the relay.
+final class PushSender: PushSending, @unchecked Sendable {
     struct Failure: Error, LocalizedError {
         var message: String
         var errorDescription: String? { message }
@@ -18,6 +27,9 @@ final class PushSender: @unchecked Sendable {
 
     /// Where Workbench's relay lives.
     static let relayURL = URL(string: "https://workbench-push.vercel.app/api/push")!
+
+    /// The relay's way to Google.
+    static let firebaseRelayURL = URL(string: "https://workbench-push.vercel.app/api/fcm")!
 
     private enum Route {
         case direct(teamID: String, keyID: String, key: P256.Signing.PrivateKey)
@@ -53,7 +65,7 @@ final class PushSender: @unchecked Sendable {
     /// `topic` is the app's bundle id, with ".push-type.liveactivity"
     /// appended for a Live Activity.
     func send(payload: [String: Any], to deviceToken: String, topic: String, pushType: String,
-              collapseID: String? = nil, priority: Int = 10) async throws {
+              collapseID: String?, priority: Int) async throws {
         let data = try JSONSerialization.data(withJSONObject: payload)
         let first = environment(for: deviceToken) ?? .sandbox
         do {
@@ -69,6 +81,17 @@ final class PushSender: @unchecked Sendable {
             // one and try once more.
             forgetToken()
             try await post(data, to: deviceToken, environment: first, topic: topic, pushType: pushType, collapseID: collapseID, priority: priority)
+        }
+    }
+
+    /// Sends one message to a phone on Firebase. Like Apple's, one that
+    /// fails is lost.
+    func send(_ message: FirebaseMessage, to token: String) async throws {
+        let (data, response) = try await URLSession.shared.data(for: message.request(to: token, relay: Self.firebaseRelayURL))
+        guard let http = response as? HTTPURLResponse else { throw Failure(message: "No response from the push service.") }
+        guard http.statusCode == 200 else {
+            let reason = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
+            throw Failure(message: reason ?? "The push service answered \(http.statusCode).")
         }
     }
 

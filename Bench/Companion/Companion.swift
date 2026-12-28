@@ -125,11 +125,15 @@ final class Companion {
         server.onRelayUsage = { [weak self] in self?.relay.note($0) }
         relay.onChange = { [weak self] in self?.server.relayChanged() }
         identityHost = UserDefaults.standard.string(forKey: Self.identityHostKey)
-        server.onRegisterPush = { [weak self] token, device, sealed in self?.push.register(token: token, device: device, sealed: sealed) }
+        server.onRegisterPush = { [weak self] token, device, sealed, service in
+            self?.push.register(token: token, device: device, sealed: sealed, service: service)
+        }
+        server.onUnregisterPush = { [weak self] token in self?.push.forget(token: token) }
         push.pairingToken = token
         server.onRegisterDashboard = { [weak self] token, ended in self?.push.registerDashboard(token: token, ended: ended) }
         server.onNotificationPrefs = { [weak self] token, muted in self?.push.setMuted(muted, token: token) }
         server.onPhoneConnected = { [weak self] in self?.onPhoneConnected?() }
+        snapshots.terminals.notifier.onCleared = { [weak self] tabID in self?.push.sessionAnswered(tabID) }
         snapshots.terminals.notifier.remote = { [weak self] event in self?.handle(event) }
         // As saved, until Tailscale and the identity have been checked.
         push.hostName = identityHost

@@ -100,6 +100,9 @@ enum RemoteEvent {
 final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Set by the companion: the same moments, pushed to the phone.
     var remote: ((RemoteEvent) -> Void)?
+    /// Set by the companion: a session stopped waiting, so the phone's
+    /// notification about it can go too.
+    var onCleared: ((UUID) -> Void)?
 
     var openTab: ((UUID, UUID) -> Void)?
     var openOverview: (() -> Void)?
@@ -223,6 +226,7 @@ final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func clear(tabID: UUID) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [tabID.uuidString])
+        onCleared?(tabID)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
