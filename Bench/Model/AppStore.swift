@@ -547,6 +547,15 @@ final class AppStore {
         }
     }
     static let closesInactiveTabsKey = "closesInactiveTabs"
+    /// Whether a project above Inactive lists only the branches with open
+    /// tabs, and under Inactive only the ones without, so agents that have
+    /// finished stop crowding the sidebar.
+    var hidesInactiveWorktrees = UserDefaults.standard.object(forKey: AppStore.hidesInactiveWorktreesKey) as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(hidesInactiveWorktrees, forKey: Self.hidesInactiveWorktreesKey)
+        }
+    }
+    static let hidesInactiveWorktreesKey = "hidesInactiveWorktrees"
 
     enum Section {
         case pinned, active, recent, inactive
@@ -1020,7 +1029,9 @@ final class AppStore {
     /// A project's worktrees as the sidebar lists them. Two or more merged
     /// ones with nothing going on fold into a single "N merged" line, so
     /// finished agents don't crowd out the ones still working. The
-    /// worktree on screen is never folded away.
+    /// worktree on screen is never folded away. With "Hide inactive
+    /// branches and worktrees" on, the branches without open tabs only
+    /// show with their project under Inactive.
     struct SidebarWorktrees {
         /// Rows in order, above the merged line and (when expanded) below it.
         var listed: [Project]
@@ -1044,7 +1055,14 @@ final class AppStore {
     }
 
     func sidebarWorktrees(of projectID: UUID) -> SidebarWorktrees {
-        let all = worktrees(of: projectID)
+        var all = worktrees(of: projectID)
+        // With "Hide inactive branches and worktrees" on, a project above
+        // Inactive lists the branches with open tabs, and under Inactive the
+        // ones without. The branch on screen always shows.
+        if hidesInactiveWorktrees {
+            let showsWithTabs = isActive(projectID)
+            all = all.filter { (!$0.tabs.isEmpty) == showsWithTabs || isOnScreen($0.id) }
+        }
         if foldedProjects.contains(projectID) {
             return SidebarWorktrees(listed: all.filter { isOnScreen($0.id) }, merged: [], isFolded: false,
                                     hidden: all.filter { !isOnScreen($0.id) })
