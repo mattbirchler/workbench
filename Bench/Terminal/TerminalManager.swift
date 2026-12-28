@@ -289,16 +289,26 @@ final class TerminalSession: TerminalSurfaceDelegate {
             isWorking = false
             if !userCanSee { finishedUnseen = true }
             if isAgent, claudeState != .waiting, ranLong || !userCanSee { Chime.play(.finished) }
-            if isAgent, !NSApp.isActive, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
+            if isAgent, claudeState != .waiting, !NSApp.isActive, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
                 let tabID = tabID, projectID = projectID
                 Task { [weak self] in
                     let summary = await self?.finishedSummary()
+                    // The wait is long enough for it to ask you something or
+                    // carry on. A phone keeps one notification per session,
+                    // so this one would replace the question.
+                    guard let self, self.hasFinished else { return }
                     manager.notifier.notifyFinished(project: name, tabID: tabID, projectID: projectID, summary: summary)
                 }
             }
         }
         finishWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// The turn is over, going by the hooks as well as the terminal, which
+    /// also goes quiet while Claude waits on you.
+    var hasFinished: Bool {
+        !isWorking && claudeState != .waiting && claudeState != .working
     }
 
     /// What to say about a turn that just finished: its recap, if one
