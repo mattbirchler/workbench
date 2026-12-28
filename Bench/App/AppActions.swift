@@ -54,8 +54,9 @@ struct AppActions {
         }
     }
 
-    /// Closes the current tab, or the window when it has no tab to close.
-    /// Asks first if something (like Claude) is still running in the tab.
+    /// Closes the current tab, or a project's own window when it has no tab
+    /// to close. Asks first if something (like Claude) is still running in
+    /// the tab.
     func closeTab() {
         // Holding ⌘W a moment too long closes one tab, not a row of them.
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
@@ -89,8 +90,10 @@ struct AppActions {
             }
         }
         guard store.frontRemote == nil else { return }
+        // With no tab left to close, ⌘W closes a project's own window, and
+        // the project goes back to the sidebar. The main window stays.
         guard let project = store.frontProject else {
-            window.performClose(nil)
+            if !isMain { window.performClose(nil) }
             return
         }
         if store.showsStartPage(project), !project.tabs.isEmpty {
@@ -98,9 +101,7 @@ struct AppActions {
             return
         }
         guard let tab = project.selectedTab, !store.showsStartPage(project) else {
-            // With no tab left to close, ⌘W closes the window, as it would
-            // any window. A project's own goes back to the sidebar.
-            window.performClose(nil)
+            if !isMain { window.performClose(nil) }
             return
         }
         guard FileDrafts.shared.confirmLosing([project.fileURL(of: tab)].compactMap { $0 }) else { return }
