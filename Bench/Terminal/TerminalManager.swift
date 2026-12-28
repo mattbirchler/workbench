@@ -289,7 +289,7 @@ final class TerminalSession: TerminalSurfaceDelegate {
             isWorking = false
             if !userCanSee { finishedUnseen = true }
             if isAgent, claudeState != .waiting, ranLong || !userCanSee { Chime.play(.finished) }
-            if isAgent, claudeState != .waiting, !NSApp.isActive, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
+            if isAgent, claudeState != .waiting, !NSApp.isActive || Attention.shared.isUnattended, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
                 let tabID = tabID, projectID = projectID
                 Task { [weak self] in
                     let summary = await self?.finishedSummary()
@@ -375,17 +375,27 @@ final class TerminalSession: TerminalSurfaceDelegate {
         setClaudeState(latest?.state)
     }
 
-    /// Tells you about a question while you're not looking. The hooks for
-    /// "waiting" and for the question itself run at the same time, so this
-    /// gives the second one a moment to land.
+    /// Tells you about a question while you're not looking: right away with
+    /// another app in front, or once you've stepped away from the Mac if
+    /// Workbench is. The hooks for "waiting" and for the question itself
+    /// run at the same time, so this gives the second one a moment to land.
     private func alertWaiting() {
         waitingAlert?.cancel()
         waitingAlert = Task { [weak self] in
             try? await Task.sleep(for: Self.questionSettles)
             guard !Task.isCancelled, let self, claudeState == .waiting else { return }
+            if !NSApp.isActive { return sendWaitingAlert() }
+            // You may have seen it. If it's still unanswered when you
+            // leave, your phone should know.
+            while !Attention.shared.isUnattended {
+                try? await Task.sleep(for: Self.leavingCheck)
+                guard !Task.isCancelled, claudeState == .waiting else { return }
+            }
             sendWaitingAlert()
         }
     }
+
+    private static let leavingCheck: Duration = .seconds(10)
 
     private static let questionSettles: Duration = .milliseconds(400)
     @ObservationIgnored private var waitingAlert: Task<Void, Never>?
@@ -404,10 +414,8 @@ final class TerminalSession: TerminalSurfaceDelegate {
             // In front but looking elsewhere: a tone. Looking right at
             // it, the question appearing is enough.
             if !userCanSee { Chime.play(.needsYou) }
-            if !NSApp.isActive {
-                alertWaiting()
-                NSApp.requestUserAttention(.informationalRequest)
-            }
+            alertWaiting()
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         } else if wasWaiting {
             waitingAlert?.cancel()
             manager?.notifier.clear(tabID: tabID)
