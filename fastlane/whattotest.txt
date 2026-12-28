@@ -1,4 +1,8 @@
 New in 1.4.2:
+• The message box stays above the keyboard, so you can always hit send.
+• No more big empty gap under your text on iPhone Duo.
+• Chats don't peek out above the tabs anymore.
+• Shorter headers, so there's more room for your chats.
 • Changes now opens on a summary: what got done and what's next.
 • Commit, push, open a PR and merge right from there.
 • Commit something and the striped bar fills in solid.
