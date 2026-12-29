@@ -40,4 +40,8 @@ struct RemoteTerminalKeyTests {
         #expect(sent == [.typed("x"), .typed("é")])
         #expect(scroll.text.string == "❯ hello\n漢 ⏺ done")
     }
+
+    @Test func iconsFromPatchedFontsAreLeftBlank() {
+        #expect(RemoteScreenTextView.drawable("\u{f8ff} \u{e0b0} main") == "\u{f8ff}   main")
+    }
 }

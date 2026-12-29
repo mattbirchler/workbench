@@ -182,7 +182,7 @@ final class RemoteScreenTextView: NSTextView {
         paragraph.maximumLineHeight = cell.height
         paragraph.lineBreakMode = .byClipping
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph]
-        let text = NSMutableAttributedString(string: screen.rows.joined(separator: "\n"), attributes: attributes)
+        let text = NSMutableAttributedString(string: Self.drawable(screen.rows.joined(separator: "\n")), attributes: attributes)
         alignToCells(text)
         let selection = selectedRange()
         textStorage?.setAttributedString(text)
@@ -190,6 +190,18 @@ final class RemoteScreenTextView: NSTextView {
         setFrameSize(NSSize(width: (cell.width * CGFloat(screen.columns) + textContainerInset.width * 2).rounded(.up),
                             height: cell.height * CGFloat(screen.rows.count) + textContainerInset.height * 2))
         needsDisplay = true
+    }
+
+    /// Icons in shell prompts often come from a font patched to have them,
+    /// which this Mac may not have. Blanks read better than "?" boxes.
+    static func drawable(_ text: String) -> String {
+        func isIcon(_ scalar: Unicode.Scalar) -> Bool {
+            scalar.properties.generalCategory == .privateUse && scalar != "\u{f8ff}"  // the Apple logo, which Macs do have
+        }
+        guard text.unicodeScalars.contains(where: isIcon) else { return text }
+        var drawable = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars { drawable.append(isIcon(scalar) ? " " : scalar) }
+        return String(drawable)
     }
 
     /// Menlo doesn't have every symbol, and one from another font can be
