@@ -65,7 +65,9 @@ final class AppStore {
     /// Not saved: the other Mac's list may differ by the next launch.
     var selectedRemote: RemoteSelection? {
         didSet {
-            if selectedRemote != nil {
+            if let selectedRemote {
+                // A pick from ⌘K or a notification can be on a third Mac.
+                if sidebarHost != nil, sidebarHost != selectedRemote.host { sidebarHost = selectedRemote.host }
                 showsOverview = false
                 showsUsage = false
                 showsAutomations = false

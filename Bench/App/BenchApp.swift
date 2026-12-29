@@ -188,6 +188,9 @@ struct BenchApp: App {
         _terminals = State(initialValue: terminals)
         let macs = RemoteMacs()
         _remoteMacs = State(initialValue: macs)
+        // The Mac you chose to open to. One of its projects opens once it
+        // has connected (see OpensRemoteProject).
+        store.sidebarHost = macs.launchHost
         // An agent on another Mac needs you: the same tone and banner as
         // one on this Mac, by the same rules (see `setClaudeState`).
         macs.onWaiting = { [weak store, weak terminals, weak macs] host, alert in

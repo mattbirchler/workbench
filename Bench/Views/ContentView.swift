@@ -48,6 +48,7 @@ struct ContentView: View {
         splitView
             .terminalColorScheme()
             .background(AppearanceSweep())
+            .background(OpensRemoteProject())
             .background(ControlTabCycler { offset in
                 // A project on this Mac, with its tabs on screen. The
                 // Overview, Settings and other Macs' projects keep the keys.
@@ -480,8 +481,31 @@ struct ContentView: View {
 
 private struct EmptyStateView: View {
     @Environment(AppStore.self) private var store
+    @Environment(RemoteMacs.self) private var macs
 
     var body: some View {
+        if let host = store.sidebarHost {
+            waiting(for: host)
+        } else {
+            local
+        }
+    }
+
+    /// Another Mac's sidebar with none of its projects open: it hasn't
+    /// connected yet, or it has none. The sidebar says what's wrong.
+    private func waiting(for host: String) -> some View {
+        let isConnected = macs.client(for: host)?.status == .connected
+        return EmptyStateScaffold(title: "No Project Open",
+                                  message: isConnected
+                                      ? "There are no projects in Workbench on \(macs.name(for: host)) yet."
+                                      : "A project opens here once \(macs.name(for: host)) connects.",
+                                  actionTitle: "Show This Mac", action: { store.sidebarHost = nil }) {
+            ProjectsEmptyIllustration(appeared: $0)
+        }
+        .environment(\.companionPalette, TerminalTheme.shared.chatPalette)
+    }
+
+    @ViewBuilder private var local: some View {
         // With no projects yet there's nothing in the sidebar to pick.
         let isNew = store.projects.isEmpty
         EmptyStateScaffold(title: isNew ? "Add Your First Project" : "No Project Selected",
