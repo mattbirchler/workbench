@@ -53,9 +53,20 @@ import UniformTypeIdentifiers
     /// Asks a side question about the conversation, where that's
     /// possible. Returns why it can't be asked.
     var askSideQuestion: ((String) -> String?)? { get }
-    /// What `/status` shows: the session's model, account and setup. Nil
-    /// where that isn't known, as for a tab on another Mac.
+    /// What `/status` shows: the session's model, account and setup, or as
+    /// much of that as is known here.
     var statusRows: [ChatStatusRow]? { get }
+    /// What `/usage` shows for a session on another Mac: that Mac's plan
+    /// limits. Nil on this Mac, which has a page for it.
+    var usageRows: [ChatStatusRow]? { get }
+    /// Whether the chat can do what a command asks for itself, or show
+    /// what it prints, rather than leave it to the terminal.
+    func handles(_ command: ChatCommand) -> Bool
+    /// Opens the project's past sessions, for a session on another Mac.
+    var showPastSessions: (() -> Void)? { get }
+    /// Why a message can't be sent to where the session is, when that's
+    /// known before trying.
+    func problem(sending text: String) -> String?
     /// This agent and a browser tab: it's asking to use one, or (for a
     /// session on another Mac, where the tab's own bar can't be seen)
     /// using one.
@@ -94,6 +105,7 @@ struct RemoteChatSource: ChatSource {
     let client: CompanionClient?
     let projectID: UUID
     let sessionID: UUID
+    var showPastSessions: (() -> Void)?
 
     var session: CompanionSession? {
         client?.snapshot?.projects.first { $0.id == projectID }?.sessions.first { $0.id == sessionID }
@@ -115,8 +127,22 @@ struct RemoteChatSource: ChatSource {
     var fullImage: (@Sendable (TranscriptImage) async -> TranscriptImage?)? { nil }
     var slashCommands: [SlashCommand] {
         let all = client?.slashCommands[projectID] ?? (client?.canListCommands == true ? [] : SlashCommand.builtIn)
-        return all.filter { !$0.opensInTerminal }
+        return all.map { $0.inChat(handling: handles) }.filter { !$0.opensInTerminal }
     }
+    func handles(_ command: ChatCommand) -> Bool {
+        // The commands listed are Claude Code's.
+        guard session?.agent == nil else { return false }
+        return switch command {
+        case .prints: client?.showsCommandOutput == true
+        case .usage: usageRows != nil
+        case .status: statusRows != nil
+        case .resume: showPastSessions != nil
+        case .help: true
+        // These work on files and tabs on the Mac the session is on.
+        case .export, .handoff: false
+        }
+    }
+    func problem(sending text: String) -> String? { client?.problem(sending: text) }
     var projectFiles: [String]? { client?.filePaths[projectID] }
     var folderRoot: String? { nil }
     var sendQueueNow: (() -> Void)? {
@@ -166,7 +192,19 @@ struct RemoteChatSource: ChatSource {
         }
     }
     func dismissSideQuestion() { client?.dismissSideQuestion(sessionID: sessionID) }
-    var statusRows: [ChatStatusRow]? { nil }
+    var statusRows: [ChatStatusRow]? {
+        guard let session else { return nil }
+        var rows = ChatStatusRow.about(session)
+        if let path = client?.snapshot?.projects.first(where: { $0.id == projectID })?.path {
+            rows.append(ChatStatusRow(label: "Folder", value: path))
+        }
+        if let name = client?.macName { rows.append(ChatStatusRow(label: client?.isHeadless == true ? "Host" : "Mac", value: name)) }
+        return rows
+    }
+    var usageRows: [ChatStatusRow]? {
+        guard let usage = client?.planUsage, !usage.limits.isEmpty else { return nil }
+        return ChatStatusRow.about(usage, at: .now)
+    }
     var pageActivity: PageActivity? { client?.pageActivity(for: sessionID) }
     func answerPage(_ activity: PageActivity, _ answer: PageAnswer) { client?.answerPage(tab: activity.id, answer: answer) }
     func stopPage(_ activity: PageActivity) { client?.stopPage(tab: activity.id) }
@@ -290,6 +328,10 @@ struct ChatSessionView: View {
             draft = ""
             return
         }
+        if attachments.isEmpty, let reason = source.problem(sending: text) {
+            problem = reason
+            return
+        }
         let busy = source.session.map { [.working, .remoteWorking, .waiting].contains($0.activity) } ?? false
         conversation.send(text: text, images: attachments.map(\.data), queued: busy)
         source.reply(text, attachments: attachments.map { CompanionAttachment(name: $0.name, data: $0.data) })
@@ -403,7 +445,7 @@ private struct ChatBody: View {
     /// A card a command put above the message box, if one is showing.
     @State private var commandCard: CommandCard?
 
-    private enum CommandCard { case status, help }
+    private enum CommandCard { case status, help, usage }
     /// Claude has been starting for long enough that it may be stuck on a
     /// question only its terminal can show.
     @State private var startsSlowly = false
@@ -579,7 +621,9 @@ private struct ChatBody: View {
         case .prints:
             break  // Sent like any message.
         case .resume:
-            if windowID != nil {
+            if let showPastSessions = source.showPastSessions {
+                showPastSessions()
+            } else if windowID != nil {
                 store.setShowsHistory(true, in: windowID)
             } else {
                 store.showsOverview = false
@@ -587,7 +631,11 @@ private struct ChatBody: View {
                 store.showsHistory = true
             }
         case .usage:
-            store.showsUsage = true
+            if source.usageRows != nil {
+                commandCard = .usage
+            } else {
+                store.showsUsage = true
+            }
         case .status:
             commandCard = .status
         case .help:
@@ -720,8 +768,12 @@ private struct ChatBody: View {
                     ChatStatusCard(rows: rows) { commandCard = nil }
                         .transition(ChatMotion.card)
                 }
+                if commandCard == .usage, let rows = source.usageRows {
+                    ChatStatusCard(title: "Plan usage", symbol: "chart.bar", rows: rows) { commandCard = nil }
+                        .transition(ChatMotion.card)
+                }
                 if commandCard == .help {
-                    ChatHelpCard(commands: source.slashCommands.map(\.inLocalChat)) { command in
+                    ChatHelpCard(commands: source.slashCommands.map { $0.inChat(handling: source.handles) }) { command in
                         commandCard = nil
                         draft = command.completion
                     } close: {
@@ -741,14 +793,15 @@ private struct ChatBody: View {
                          switchModel: { source.reply($0.command, attachments: []) },
                          setEffort: { source.reply($0.command, attachments: []) },
                          runCommand: { source.reply($0.command, attachments: []) },
-                         commands: source.showTerminal == nil ? source.slashCommands.filter { !$0.opensInTerminal }
+                         commands: source.showTerminal == nil ? source.slashCommands
                             : source.slashCommands.map(\.inLocalChat) + (handOffTargets.isEmpty ? [] : [.handoff]),
                          files: source.projectFiles ?? [],
                          folderRoot: source.folderRoot,
                          runInTerminal: source.showTerminal.map { show in
                              { text in source.reply(text, attachments: []); show() }
                          },
-                         runChatCommand: source.showTerminal == nil ? nil : { run($0) },
+                         runChatCommand: { run($0) },
+                         handlesChatCommand: source.handles,
                          handOffTargets: handOffTargets,
                          handOff: handOff,
                          sentMessages: turns.sentTexts,
@@ -1407,6 +1460,8 @@ private struct Composer: View {
     var runInTerminal: ((String) -> Void)?
     /// Runs a command the chat handles itself, in this Mac's own chats.
     var runChatCommand: ((ChatCommand) -> Void)?
+    /// Which of those it can do. The rest are sent.
+    var handlesChatCommand: (ChatCommand) -> Bool = { _ in true }
     /// Other agents the conversation can move to, offered under the models.
     var handOffTargets: [HandoffTarget] = []
     /// Moves the conversation to a new tab running that agent.
@@ -2333,7 +2388,7 @@ private struct Composer: View {
             openModelPicker(clearingDraft: true)
             return
         }
-        if let runChatCommand, let chat = command.chatCommand, chat.runsInChat {
+        if let runChatCommand, let chat = command.chatCommand, chat.runsInChat, handlesChatCommand(chat) {
             draft = ""
             runChatCommand(chat)
             return
@@ -2359,7 +2414,7 @@ private struct Composer: View {
     private func submit() {
         if ModelChoice.opensPicker(draft), attachments.isEmpty {
             openModelPicker(clearingDraft: true)
-        } else if attachments.isEmpty, let runChatCommand, let chat = ChatCommand(draft: draft), chat.runsInChat {
+        } else if attachments.isEmpty, let runChatCommand, let chat = ChatCommand(draft: draft), chat.runsInChat, handlesChatCommand(chat) {
             draft = ""
             runChatCommand(chat)
         } else {

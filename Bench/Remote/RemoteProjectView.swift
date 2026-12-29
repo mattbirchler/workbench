@@ -78,7 +78,8 @@ struct RemoteProjectView: View {
                     RemoteTerminalView(client: client, sessionID: sessionID, macName: macs.name(for: host))
                         .id(sessionID)
                 } else {
-                    ChatSessionView(source: RemoteChatSource(client: macs.client(for: host), projectID: projectID, sessionID: sessionID))
+                    ChatSessionView(source: RemoteChatSource(client: macs.client(for: host), projectID: projectID, sessionID: sessionID,
+                                                             showPastSessions: { showsHistory = true }))
                         .id(sessionID)
                 }
             case .shell:

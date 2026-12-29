@@ -284,6 +284,21 @@ public final class CompanionClient {
         macFeatures.contains(CompanionFeature.sideQuestions) && wantedFeatures.contains(CompanionFeature.sideQuestions)
     }
 
+    /// True when the Mac sends what slash commands print.
+    public var showsCommandOutput: Bool {
+        macFeatures.contains(CompanionFeature.commands) && wantedFeatures.contains(CompanionFeature.commands)
+    }
+
+    /// Why a message shouldn't be sent: it's one of Claude Code's commands
+    /// that only its terminal can answer, and that Mac's Workbench is too
+    /// old to say so itself and close what the command opens.
+    public func problem(sending text: String) -> String? {
+        guard status == .connected, !showsCommandOutput, let name = SlashCommand.name(inMessage: text),
+              text.trimmingCharacters(in: .whitespacesAndNewlines) == "/" + name,
+              SlashCommand.builtIn.contains(where: { $0.name == name && $0.opensInTerminal }) else { return nil }
+        return "/\(name) only shows in the terminal on \(macName ?? "that Mac"), so it wasn't sent. Update Workbench there to use it from here."
+    }
+
     /// Asks a side question about a session's conversation. It shows as
     /// asked right away; the Mac's answer replaces it as it comes in.
     public func askSideQuestion(sessionID: UUID, question: String) {

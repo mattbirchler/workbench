@@ -112,6 +112,8 @@ struct SessionView: View {
     @FocusState private var composing: Bool
     @State private var expandedEditor = false
     @State private var showsChecklist = false
+    /// Plan limits, for `/usage`.
+    @State private var showsUsage = false
     @State private var resumeEditing = false
     @State private var selection: TextSelection?
     @State private var savedSelection: TextSelection?
@@ -506,7 +508,7 @@ struct SessionView: View {
         let setMode: ((PermissionMode) -> Void)? = session.permissionMode == nil ? nil
             : { client.setPermissionMode(sessionID: sessionID, mode: $0) }
         let stop: (() -> Void)? = client.canInterrupt ? { client.interrupt(sessionID: sessionID) } : nil
-        let commands = (client.slashCommands[projectID] ?? []).filter { !$0.opensInTerminal }
+        let commands = (client.slashCommands[projectID] ?? []).map { $0.inChat(handling: handles) }.filter { !$0.opensInTerminal }
         return ComposeBar(session: session, height: height, expanded: $expandedEditor, selection: $selection,
                           cards: { cards(session) }, draft: $draft, attachments: $attachments, focused: $composing,
                           modelRequest: $modelRequest, showsModels: $showsModels,
@@ -522,7 +524,23 @@ struct SessionView: View {
                 clearDictationEcho(text, was: old)
                 continueList(text, was: old)
             }
+            .sheet(isPresented: $showsUsage) {
+                if let usage = client.planUsage {
+                    PlanUsageSheet(usage: usage).presentationDetents([.medium, .large])
+                }
+            }
             .modifier(MentionFiles(projectID: projectID, draft: draft, isWatching: $watchesFiles))
+    }
+
+    /// The commands the phone answers itself, or can show the answer to.
+    /// The Mac explains the rest when they're sent.
+    private func handles(_ command: ChatCommand) -> Bool {
+        guard session?.agent == nil else { return false }
+        return switch command {
+        case .prints: client.showsCommandOutput
+        case .usage: client.planUsage != nil
+        default: false
+        }
     }
 
     /// The project's files, once an `@` has asked for them.
@@ -600,6 +618,17 @@ struct SessionView: View {
                 draft = ""
                 composing = false
             }
+            return
+        }
+        if attachments.isEmpty, ChatCommand(draft: text) == .usage, handles(.usage) {
+            expandedEditor = false
+            composing = false
+            draft = ""
+            showsUsage = true
+            return
+        }
+        if attachments.isEmpty, let reason = client.problem(sending: text) {
+            problem = reason
             return
         }
         expandedEditor = false
