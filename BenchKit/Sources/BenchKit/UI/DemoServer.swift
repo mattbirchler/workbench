@@ -212,7 +212,8 @@ public final class DemoServer {
             output(.automations(automations))
         case .hello, .ping, .unwatchChanges, .unwatchFiles, .registerPush, .notificationPrefs, .registerActivity, .registerActivityStart, .registerDashboard, .features, .takeBackQueue, .sendQueueNow, .image, .earlierTranscript, .setBaseRef, .refreshChanges, .closeSession, .removeAgent, .runShortcut, .stopShortcut, .dismissSideQuestion,
              .renameProject, .setProjectIcon, .showHiddenWorktrees, .removeProject, .hideExternalWorktree, .setNotifiesPhone,
-             .setClaudeAccount, .setPermissionMode, .writeFile, .browseFolder, .addProject, .tunnel, .readFilePart:
+             .setClaudeAccount, .setPermissionMode, .writeFile, .browseFolder, .addProject, .tunnel, .readFilePart,
+             .watchTerminal, .unwatchTerminal, .terminalInput:
             break
         }
     }
