@@ -27,6 +27,9 @@ extension CompanionFeature {
     /// `/btw` side questions: asked with `ClientMessage.askSideQuestion`,
     /// answered as they come in with `ServerMessage.sideQuestion`.
     public static let sideQuestions = "sideQuestions"
+    /// Slash commands that print something, and what they printed, in
+    /// transcripts (`TranscriptMessage.command`).
+    public static let commands = "commands"
     /// Picking up your Linear tickets: listing them, checking each one's
     /// project and branch on the phone, and starting an agent for each.
     /// A Mac offers it only while Linear is connected there.

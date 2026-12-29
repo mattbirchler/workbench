@@ -48,6 +48,13 @@ public struct CommandRun: Codable, Sendable, Hashable {
         return CommandRun(name: String(name.dropFirst()), arguments: arguments)
     }
 
+    /// Claude Code's note that there's no such command, or nil for
+    /// anything else. It has both the command and the answer.
+    public static func unknown(inTranscript text: String) -> CommandRun? {
+        guard let match = text.prefixMatch(of: #/Unknown command: /([^\s.]+)/#) else { return nil }
+        return CommandRun(name: String(match.1), output: text)
+    }
+
     /// What a command printed, from Claude Code's `<local-command-stdout>`
     /// entry with the terminal's color codes taken out, or nil for
     /// anything else.
