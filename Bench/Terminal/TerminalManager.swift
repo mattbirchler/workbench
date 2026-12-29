@@ -1541,8 +1541,8 @@ final class TerminalManager {
         return nil
     }
 
-    /// Types a message from another device, where the terminal can't be
-    /// seen: gets a panel that's in the way closed first, and says so when
+    /// Types a message from another device's chat, which may have no
+    /// terminal to show: gets a panel that's in the way closed first, and says so when
     /// the message was a command that only answers in the terminal.
     func remoteReply(_ text: String, images: [Data] = [], tabID: UUID) async -> String? {
         let command = SlashCommand.name(inMessage: text)
@@ -1551,7 +1551,7 @@ final class TerminalManager {
         if let command, let agent = sessions[tabID]?.agent, agent.id != AgentID.standard,
            agent.slashCommands(forProject: projectPath(forTab: tabID) ?? "")
                .contains(where: { $0.name == command && $0.source == .builtIn && $0.opensInTerminal }) {
-            return "/\(command) only shows in \(agent.wording.name)'s terminal, which you can't see from here, so it wasn't sent."
+            return "/\(command) only shows in \(agent.wording.name)'s terminal, not in the chat, so it wasn't sent. Run it in the terminal instead."
         }
         let panels = panels(tabID: tabID)
         if companionReplyProblem(tabID: tabID) == nil, let problem = await panels?.makeWay(agent: words(tabID).name) { return problem }
