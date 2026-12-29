@@ -7,8 +7,9 @@ import Foundation
 /// the agent. So a panel that's in the way is closed before a message is
 /// typed, and one a message opened is closed and explained.
 ///
-/// Only for messages from another device. On the machine itself the
-/// terminal is right there.
+/// Only for messages from another device's chat. On the machine itself
+/// the terminal is right there, and keys typed in another Mac's view of
+/// the terminal don't come through here.
 @MainActor
 public struct TerminalPanels {
     private let driver: any AgentTerminalDriver
@@ -62,8 +63,8 @@ public struct TerminalPanels {
             let now = open
             if let now, now == seen {
                 return await close()
-                    ? "/\(command) opens a panel in the terminal, which you can't see from here. Workbench closed it, so you can keep chatting."
-                    : "/\(command) opened a panel in the terminal, which you can't see from here, and Workbench couldn't close it. Close it there to keep chatting."
+                    ? "/\(command) opens a panel in the terminal, which the chat can't show. Workbench closed it, so you can keep chatting. To use it, run it in the terminal."
+                    : "/\(command) opened a panel in the terminal, which the chat can't show, and Workbench couldn't close it. Close it there to keep chatting."
             }
             seen = now
         }
