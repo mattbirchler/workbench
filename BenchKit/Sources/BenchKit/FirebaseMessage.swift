@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// One message for a phone on Firebase Cloud Messaging, as the relay's
 /// `/api/fcm` takes it. Everything readable is inside `sealed`; the relay
@@ -32,6 +35,7 @@ public struct FirebaseMessage: Encodable, Sendable, Equatable {
                         priority: "high", ttl: day)
     }
 
+#if canImport(Darwin)
     /// What every session is doing. Worth waking the phone for only when
     /// something just started needing you. The phone calls it old after
     /// twenty minutes, so it isn't kept for longer.
@@ -40,6 +44,7 @@ public struct FirebaseMessage: Encodable, Sendable, Equatable {
                                    kid: NotificationSeal.keyID(host: host)),
                         priority: isUrgent ? "high" : "normal", collapseKey: NotificationSeal.opaque("status:\(host.lowercased())"), ttl: 20 * 60)
     }
+#endif
 
     /// Takes away a notification that was answered. Kept as long as the
     /// notification itself would be.

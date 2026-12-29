@@ -82,7 +82,9 @@ public enum NotificationSeal {
         open(sealed, as: Contents.self, with: key)
     }
 
+#if canImport(Darwin)
     /// What every session is doing, for a phone that draws its own dashboard.
+    /// Only a Mac makes one: the Linux host has no dashboard.
     /// `at` is when the Mac looked, since messages can arrive out of order.
     public struct Status: Codable, Sendable, Equatable {
         public var state: DashboardAttributes.ContentState
@@ -93,6 +95,7 @@ public enum NotificationSeal {
             self.at = at
         }
     }
+#endif
 
     /// A session that was answered somewhere else, so its notification can go.
     public struct Cleared: Codable, Sendable, Equatable {
