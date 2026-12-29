@@ -6,6 +6,25 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.21</title>
+      <pubDate>Tue, 29 Dec 2026 17:42:12 GMT</pubDate>
+      <sparkle:version>90</sparkle:version>
+      <sparkle:shortVersionString>0.21</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>If your agents run on a different Mac than the one you&#x27;re sitting at, this one&#x27;s for you.</p>
+<p><strong>Main stuff</strong></p>
+<ul><li>You can see and use the terminal of a Claude session on another Mac. Those tabs now have the same Terminal and Chat switch as your local ones, so you can answer a trust question or use a picker without screen sharing. It&#x27;s plain text for now, no colors.</li><li>Workbench can open to another Mac at launch. Pick it in the Mac menu at the top of the sidebar, then choose Open to that Mac at Launch.</li><li>/usage, /status, /help, and /resume work in chats on another Mac. Commands that need the terminal tell you so, and they don&#x27;t leave the chat stuck anymore.</li></ul>
+<p>Update Workbench on both Macs to get all of this.</p>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>The usage rings in the sidebar show the other Mac&#x27;s limits while you&#x27;re looking at its projects.</li><li>Got a few Claude or Codex accounts? You can choose which one is main in Settings &gt; Accounts, and remove any of the others, including the first one you added.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>iPhone notifications could go out before Workbench knew what your agent was asking. Now they include the question, with Allow and Deny when it&#x27;s a yes or no.</li><li>Your iPhone hears about a question once you step away from your Mac, even if you left Workbench in front.</li><li>A question on your iPhone doesn&#x27;t get replaced by a notification saying the agent finished when it hasn&#x27;t.</li></ul>
+<p>There&#x27;s a new iPhone version coming, too. Workbench for iPhone 1.4.2 is with Apple for review and should be on the App Store in the next day or 2.</p>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.21-90/Workbench-0.21-90.zip" type="application/octet-stream" sparkle:edSignature="/8IagI1BrgR35G9vIjJnKr5ubx5gK9JNPfmNwUh8SyQLn8jyGOXMbNnfgMARZ1/mMHJIfsTs7MT3bK2H17qWDQ==" length="75235293"/>
+    </item>
+    <item>
       <title>Workbench 0.20</title>
       <pubDate>Sun, 27 Dec 2026 19:29:20 GMT</pubDate>
       <sparkle:version>89</sparkle:version>
