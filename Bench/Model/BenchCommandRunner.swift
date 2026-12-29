@@ -1174,7 +1174,7 @@ final class BenchCommandRunner {
 
     private func usage(_ call: Call) throws -> String {
         let home = try? home(call)
-        let accountID = home.map { store.claudeAccountID(for: $0.id) } ?? ClaudeProfile.mainID
+        let accountID = home.map { store.claudeAccountID(for: $0.id) } ?? ClaudeAccounts.shared.mainID
         let account = ClaudeAccounts.shared.profile(accountID).name
         let usage = ClaudeAccounts.shared.monitor(for: accountID).usage
         let now = Date()

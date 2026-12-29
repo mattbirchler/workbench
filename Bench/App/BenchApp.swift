@@ -66,7 +66,7 @@ struct BenchApp: App {
         if let path = ProcessInfo.processInfo.environment["BENCH_RECAP"] {
             let turn = Recaps.turn(transcript: path)
             print(turn?.text ?? "No turn found")
-            print("\nUsed tools: \(turn?.usedTools ?? false)\nRecap: \(turn.flatMap { Recaps.write($0.text, profile: .main()) } ?? "none")")
+            print("\nUsed tools: \(turn?.usedTools ?? false)\nRecap: \(turn.flatMap { Recaps.write($0.text, profile: ClaudeAccounts.mainProfile) } ?? "none")")
             exit(0)
         }
         // Prints what Usage counts by model, then quits.

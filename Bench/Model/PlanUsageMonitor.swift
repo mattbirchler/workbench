@@ -16,7 +16,7 @@ import Foundation
 /// main account's.
 @Observable
 final class PlanUsageMonitor {
-    static var shared: PlanUsageMonitor { ClaudeAccounts.shared.monitor(for: ClaudeProfile.mainID) }
+    static var shared: PlanUsageMonitor { ClaudeAccounts.shared.monitor(for: ClaudeAccounts.shared.mainID) }
 
     let profile: ClaudeProfile
     @ObservationIgnored private let account: ClaudeAccount
@@ -67,7 +67,7 @@ final class PlanUsageMonitor {
         self.profile = profile
         self.account = account
         accountFile = BenchPaths.support.appendingPathComponent(
-            profile.isMain ? "plan-usage-account.json" : "plan-usage-account-\(profile.id.uuidString).json")
+            profile.isStandard ? "plan-usage-account.json" : "plan-usage-account-\(profile.id.uuidString).json")
         if let data = try? Data(contentsOf: accountFile) {
             fromAccount = try? CompanionCoding.decoder.decode(PlanUsage.self, from: data)
         }

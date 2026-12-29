@@ -21,7 +21,7 @@ final class SendTasksModel {
     private var repos: [UUID: URL] = [:]
     /// Who splits the message: the selected project's account, the one the
     /// sidebar's usage rings are showing.
-    private var profile = ClaudeProfile.main()
+    private var profile = ClaudeProfile.standard()
     /// Branches already in each project's repo.
     private var existing: [UUID: Set<String>] = [:]
     /// Projects whose branches are still being read.
@@ -53,7 +53,7 @@ final class SendTasksModel {
         projects = TaskSplitter.projects(in: store)
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         repos = TaskSplitter.repos(in: store)
-        profile = store.selectedProjectID.map { ClaudeAccounts.shared.profile(store.claudeAccountID(for: $0)) } ?? .main()
+        profile = store.selectedProjectID.map { ClaudeAccounts.shared.profile(store.claudeAccountID(for: $0)) } ?? ClaudeAccounts.shared.main
     }
 
     func split() {

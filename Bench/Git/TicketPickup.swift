@@ -91,7 +91,7 @@ enum TicketPickup {
         let asking = LinearPickup.unmatched(issues, mappings: mappings, projects: projects)
         var guesses: [String: LinearPickup.Guess] = [:]
         if !asking.isEmpty {
-            let profile = store.selectedProjectID.map { ClaudeAccounts.shared.profile(store.claudeAccountID(for: $0)) } ?? .main()
+            let profile = store.selectedProjectID.map { ClaudeAccounts.shared.profile(store.claudeAccountID(for: $0)) } ?? ClaudeAccounts.shared.main
             guesses = await guess(asking, projects: projects, profile: profile)
         }
         return LinearPickup.cards(for: issues, mappings: mappings, guesses: guesses, projects: projects)

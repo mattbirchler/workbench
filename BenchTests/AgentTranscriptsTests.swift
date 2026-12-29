@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct AgentTranscriptsTests {
     @Test func aFileUnderClaudesProjectsFolderIsClaudes() {
-        let file = ClaudeProfile.main().projectsURL.appendingPathComponent("-Users-me-App/abc.jsonl").path
+        let file = ClaudeProfile.standard().projectsURL.appendingPathComponent("-Users-me-App/abc.jsonl").path
         #expect(ClaudeTranscripts().owns(file))
         #expect(Agents.transcripts(for: file).agent == .claude)
     }
@@ -23,8 +23,8 @@ struct AgentTranscriptsTests {
     }
 
     @Test func claudeKeepsAProjectsSessionsInAFolderNamedForItsPath() {
-        let folder = ClaudeTranscripts.folder(forProject: "/Users/me/My App.swift", account: .main())
+        let folder = ClaudeTranscripts.folder(forProject: "/Users/me/My App.swift", account: .standard())
         #expect(folder.lastPathComponent == "-Users-me-My-App-swift")
-        #expect(folder.deletingLastPathComponent() == ClaudeProfile.main().projectsURL)
+        #expect(folder.deletingLastPathComponent() == ClaudeProfile.standard().projectsURL)
     }
 }

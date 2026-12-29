@@ -1135,7 +1135,8 @@ final class AppStore {
         if let existing = projects.first(where: { $0.path == standardized }) { return .alreadyHere(existing) }
         var project = Project(path: standardized)
         if opensClaude {
-            let tab = Self.claudeTab()
+            var tab = Self.claudeTab()
+            tab.claudeAccountID = ClaudeAccounts.shared.mainID
             project.tabs = [tab]
             project.selectedTabID = tab.id
         }
@@ -1381,9 +1382,15 @@ final class AppStore {
     /// its parent project's for a worktree, then the main account.
     func claudeAccountID(for projectID: UUID) -> UUID {
         let accounts = ClaudeAccounts.shared
-        guard let project = project(projectID) else { return ClaudeProfile.mainID }
+        guard let project = project(projectID) else { return accounts.mainID }
         let chosen = project.claudeAccountID ?? project.parentID.flatMap { self.project($0)?.claudeAccountID }
-        return accounts.profile(chosen).id
+        return accounts.offered(chosen).id
+    }
+
+    /// The account for something new that asked for `wanted`: that one while
+    /// it's on the list, or else the project's.
+    private func newAccountID(_ wanted: UUID?, for projectID: UUID) -> UUID {
+        wanted.flatMap { id in ClaudeAccounts.shared.profiles.first { $0.id == id }?.id } ?? claudeAccountID(for: projectID)
     }
 
     /// Picks the account a project's new Claude tabs use. Tabs already open
@@ -1391,11 +1398,11 @@ final class AppStore {
     /// following it.
     func setClaudeAccount(_ accountID: UUID, for projectID: UUID) {
         guard let project = project(projectID) else { return }
-        let inherited = project.parentID.map { claudeAccountID(for: $0) } ?? ClaudeProfile.mainID
+        let inherited = project.parentID.map { claudeAccountID(for: $0) } ?? ClaudeAccounts.shared.mainID
         let value: UUID? = accountID == inherited ? nil : accountID
         guard project.claudeAccountID != value else { return }
         update(projectID) { $0.claudeAccountID = value }
-        Analytics.capture(.claudeAccountChosen, ["main": accountID == ClaudeProfile.mainID])
+        Analytics.capture(.claudeAccountChosen, ["main": accountID == ClaudeAccounts.shared.mainID])
     }
 
     /// Projects (not worktrees) that use an account.
@@ -1447,7 +1454,7 @@ final class AppStore {
         if tab.isTerminal {
             // A past session resumes with the account it ran under.
             let owner = sessionID.flatMap { id in project(projectID).flatMap { SessionHistory.account(ofSession: id, projectPath: $0.path) } }
-            tab.claudeAccountID = account ?? owner ?? claudeAccountID(for: projectID)
+            tab.claudeAccountID = owner ?? newAccountID(account, for: projectID)
             let codexOwner = sessionID.flatMap { id in project(projectID).flatMap { SessionHistory.codexAccount(ofSession: id, projectPath: $0.path) } }
             tab.codexAccountID = codexOwner ?? codexAccountID(for: projectID)
         }
@@ -1805,7 +1812,7 @@ final class AppStore {
               tab.isTerminal, project.split(of: tabID) == nil else { return nil }
         startPages[projectID] = nil
         var shell = TabRecord(kind: .shell)
-        shell.claudeAccountID = tab.claudeAccountID ?? claudeAccountID(for: projectID)
+        shell.claudeAccountID = newAccountID(tab.claudeAccountID, for: projectID)
         shell.codexAccountID = tab.codexAccountID ?? codexAccountID(for: projectID)
         update(projectID) { project in
             let index = project.tabs.firstIndex { $0.id == tabID } ?? project.tabs.endIndex - 1

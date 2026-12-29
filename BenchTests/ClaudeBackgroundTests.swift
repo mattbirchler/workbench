@@ -11,7 +11,7 @@ struct ClaudeBackgroundTests {
     private let other = ClaudeProfile(id: UUID(), name: "Work", folder: "/tmp/work-claude")
 
     @Test func aOneOffQuestionGetsNoToolsSettingsOrSavedSession() {
-        let command = background.oneShot(instructions: "Write a recap.", model: .small, profile: .main())
+        let command = background.oneShot(instructions: "Write a recap.", model: .small, profile: .standard())
         #expect(command.arguments == ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "",
                                       "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "Write a recap.",
                                       "--output-format", "json"])
@@ -25,7 +25,7 @@ struct ClaudeBackgroundTests {
     }
 
     @Test func aSideQuestionForksTheSessionForOneTurnWithoutHooks() {
-        let command = background.sideQuestion("why?", sessionID: "abc", model: "claude-opus-5-5", profile: .main())
+        let command = background.sideQuestion("why?", sessionID: "abc", model: "claude-opus-5-5", profile: .standard())
         #expect(command.arguments == ["-p", "--resume", "abc", "--fork-session", "--no-session-persistence",
                                       "--settings", #"{"disableAllHooks":true}"#, "--permission-mode", "dontAsk", "--max-turns", "1",
                                       "--output-format", "stream-json", "--include-partial-messages", "--verbose",

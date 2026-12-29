@@ -183,11 +183,11 @@ nonisolated struct AntigravityTranscripts: AgentTranscripts {
     // MARK: Past sessions
 
     /// `agy` has one sign-in, so its conversations are listed once, under
-    /// the main account, however many Claude accounts there are. Combines
+    /// the standard account, however many Claude accounts there are. Combines
     /// `conversation_summaries.db` (which includes `-i` / worktree sessions)
     /// with `history.jsonl`.
     func sessionFiles(forProject path: String, account: ClaudeProfile) -> [URL] {
-        guard account.isMain else { return [] }
+        guard account.isStandard else { return [] }
         let ids = Set(AntigravitySummaryDB.shared.rootConversations(in: path))
             .union(AntigravityHistory.shared.conversations(in: path))
         return ids.sorted().map(Self.file(ofConversation:))
@@ -195,7 +195,7 @@ nonisolated struct AntigravityTranscripts: AgentTranscripts {
     }
 
     func sessionFile(_ id: String, forProject path: String, account: ClaudeProfile) -> URL? {
-        guard account.isMain else { return nil }
+        guard account.isStandard else { return nil }
         let known = AntigravitySummaryDB.shared.rootConversations(in: path).contains(id)
             || AntigravityHistory.shared.conversations(in: path).contains(id)
         guard known else { return nil }
@@ -240,7 +240,7 @@ nonisolated struct AntigravityTranscripts: AgentTranscripts {
     // MARK: Spend
 
     func allSessionFiles(account: ClaudeProfile) -> [URL] {
-        guard account.isMain,
+        guard account.isStandard,
               let folders = try? FileManager.default.contentsOfDirectory(at: Self.brain, includingPropertiesForKeys: nil) else { return [] }
         return folders.map { $0.appendingPathComponent(".system_generated/logs").appendingPathComponent(Self.fileName) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }

@@ -10,7 +10,7 @@ struct ClaudeLaunchGoldenTests {
     /// The launch with this Mac's details taken out: the support folder,
     /// the note (which changes whenever a `bench` command does), and the
     /// parts that depend on what's installed or set here.
-    private func launch(prompt: String? = nil, resuming: String? = nil, account: ClaudeProfile = .main()) -> String {
+    private func launch(prompt: String? = nil, resuming: String? = nil, account: ClaudeProfile = .standard()) -> String {
         // Your own launch command and status line would change the result.
         let saved = UserDefaults.standard.string(forKey: Agents.claude.commandKey)
         UserDefaults.standard.removeObject(forKey: Agents.claude.commandKey)
