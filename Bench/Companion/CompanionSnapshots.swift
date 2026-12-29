@@ -224,6 +224,25 @@ struct CompanionSnapshots {
         terminals.interrupt(tabID: tabID) ? nil : "\(agentName(tabID)) isn't working on anything right now."
     }
 
+    /// What a session's terminal is showing, for a device that's showing it too.
+    func terminalScreen(tabID: UUID) -> TerminalScreen? {
+        terminals.existingSession(tabID)?.view.screen()
+    }
+
+    func terminalInput(_ input: TerminalInput, tabID: UUID) {
+        guard let view = terminals.existingSession(tabID)?.view else { return }
+        switch input {
+        case .typed(let text): view.type(text)
+        case .paste(let text): view.sendText(text)
+        case .key(let key): view.press(key)
+        case .scroll(let lines): view.scroll(lines: lines)
+        }
+    }
+
+    func stoppedShowingTerminal(tabID: UUID) {
+        terminals.existingSession(tabID)?.view.perform(binding: "scroll_to_bottom")
+    }
+
     /// The terminal theme's colors, for clients that theme themselves to it.
     func themeColors() -> TerminalColors? {
         TerminalTheme.shared.companionColors

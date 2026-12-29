@@ -221,4 +221,43 @@ struct CompanionServerTests {
         }
         #expect(missing != nil)
     }
+
+    /// Another Mac asks for the terminal of a session, which only works
+    /// once it has said it knows what that is.
+    @Test func terminalsAreOfferedAndOnlyToThoseThatAsk() async throws {
+        #expect(CompanionServer.features.contains(CompanionFeature.terminal))
+        let state = FileManager.default.temporaryDirectory.appendingPathComponent("bench-state-\(UUID().uuidString).json")
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+
+        func watching() -> Int { server.clients.values.reduce(0) { $0 + $1.watchingTerminals.count } }
+        let tab = UUID()
+        try await send(.hello(token: "pairing-code", device: "Test Mac"), over: task)
+        // Without the feature: ignored. The ping's answer says it was read.
+        try await send(.watchTerminal(sessionID: tab), over: task)
+        try await send(.ping, over: task)
+        _ = try await wait(on: task, for: "the pong") { if case .pong = $0 { true } else { nil } }
+        #expect(watching() == 0)
+
+        try await send(.features([CompanionFeature.terminal]), over: task)
+        try await send(.watchTerminal(sessionID: tab), over: task)
+        try await until("watching") { watching() == 1 }
+        // A tab that isn't there is no trouble, typed into or let go of.
+        try await send(.terminalInput(sessionID: tab, input: .typed("x")), over: task)
+        try await send(.unwatchTerminal(sessionID: tab), over: task)
+        try await until("letting go") { watching() == 0 }
+    }
 }

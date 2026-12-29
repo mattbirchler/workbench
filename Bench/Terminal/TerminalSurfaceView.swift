@@ -339,6 +339,103 @@ final class TerminalSurfaceView: NSView {
         }
     }
 
+    // MARK: From another device
+
+    /// The screen row by row, for showing on another Mac. `visibleText`
+    /// joins lines the terminal wrapped, so it can't say which row is which.
+    func screen() -> TerminalScreen? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        guard size.columns > 0, size.rows > 0, size.cell_height_px > 0 else { return nil }
+        let rows = (0..<Int(size.rows)).map { row in
+            var text = Substring(viewportRow(row) ?? "")
+            while text.last == " " { text.removeLast() }
+            return String(text)
+        }
+        var x = 0.0, y = 0.0, width = 0.0, height = 0.0
+        ghostty_surface_ime_point(surface, &x, &y, &width, &height)
+        // The point is the bottom of the cursor's row, in points.
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let row = Int((y * scale / Double(size.cell_height_px)).rounded(.down)) - 1
+        let cursor = cursorColumn().map {
+            TerminalScreen.Cursor(row: max(0, min(Int(size.rows) - 1, row)), column: max(0, min(Int(size.columns) - 1, $0)))
+        }
+        return TerminalScreen(columns: Int(size.columns), rows: rows, cursor: cursor)
+    }
+
+    /// Types text a key at a time, so a program that reads single keys
+    /// (a picker, a pager) sees them. `sendText` pastes instead.
+    func type(_ text: String) {
+        for character in text where !character.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) {
+            press(character: String(character), modifiers: GHOSTTY_MODS_NONE)
+        }
+    }
+
+    func press(_ key: TerminalKey) {
+        guard key.isForProgram else { return }
+        switch key.key {
+        case .character(let text):
+            press(character: text, modifiers: GHOSTTY_MODS_CTRL)
+        case .named(let name):
+            guard let surface else { return }
+            var mods = GHOSTTY_MODS_NONE.rawValue
+            if key.shift { mods |= GHOSTTY_MODS_SHIFT.rawValue }
+            if key.control { mods |= GHOSTTY_MODS_CTRL.rawValue }
+            if key.option { mods |= GHOSTTY_MODS_ALT.rawValue }
+            if key.command { mods |= GHOSTTY_MODS_SUPER.rawValue }
+            for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+                var event = ghostty_input_key_s()
+                event.action = action
+                event.keycode = UInt32(name.keyCode)
+                event.mods = ghostty_input_mods_e(mods)
+                event.consumed_mods = GHOSTTY_MODS_NONE
+                _ = ghostty_surface_key(surface, event)
+            }
+        }
+    }
+
+    private func press(character: String, modifiers: ghostty_input_mods_e) {
+        guard let surface, let scalar = character.lowercased().unicodeScalars.first else { return }
+        for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+            var event = ghostty_input_key_s()
+            event.action = action
+            // Where the key is on a US keyboard. Its character goes along,
+            // and that's what counts.
+            event.keycode = UInt32(Self.usKeyCodes[Character(scalar)] ?? 0xffff)
+            event.mods = modifiers
+            event.consumed_mods = GHOSTTY_MODS_NONE
+            event.unshifted_codepoint = scalar.value
+            if action == GHOSTTY_ACTION_PRESS {
+                character.withCString { text in
+                    event.text = text
+                    _ = ghostty_surface_key(surface, event)
+                }
+            } else {
+                _ = ghostty_surface_key(surface, event)
+            }
+        }
+    }
+
+    private static let usKeyCodes: [Character: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
+        "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25,
+        "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38,
+        "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, " ": 49, "`": 50,
+    ]
+
+    /// Scrolls as the wheel would: through what came before, or in a
+    /// program that takes the wheel itself.
+    func scroll(lines: Int) {
+        guard let surface, lines != 0 else { return }
+        let size = ghostty_surface_size(surface)
+        // A program only hears the wheel with the pointer over the terminal.
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        ghostty_surface_mouse_pos(surface, Double(size.width_px) / scale / 2, Double(size.height_px) / scale / 2, GHOSTTY_MODS_NONE)
+        // As a trackpad, whose distances are in pixels.
+        let distance = Double(max(-200, min(200, lines))) * Double(size.cell_height_px)
+        ghostty_surface_mouse_scroll(surface, 0, distance, 1)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         delegate?.terminalWasClicked(self)
@@ -973,6 +1070,27 @@ nonisolated extension AgentKey {
         case .backTab: .shift
         case .rightArrow, .downArrow, .upArrow: [.numericPad, .function]
         default: []
+        }
+    }
+}
+
+nonisolated extension TerminalKey.Name {
+    /// The Mac's code for the key, the same on every keyboard layout.
+    var keyCode: UInt16 {
+        switch self {
+        case .returnKey: 36
+        case .escape: 53
+        case .tab: 48
+        case .backspace: 51
+        case .forwardDelete: 117
+        case .up: 126
+        case .down: 125
+        case .left: 123
+        case .right: 124
+        case .home: 115
+        case .end: 119
+        case .pageUp: 116
+        case .pageDown: 121
         }
     }
 }
