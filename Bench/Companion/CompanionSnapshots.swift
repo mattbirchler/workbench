@@ -184,14 +184,15 @@ struct CompanionSnapshots {
         return session?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID) ?? session?.resumedTranscript
     }
 
+    /// A message from this Mac, like one `bench send` types.
     func reply(_ text: String, tabID: UUID) -> String? {
         terminals.companionReply(text, tabID: tabID)
     }
 
-    /// A message with pictures: they go in as files, the way you'd drop
+    /// A message from another device. Its pictures go in as files, the way you'd drop
     /// one on the terminal, so Claude sees them as images.
-    func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID) -> String? {
-        terminals.companionReply(text, images: attachments.map(\.data), tabID: tabID)
+    func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID) async -> String? {
+        await terminals.remoteReply(text, images: attachments.map(\.data), tabID: tabID)
     }
 
     func answer(_ answers: [CompanionAnswer], tabID: UUID) -> String? {

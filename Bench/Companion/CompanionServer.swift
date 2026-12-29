@@ -65,7 +65,7 @@ final class CompanionServer {
     @ObservationIgnored private var lastPages: [PageActivity] = []
     @ObservationIgnored let token: () -> String
     // Results are kept, and only go to clients that asked for them.
-    @ObservationIgnored let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true), format: { Agents.transcripts(for: $0).format },
+    @ObservationIgnored let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true), format: { Agents.transcripts(for: $0).format },
                                                                   shrink: { MarkdownImages.attach(&$0, transcript: $1); ImagePreviews.shared.shrinkNow(&$0) })
     @ObservationIgnored private var lastTheme: TerminalColors?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
@@ -173,10 +173,11 @@ final class CompanionServer {
             let results = features.contains(CompanionFeature.results), queue = features.contains(CompanionFeature.queue)
             let agents = features.contains(CompanionFeature.agents), turnTimes = features.contains(CompanionFeature.turnTimes)
             let alerts = features.contains(CompanionFeature.alerts)
-            if results, queue, agents, turnTimes, alerts { return messages }
+            let commands = features.contains(CompanionFeature.commands)
+            if results, queue, agents, turnTimes, alerts, commands { return messages }
             return messages.filter {
                 (results || $0.resultOf == nil) && (queue || $0.queue == nil) && (agents || $0.notice == nil) && (turnTimes || $0.worked == nil)
-                    && (alerts || $0.alert == nil)
+                    && (alerts || $0.alert == nil) && (commands || $0.command == nil)
             }
         }
     }
@@ -214,6 +215,16 @@ final class CompanionServer {
         return nil
     }
 
+    /// Types a device's message, and tells it how that went.
+    private func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID, from client: Client) {
+        Task { [weak self, weak client] in
+            guard let self else { return }
+            let problem = await snapshots.reply(text, attachments: attachments, tabID: tabID)
+            guard let client else { return }
+            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+        }
+    }
+
     private func automationList() -> AutomationList? {
         automations.map { AutomationList.trimmed(automations: $0.all, runs: $0.runs) }
     }
@@ -225,7 +236,7 @@ final class CompanionServer {
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
                            CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue, CompanionFeature.automations, CompanionFeature.pages,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal]
+                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal, CompanionFeature.commands]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -587,12 +598,10 @@ final class CompanionServer {
             transcripts.forget(except: watchedTabs)
         case .reply(let tabID, let text):
             guard client.isAuthorized else { return }
-            let problem = snapshots.reply(text, tabID: tabID)
-            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+            reply(text, attachments: [], tabID: tabID, from: client)
         case .replyWithAttachments(let tabID, let text, let attachments):
             guard client.isAuthorized else { return }
-            let problem = snapshots.reply(text, attachments: attachments, tabID: tabID)
-            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+            reply(text, attachments: attachments, tabID: tabID, from: client)
         case .answer(let tabID, let allow):
             guard client.isAuthorized else { return }
             let problem = snapshots.answer(allow: allow, tabID: tabID)
