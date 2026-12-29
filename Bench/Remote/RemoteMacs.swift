@@ -27,6 +27,9 @@ final class RemoteMacs {
         /// Its room on the Workbench relay, from the pairing code or from
         /// the Mac itself once connected. Nil when it has none.
         var relay: RelayEndpoint?
+        /// Workbench opens to this Mac's projects at launch. Kept with the
+        /// Mac, so forgetting it goes back to opening to this one.
+        var opensAtLaunch: Bool?
         var id: String { host }
         var info: PairingInfo { PairingInfo(host: host, token: token, local: local, relay: relay) }
     }
@@ -62,10 +65,11 @@ final class RemoteMacs {
     /// It stopped waiting, so a notification about it is out of date.
     @ObservationIgnored var onWaitingEnded: ((_ sessionID: UUID) -> Void)?
 
-    private static let file = BenchPaths.support.appendingPathComponent("remote-macs.json")
+    @ObservationIgnored private let file: URL
 
-    init() {
-        if let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([Mac].self, from: data) {
+    init(file: URL = BenchPaths.support.appendingPathComponent("remote-macs.json")) {
+        self.file = file
+        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Mac].self, from: data) {
             macs = saved
         }
         RemoteFileDrafts.shared.macs = self
@@ -94,11 +98,12 @@ final class RemoteMacs {
         let old = info.local.flatMap { local in
             macs.first { $0.local?.mac == local.mac && $0.host != info.host }?.host
         }
+        let opensAtLaunch = macs.first { $0.host == info.host || $0.host == old }?.opensAtLaunch
         let name = macs.first { $0.host == info.host }?.name ?? old.flatMap { old in macs.first { $0.host == old }?.name }
         let isNew = old == nil && !macs.contains { $0.host == info.host }
         if let old { forget(host: old) }
         macs.removeAll { $0.host == info.host }
-        let mac = Mac(host: info.host, token: info.token, name: name, local: info.local, relay: info.relay)
+        let mac = Mac(host: info.host, token: info.token, name: name, local: info.local, relay: info.relay, opensAtLaunch: opensAtLaunch)
         macs.append(mac)
         clients[info.host]?.disconnect()
         clients[info.host] = nil
@@ -119,6 +124,17 @@ final class RemoteMacs {
         fileTabs = fileTabs.filter { !$0.key.hasPrefix(host + "|") }
         expandedFolders = expandedFolders.filter { !$0.key.hasPrefix(host + "|") }
         lastProject[host] = nil
+        save()
+    }
+
+    // MARK: Opening at launch
+
+    /// The paired Mac whose projects Workbench opens to, or nil for this Mac.
+    var launchHost: String? { macs.first { $0.opensAtLaunch == true }?.host }
+
+    /// Opens to a paired Mac from the next launch on, or to this one for nil.
+    func openAtLaunch(host: String?) {
+        for index in macs.indices { macs[index].opensAtLaunch = macs[index].host == host ? true : nil }
         save()
     }
 
@@ -220,13 +236,13 @@ final class RemoteMacs {
 
     private func save() {
         do {
-            try FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             if macs.isEmpty {
-                try? FileManager.default.removeItem(at: Self.file)
+                try? FileManager.default.removeItem(at: file)
             } else {
                 let data = try JSONEncoder().encode(macs)
-                try data.write(to: Self.file, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
+                try data.write(to: file, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
             }
         } catch {
             NSLog("Bench: couldn't save remote Macs: \(error)")
