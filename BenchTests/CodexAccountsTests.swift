@@ -53,6 +53,30 @@ struct CodexAccountsTests {
         #expect(CodexAccounts.name(forFolder: "/Users/me/.config/codex") == "Account 2")
     }
 
+    @Test func anyAccountCanBeMainAndTheFirstCanGo() throws {
+        let old = #"{"profiles":[{"id":"\#(CodexProfile.standardID.uuidString)","name":"Main"}],"ignored":[]}"#
+        var list = try JSONDecoder().decode(AccountList<CodexProfile>.self, from: Data(old.utf8))
+        let work = CodexProfile(id: UUID(), name: "Work", folder: "/tmp/me/.codex-work")
+        list.add(work)
+        #expect(list.main.isStandard)
+        list.makeMain(work.id)
+        list.remove(CodexProfile.standardID)
+        list = try JSONDecoder().decode(AccountList<CodexProfile>.self, from: JSONEncoder().encode(list))
+        #expect(list.main == work)
+        #expect(list.profiles == [work])
+        // Its old tabs still run in ~/.codex.
+        #expect(list.profile(ofTab: nil, project: nil).isStandard)
+        #expect(list.known.contains { $0.id == CodexProfile.standardID && $0.name == "Account 1" })
+    }
+
+    @Test func backgroundWorkRunsAsItsAccount() {
+        var command = BackgroundCommand(arguments: [])
+        CodexBackground.use(.standard(), for: &command)
+        #expect(command.environment.isEmpty)
+        CodexBackground.use(CodexProfile(id: UUID(), name: "Work", folder: "/tmp/me/.codex-work"), for: &command)
+        #expect(command.environment["CODEX_HOME"] == "/tmp/me/.codex-work")
+    }
+
     @Test func shellProfilesNameTheirFolders() {
         let texts = [
             "export CODEX_HOME=~/.codex-work\n# export CODEX_HOME=~/.codex-old",
@@ -93,7 +117,7 @@ struct CodexAccountsTests {
     @Test func aNonMainAccountSetsCodexHome() {
         let profile = CodexProfile(id: UUID(), name: "Work", folder: "/Users/me/.codex work")
         #expect(profile.shellPrefix == "CODEX_HOME='/Users/me/.codex work' ")
-        #expect(CodexProfile.main().shellPrefix == "")
+        #expect(CodexProfile.standard().shellPrefix == "")
         #expect(profile.sessionsFolder.path == "/Users/me/.codex work/sessions")
     }
 

@@ -979,7 +979,7 @@ final class CompanionServer {
             Task { [weak self, weak client] in
                 var result = TaskSplitResult(message: message, tasks: [], projects: projects, existingBranches: [:])
                 // From the phone there's no selected project to go by.
-                switch await TaskSplitter.split(message, projects: projects, repos: repos, profile: .main()) {
+                switch await TaskSplitter.split(message, projects: projects, repos: repos, profile: ClaudeAccounts.mainProfile) {
                 case .success(let tasks):
                     result.tasks = tasks
                     // Every project's branches, so a task moved to another

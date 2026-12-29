@@ -130,7 +130,7 @@ nonisolated extension AgentSetup {
     static var codex: AgentSetup {
         AgentSetup(id: .codex, name: "Codex", product: "Codex", maker: "OpenAI's coding agent.", program: "codex",
                    symbol: "hexagon", page: URL(string: "https://developers.openai.com/codex/cli")!,
-                   isBeta: true, signInCommand: "codex login",
+                   isBeta: true, signInCommand: CodexAccounts.mainProfile.shellPrefix + "codex login",
                    install: {
                        let brew = AgentPrograms.isInstalled("brew"), npm = AgentPrograms.isInstalled("npm")
                        // Homebrew when it's there, since npm needs Node as well.

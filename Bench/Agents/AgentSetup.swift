@@ -72,7 +72,9 @@ nonisolated struct AgentSetup: Identifiable, Sendable, Equatable {
         let background = Agents.background(id)
         guard background.agent == id, let path = Tools.path(background.program) else { return .notInstalled }
         // An agent that can't say who's signed in counts as signed in.
-        if background.signInStatus(program: path, folder: nil)?.loggedIn == false { return .signedOut }
+        // Claude Code can have several accounts; it's the main one that counts.
+        let folder = id == .claude ? ClaudeAccounts.mainProfile.folder : nil
+        if background.signInStatus(program: path, folder: folder)?.loggedIn == false { return .signedOut }
         let version = Tools.run(path, ["--version"], environment: Tools.environment)?
             .split(whereSeparator: \.isWhitespace).first { $0.first?.isNumber == true }.map(String.init)
         return .ready(version: version)

@@ -13,7 +13,7 @@ enum BranchNamer {
         guard BranchNames.isWorthAsking(prompt) else { return nil }
         return await Task.detached(priority: .userInitiated) {
             AgentRunner.ask(BranchNames.namingInput(for: prompt), instructions: BranchNames.namingInstructions,
-                            timeout: timeout, profile: .main(), agent: agent)
+                            timeout: timeout, profile: ClaudeAccounts.mainProfile, agent: agent)
                 .flatMap(BranchNames.name(inReply:))
         }.value
     }

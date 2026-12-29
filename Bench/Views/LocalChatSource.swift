@@ -220,7 +220,8 @@ final class LocalChatSource: ChatSource {
             }
         }
         let provider = tab.provider ?? Agents.standard
-        if let account = provider.accountSummary(claudeAccountID: tab.claudeAccountID) {
+        let project = terminals.store?.projects.first { $0.tabs.contains { $0.id == tab.id } }
+        if let account = provider.accountSummary(claudeAccountID: ClaudeAccounts.shared.profile(of: tab, in: project).id) {
             rows.append(ChatStatusRow(label: "Account", value: account))
         }
         if let folder = terminals.projectPath(forTab: tab.id) {

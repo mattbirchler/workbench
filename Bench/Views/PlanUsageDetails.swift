@@ -7,7 +7,7 @@ struct PlanUsageDetails: View {
     let usage: PlanUsage
     let showsPace: Bool
     /// Whose usage this is. Named in the heading once there's more than one.
-    var accountID = ClaudeProfile.mainID
+    var accountID = ClaudeAccounts.shared.mainID
     /// Set when these are another agent's limits, not a Claude account's.
     var agent: AgentID?
     /// The Mac the numbers came from, named in the heading while another
@@ -118,7 +118,7 @@ struct SpendDetails: View {
     let limit: PlanLimit
     let updated: Date
     let showsPace: Bool
-    var accountID = ClaudeProfile.mainID
+    var accountID = ClaudeAccounts.shared.mainID
     var mac: String?
     let openUsage: (() -> Void)?
 

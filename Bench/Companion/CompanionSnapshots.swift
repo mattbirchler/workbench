@@ -83,7 +83,7 @@ struct CompanionSnapshots {
         }
     }
 
-    /// The Claude accounts set up here, main first.
+    /// The Claude accounts set up here.
     private var claudeAccounts: [CompanionClaudeAccount] {
         let accounts = ClaudeAccounts.shared
         return accounts.profiles.map {

@@ -33,7 +33,7 @@ final class AgentPlanUsage {
         checking.insert(agent)
         checked[agent] = .now
         Task {
-            let result = await Task.detached(priority: .utility) { await source.fetch(profile: ClaudeProfile.main(named: "")) }.value
+            let result = await Task.detached(priority: .utility) { await source.fetch(profile: ClaudeProfile.standard(named: "")) }.value
             checking.remove(agent)
             if case .usage(let limits) = result { set(limits, for: agent) }
         }

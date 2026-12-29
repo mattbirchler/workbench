@@ -28,7 +28,7 @@ struct SidebarMeters: View {
     /// The selected project's Claude account, since that's the one its
     /// Claude tabs are using up.
     private var accountID: UUID {
-        guard store.selectedRemote == nil, let id = store.selectedProjectID else { return ClaudeProfile.mainID }
+        guard store.selectedRemote == nil, let id = store.selectedProjectID else { return ClaudeAccounts.shared.mainID }
         return store.claudeAccountID(for: id)
     }
     private var monitor: PlanUsageMonitor { ClaudeAccounts.shared.monitor(for: accountID) }

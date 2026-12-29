@@ -8,7 +8,7 @@ import Testing
 /// change to any of them asks everyone again.
 @MainActor
 struct CodexLaunchGoldenTests {
-    private func launch(prompt: String? = nil, resuming: String? = nil, account: ClaudeProfile = .main()) -> String {
+    private func launch(prompt: String? = nil, resuming: String? = nil, account: ClaudeProfile = .standard()) -> String {
         let saved = UserDefaults.standard.string(forKey: Agents.codex.commandKey)
         UserDefaults.standard.removeObject(forKey: Agents.codex.commandKey)
         defer { if let saved { UserDefaults.standard.set(saved, forKey: Agents.codex.commandKey) } }

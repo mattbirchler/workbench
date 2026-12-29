@@ -8,8 +8,8 @@ import SwiftUI
 struct ClaudeSignInSheet: View {
     /// "welcome", "settings", or "accounts", for analytics.
     let from: String
-    /// The account to sign in to: the main one unless it says otherwise.
-    var account: ClaudeProfile = .main()
+    /// The account to sign in to: the standard one unless it says otherwise.
+    var account: ClaudeProfile = .standard()
     /// Called when the sheet closes, signed in or not.
     let done: () -> Void
     @State private var terminal: SignInTerminal?
@@ -18,8 +18,8 @@ struct ClaudeSignInSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SheetHeader(
-                title: account.isMain ? "Sign in to Claude Code" : "Sign in to \(account.name)",
-                detail: account.isMain
+                title: account.isStandard ? "Sign in to Claude Code" : "Sign in to \(account.name)",
+                detail: account.isStandard
                     ? "Claude Code opens your browser to sign in. If it asks how you want to sign in, choose with the arrow keys and press Return. Workbench notices when you're done."
                     : "Claude Code opens your browser to sign in. If your browser is signed in to a different Claude account, switch to the right one there first. Workbench notices when you're done.")
             Group {
@@ -89,7 +89,7 @@ final class SignInTerminal {
 
     /// With `signingOutFirst`, signs out of whatever account the folder has
     /// before signing in, for trying again with a different one.
-    init(account: ClaudeProfile = .main(), signingOutFirst: Bool = false) {
+    init(account: ClaudeProfile = .standard(), signingOutFirst: Bool = false) {
         let claude = Tools.path("claude").map(ClaudeProfile.quote) ?? "claude"
         var launch = TerminalSurfaceView.Launch(workingDirectory: NSHomeDirectory())
         let prefix = account.shellPrefix

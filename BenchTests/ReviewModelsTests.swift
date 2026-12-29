@@ -58,15 +58,15 @@ struct ReviewModelsTests {
 
     @Test func aNamedModelIsTheOneRun() {
         let claude = ClaudeBackground()
-        #expect(claude.oneShot(instructions: "x", model: .named("opus"), profile: .main()).arguments.starts(with: ["-p", "--model", "opus"]))
-        #expect(claude.deepReview(instructions: "x", model: "sonnet", profile: .main())?.arguments.starts(with: ["-p", "--model", "sonnet"]) == true)
-        #expect(claude.deepReview(instructions: "x", model: nil, profile: .main())?.arguments.starts(with: ["-p", "--model", "fable"]) == true)
+        #expect(claude.oneShot(instructions: "x", model: .named("opus"), profile: .standard()).arguments.starts(with: ["-p", "--model", "opus"]))
+        #expect(claude.deepReview(instructions: "x", model: "sonnet", profile: .standard())?.arguments.starts(with: ["-p", "--model", "sonnet"]) == true)
+        #expect(claude.deepReview(instructions: "x", model: nil, profile: .standard())?.arguments.starts(with: ["-p", "--model", "fable"]) == true)
         let codex = CodexBackground()
-        let quick = codex.oneShot(instructions: "x", model: .named("gpt-soul"), profile: .main())
+        let quick = codex.oneShot(instructions: "x", model: .named("gpt-soul"), profile: .standard())
         #expect(quick.arguments.contains("gpt-soul") && quick.replyModel == "gpt-soul")
-        let deep = codex.deepReview(instructions: "x", model: "gpt-luna", profile: .main())
+        let deep = codex.deepReview(instructions: "x", model: "gpt-luna", profile: .standard())
         #expect(deep?.arguments.contains("gpt-luna") == true && deep?.replyModel == "gpt-luna")
-        let agy = AntigravityBackground().oneShot(instructions: "x", model: .named("gemini-4-neon"), profile: .main())
+        let agy = AntigravityBackground().oneShot(instructions: "x", model: .named("gemini-4-neon"), profile: .standard())
         #expect(agy.arguments.suffix(2) == ["--model", "gemini-4-neon"])
     }
 
