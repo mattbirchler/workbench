@@ -38,6 +38,9 @@ public final class CompanionClient {
     /// Each watched session's `/btw` side question, while one is showing.
     public private(set) var sideQuestions: [UUID: SideQuestion] = [:]
     @ObservationIgnored private var dismissedSideQuestions: Set<UUID> = []
+    /// Each watched session's terminal screen, once the Mac has sent it.
+    public private(set) var terminalScreens: [UUID: TerminalScreen] = [:]
+    @ObservationIgnored private var watchedTerminals: Set<UUID> = []
     /// Whether each watched conversation goes back further than what's
     /// here, and whether the page before is on its way.
     public private(set) var earlierPages: [UUID: EarlierPages] = [:]
@@ -387,6 +390,8 @@ public final class CompanionClient {
         earlierPages = [:]
         sendProblems = [:]
         sideQuestions = [:]
+        terminalScreens = [:]
+        watchedTerminals = []
         fullImages = [:]
         fullImageOrder = []
         requestedImages = []
@@ -526,6 +531,34 @@ public final class CompanionClient {
         earlierPages[sessionID] = nil
         guard status == .connected else { return }
         send(.unwatchTranscript(sessionID: sessionID))
+    }
+
+    // MARK: Terminals
+
+    /// Whether this Mac shows its sessions' terminals, and takes keys for them.
+    public var canShowTerminals: Bool {
+        macFeatures.contains(CompanionFeature.terminal) && wantedFeatures.contains(CompanionFeature.terminal)
+    }
+
+    /// Follows a session's terminal until `unwatchTerminal`, across reconnects.
+    public func watchTerminal(sessionID: UUID) {
+        guard watchedTerminals.insert(sessionID).inserted, status == .connected, canShowTerminals else { return }
+        send(.watchTerminal(sessionID: sessionID))
+    }
+
+    public func unwatchTerminal(sessionID: UUID) {
+        watchedTerminals.remove(sessionID)
+        terminalScreens[sessionID] = nil
+        guard status == .connected, canShowTerminals else { return }
+        send(.unwatchTerminal(sessionID: sessionID))
+    }
+
+    /// Types or presses something in a watched terminal. Dropped while
+    /// there's no connection: keys that land later, on a screen you haven't
+    /// seen, could answer the wrong question.
+    public func sendTerminalInput(_ input: TerminalInput, sessionID: UUID) {
+        guard status == .connected, canShowTerminals, watchedTerminals.contains(sessionID) else { return }
+        send(.terminalInput(sessionID: sessionID, input: input))
     }
 
     public func reply(sessionID: UUID, text: String, attachments: [CompanionAttachment] = []) {
@@ -1199,6 +1232,9 @@ public final class CompanionClient {
             // Pick the open conversations back up after a reconnect.
             for sessionID in watched { send(.watchTranscript(sessionID: sessionID)) }
             sentWatches = watched
+            if canShowTerminals {
+                for sessionID in watchedTerminals { send(.watchTerminal(sessionID: sessionID)) }
+            }
             for projectID in watchedChanges { send(.watchChanges(projectID: projectID)) }
             if canBrowseFiles {
                 for projectID in fileWatchers.keys { send(.watchFiles(projectID: projectID)) }
@@ -1294,6 +1330,9 @@ public final class CompanionClient {
         case .sideQuestion(let sessionID, let question):
             if let question, dismissedSideQuestions.contains(question.id) { break }
             if sideQuestions[sessionID] != question { sideQuestions[sessionID] = question }
+        case .terminal(let sessionID, let update):
+            guard watchedTerminals.contains(sessionID), let screen = update.applied(to: terminalScreens[sessionID]) else { break }
+            terminalScreens[sessionID] = screen
         case .day(let day):
             if days[day.daysBack] != day { days[day.daysBack] = day }
         case .artifacts(let projectID, let links):

@@ -49,6 +49,7 @@ final class CompanionServer {
     @ObservationIgnored private var previousToken: String?
     @ObservationIgnored var clients: [ObjectIdentifier: Client] = [:]
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var terminalTimer: Timer?
     @ObservationIgnored var lastSnapshot: ProjectsSnapshot?
     /// What connected devices were last sent, at most a second old, or
     /// nil while nothing is connected.
@@ -106,6 +107,9 @@ final class CompanionServer {
         var watching: Set<UUID> = []
         /// Projects whose Changes screen this phone is showing.
         var watchingChanges: Set<UUID> = []
+        /// Sessions whose terminals it's showing, with the screen it was
+        /// last sent of each.
+        var watchingTerminals: [UUID: TerminalScreen?] = [:]
         /// File monitors this client is holding, by project.
         var watchingFiles: [UUID: FileListMonitor] = [:]
         /// The features it asked for, from the ones the welcome listed.
@@ -221,7 +225,7 @@ final class CompanionServer {
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
                            CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue, CompanionFeature.automations, CompanionFeature.pages,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay, CompanionFeature.fileParts]
+                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -476,6 +480,9 @@ final class CompanionServer {
         client.close()
         for monitor in client.watchingFiles.values { monitor.release() }
         client.watchingFiles = [:]
+        let terminals = Array(client.watchingTerminals.keys)
+        client.watchingTerminals = [:]
+        stoppedWatchingTerminals(terminals)
         sentFiles[ObjectIdentifier(client)] = nil
         sentRevisions[ObjectIdentifier(client)] = nil
         updateDevices()
@@ -593,6 +600,22 @@ final class CompanionServer {
             // The sidebar changes a moment later; don't make the phone wait a whole tick.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 MainActor.assumeIsolated { self?.tick() }
+            }
+        case .watchTerminal(let tabID):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.terminal) else { return }
+            client.watchingTerminals.updateValue(nil, forKey: tabID)
+            sendTerminals()
+            updateTerminalTimer()
+        case .unwatchTerminal(let tabID):
+            guard client.watchingTerminals.removeValue(forKey: tabID) != nil else { return }
+            stoppedWatchingTerminals([tabID])
+        case .terminalInput(let tabID, let input):
+            // Only a terminal it's showing: nobody types into one unseen.
+            guard client.isAuthorized, client.watchingTerminals.keys.contains(tabID) else { return }
+            snapshots.terminalInput(input, tabID: tabID)
+            // Show what the key did without waiting for the next look.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                MainActor.assumeIsolated { self?.sendTerminals() }
             }
         case .features(let wanted):
             guard client.isAuthorized else { return }
@@ -1283,6 +1306,48 @@ final class CompanionServer {
 
     private func broadcast(_ message: ServerMessage) {
         for client in clients.values where client.isAuthorized { send(message, to: client) }
+    }
+
+    // MARK: Terminals
+
+    /// Sends each client what changed in the terminals it's showing.
+    private func sendTerminals() {
+        let watched = clients.values.reduce(into: Set<UUID>()) { $0.formUnion($1.watchingTerminals.keys) }
+        for tabID in watched {
+            guard let screen = snapshots.terminalScreen(tabID: tabID) else { continue }
+            for client in clients.values {
+                guard let last = client.watchingTerminals[tabID], let update = screen.update(since: last) else { continue }
+                client.watchingTerminals.updateValue(screen, forKey: tabID)
+                send(.terminal(sessionID: tabID, update: update), to: client)
+            }
+        }
+    }
+
+    /// Puts terminals nobody on another device is looking at any more back
+    /// at their latest output, in case they were scrolled from there.
+    /// Workbench reads the agent's message box off the screen.
+    private func stoppedWatchingTerminals(_ tabIDs: [UUID]) {
+        for tabID in tabIDs where !clients.values.contains(where: { $0.watchingTerminals.keys.contains(tabID) }) {
+            snapshots.stoppedShowingTerminal(tabID: tabID)
+        }
+        updateTerminalTimer()
+    }
+
+    /// Looks at watched terminals four times a second, and not at all
+    /// while there are none.
+    private func updateTerminalTimer() {
+        guard clients.values.contains(where: { !$0.watchingTerminals.isEmpty }) else {
+            terminalTimer?.invalidate()
+            terminalTimer = nil
+            return
+        }
+        guard terminalTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendTerminals() }
+        }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
+        RunLoop.main.add(timer, forMode: .common)
+        terminalTimer = timer
     }
 
     // MARK: Updates

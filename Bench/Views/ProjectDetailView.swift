@@ -1081,7 +1081,7 @@ private struct TabMenu: View {
 /// Switches the Claude tab you're in between its terminal and the
 /// conversation. It sits at the end of the tab row. Drawn in SwiftUI: a segmented Picker is a real NSSegmentedControl,
 /// which fought the window over its width.
-private struct ChatToggle: View {
+struct ChatToggle: View {
     let showsChat: Bool
     let set: (Bool) -> Void
     @Namespace private var selection
