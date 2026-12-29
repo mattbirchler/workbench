@@ -24,7 +24,8 @@ struct CodexAccountsGroup: View {
 
     var body: some View {
         SettingsGroup(title: "Codex",
-                      footer: "Each Codex account is its own CODEX_HOME folder, with its own sign-in and past sessions. Workbench also finds folders like ~/.codex-work, and CODEX_HOME in your shell profile.") {
+                      footer: "Each Codex account is its own CODEX_HOME folder, with its own sign-in and past sessions. Workbench also finds folders like ~/.codex-work, and CODEX_HOME in your shell profile."
+                          + (accounts.hasSeveral ? " To remove your main account, make another one main first." : "")) {
             ForEach(Array(accounts.profiles.enumerated()), id: \.element.id) { index, profile in
                 CodexAccountRow(profile: profile, index: index, isNew: found.contains(profile.id),
                                 signIn: { signingIn = profile },
@@ -36,6 +37,8 @@ struct CodexAccountsGroup: View {
             HStack {
                 Button("Add Account…") { adding = true }
                 Spacer()
+                Button("Choose Folder…", action: chooseFolder)
+                    .help("Add a Codex folder yourself, or put back an account you removed")
                 if accounts.isScanning {
                     ProgressView().controlSize(.small)
                 } else {
@@ -65,6 +68,24 @@ struct CodexAccountsGroup: View {
             Button("Cancel", role: .cancel) { renaming = nil }
         }
     }
+
+    /// For a folder Workbench didn't find, or an account you removed.
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.showsHiddenFiles = true
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory())
+        panel.message = "Choose the folder CODEX_HOME is set to"
+        panel.prompt = "Add Account"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if url.standardizedFileURL.path == CodexProfile.defaultHome.standardizedFileURL.path {
+            // Always known: this only puts it back if it was removed.
+            accounts.restore(CodexProfile.standardID)
+        } else {
+            accounts.add(name: CodexAccounts.name(forFolder: url.path), folder: url.path, madeByWorkbench: false)
+        }
+    }
 }
 
 /// One Codex account: who it is, its plan, and how many projects use it.
@@ -78,13 +99,14 @@ private struct CodexAccountRow: View {
 
     var body: some View {
         let status = CodexAccounts.shared.status(of: profile.id)
+        let isMain = profile.id == CodexAccounts.shared.mainID
         HStack(spacing: 12) {
             AccountBadge(name: profile.name, index: index, size: 28)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(profile.name)
                         .font(.ui(size: 13, weight: .medium))
-                    if profile.isMain {
+                    if isMain {
                         Chip("Main")
                     }
                     if isNew {
@@ -103,15 +125,21 @@ private struct CodexAccountRow: View {
                 Button("Sign In", action: signIn)
             }
             Menu {
+                if !isMain {
+                    Button("Make Main Account") { CodexAccounts.shared.makeMain(profile.id) }
+                    Divider()
+                }
                 Button("Rename…", action: rename)
                 Button(status?.loggedIn == true ? "Sign In Again…" : "Sign In…", action: signIn)
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([profile.home])
                 }
-                if !profile.isMain {
+                if !profile.isStandard {
                     Button("Copy Terminal Command") {
                         Toasts.shared.copy(profile.shellPrefix + "codex", saying: "Command copied")
                     }
+                }
+                if !isMain {
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }
                 }
@@ -122,7 +150,7 @@ private struct CodexAccountRow: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("\(profile.name) Codex account actions")
-            .help(profile.isMain ? "Rename or sign in again" : "Rename, sign in again, or remove. Removing leaves the folder and sign-in in place.")
+            .help(isMain ? "Rename or sign in again" : "Make main, rename, sign in again, or remove. Removing leaves the folder and sign-in in place.")
         }
     }
 
@@ -132,7 +160,8 @@ private struct CodexAccountRow: View {
         alert.messageText = "Remove \(profile.name) from Workbench?"
         let projects = count == 0 ? "" : count == 1 ? "The project that uses it goes back to your main Codex account. "
             : "The \(count) projects that use it go back to your main Codex account. "
-        alert.informativeText = projects + "Its folder and sign-in stay on this Mac."
+        alert.informativeText = projects
+            + "Its open tabs and past conversations keep working, and its folder and sign-in stay on this Mac. To add it back, click Choose Folder and pick \(profile.displayFolder)."
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -169,7 +198,7 @@ struct CodexSignInSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(title: "Sign in to \(account.isMain ? "Codex" : account.name)",
+            SheetHeader(title: "Sign in to \(account.isStandard ? "Codex" : account.name)",
                         detail: "Codex opens your browser to sign in. If your browser is signed in to a different ChatGPT account, switch to the right one there first. Workbench notices when you're done.")
             Group {
                 if let terminal { SignInTerminalView(terminal: terminal) } else { Color.clear }
@@ -269,7 +298,7 @@ struct AddCodexAccountSheet: View {
             Toggle(isOn: $shares) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Share my Codex setup with it")
-                    Text("Your config.toml, AGENTS.md, prompts, skills, and rules are linked in from \(CodexProfile.main().displayFolder), so a change to one shows up in both.")
+                    Text("Your config.toml, AGENTS.md, prompts, skills, and rules are linked in from \(CodexProfile.standard().displayFolder), so a change to one shows up in both.")
                         .font(.ui(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -411,7 +440,7 @@ struct AddCodexAccountSheet: View {
                             HStack {
                                 Text(project.name)
                                 let current = store.codexAccountID(for: project.id)
-                                if current != CodexProfile.mainID {
+                                if current != accounts.mainID {
                                     Text("uses \(accounts.profile(current).name)")
                                         .foregroundStyle(.secondary)
                                 }

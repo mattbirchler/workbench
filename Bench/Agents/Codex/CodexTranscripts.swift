@@ -9,8 +9,9 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
     var agent: AgentID { .codex }
     var format: any TranscriptFormat { CodexTranscriptFormat() }
 
-    /// Where the main account keeps everything: `$CODEX_HOME`, or `~/.codex`.
-    static var home: URL { CodexProfile.defaultHome }
+    /// Where the main account keeps everything: `~/.codex` unless you
+    /// chose another main account.
+    static var home: URL { CodexAccounts.mainProfile.home }
 
     /// Each account's sessions folder, the main one first.
     static var sessionsFolders: [URL] { CodexAccounts.all.map(\.sessionsFolder) }
@@ -180,8 +181,8 @@ nonisolated struct CodexTranscripts: AgentTranscripts {
 
     // MARK: Past sessions
 
-    /// Codex has one sign-in, so its sessions are listed once, under the
-    /// main account, however many Claude accounts there are.
+    /// Codex has accounts of its own, so its sessions are listed once, under the
+    /// standard account, however many Claude accounts there are.
     func sessionFiles(forProject path: String, account: ClaudeProfile) -> [URL] {
         account.isStandard ? CodexSessionIndex.shared.files(in: path) : []
     }

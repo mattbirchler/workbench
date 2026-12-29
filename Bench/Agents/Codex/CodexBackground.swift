@@ -20,6 +20,7 @@ nonisolated struct CodexBackground: AgentBackground {
         }
         var command = BackgroundCommand(arguments: arguments + ["-c", "developer_instructions=" + tomlQuote(instructions), "-"])
         command.replyModel = named
+        Self.use(CodexAccounts.mainProfile, for: &command)
         return command
     }
 
@@ -34,6 +35,7 @@ nonisolated struct CodexBackground: AgentBackground {
         if let model { arguments += ["-m", model] }
         var command = BackgroundCommand(arguments: arguments + ["-c", "developer_instructions=" + tomlQuote(instructions), "-"])
         command.replyModel = model ?? "codex"
+        Self.use(CodexAccounts.mainProfile, for: &command)
         return command
     }
 
@@ -71,7 +73,16 @@ nonisolated struct CodexBackground: AgentBackground {
     func sideQuestion(_ prompt: String, sessionID: String, model: String?, profile: ClaudeProfile) -> BackgroundCommand {
         var arguments = ["exec", "fork", sessionID, "--ephemeral", "--json", "-c", #"sandbox_mode="read-only""#]
         if let model { arguments += ["-m", model] }
-        return BackgroundCommand(arguments: arguments + [prompt])
+        var command = BackgroundCommand(arguments: arguments + [prompt])
+        // Only the account the session is under can fork it.
+        let file = CodexSessionIndex.allFiles().first { CodexTranscripts.sessionID(of: $0) == sessionID }
+        Self.use(file.flatMap { CodexAccounts.profile(forSession: $0.path) } ?? CodexAccounts.mainProfile, for: &command)
+        return command
+    }
+
+    /// Runs a command as one of your Codex accounts.
+    static func use(_ account: CodexProfile, for command: inout BackgroundCommand) {
+        if account.folder != nil { command.environment["CODEX_HOME"] = account.home.path }
     }
 
     /// Codex gives each thing it says whole, not as it's written.
@@ -94,7 +105,7 @@ nonisolated struct CodexBackground: AgentBackground {
     /// `codex login status` says "Logged in using ChatGPT", "Logged in
     /// using an API key", or "Not logged in".
     func signInStatus(program path: String, folder: String?) -> ClaudeAccount.Status? {
-        guard let output = Tools.runInShell("\(shellQuote(path)) login status 2>&1", requireSuccess: false) else { return nil }
+        guard let output = Tools.runInShell("\(CodexAccounts.mainProfile.shellPrefix)\(shellQuote(path)) login status 2>&1", requireSuccess: false) else { return nil }
         return Self.status(from: output, plan: CodexPlanLimits.latest()?.plan)
     }
 
@@ -202,7 +213,7 @@ nonisolated enum CodexModelList {
     static var small: String? { models.first { $0.alias.contains("luna") }?.alias }
 
     private static func refresh() {
-        guard let output = Tools.runInShell("codex debug models 2>/dev/null", timeout: 20) else { return }
+        guard let output = Tools.runInShell("\(CodexAccounts.mainProfile.shellPrefix)codex debug models 2>/dev/null", timeout: 20) else { return }
         let found = parse(output)
         guard !found.isEmpty else { return }
         lock.lock()

@@ -12,8 +12,8 @@ import Synchronization
 /// `~/.claude`, leaves `CLAUDE_CONFIG_DIR` alone; every other one sets it.
 ///
 /// Which one is your main account is a separate choice, kept in
-/// `ClaudeAccountList`: any of them can be.
-nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
+/// `AccountList`: any of them can be.
+nonisolated struct ClaudeProfile: AccountProfile {
     /// The standard account, the one Claude Code uses without being told.
     static let standardID = UUID(uuidString: "00000000-0000-0000-0000-00000000C1A0")!
 
@@ -25,14 +25,6 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
     var folder: String?
     /// True when Workbench made the folder, rather than finding it.
     var madeByWorkbench: Bool?
-
-    /// True for the account in `~/.claude`. It says where the account's
-    /// files, sign-in, and saved numbers are, not whether it's your main one.
-    var isStandard: Bool { folder == nil }
-
-    /// What the standard account is called until you rename it or make
-    /// another account your main one.
-    static let standardName = "Main"
 
     static func standard(named name: String = standardName) -> ClaudeProfile {
         ClaudeProfile(id: standardID, name: name, folder: nil)
@@ -88,127 +80,6 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// The accounts and which is main, as saved in `claude-accounts.json`.
-///
-/// Taking an account off the list only stops Workbench offering it. It's
-/// remembered in `removed`, so the tabs and past conversations that ran
-/// under it still find their folder.
-nonisolated struct ClaudeAccountList: Codable, Equatable, Sendable {
-    /// The accounts to choose from: the standard one first unless it was
-    /// removed, then the rest in the order they were added.
-    private(set) var profiles: [ClaudeProfile] = [.standard()]
-    /// Folders you removed, so a scan doesn't add them back.
-    private(set) var ignored: [String] = []
-    /// Accounts found on this Mac since you last looked at the list.
-    var newlyFound: [UUID]?
-    /// Your main account. Nil in files from before it could be changed,
-    /// when it was always the standard one.
-    private var chosenMain: UUID?
-    private var removedProfiles: [ClaudeProfile]?
-
-    private enum CodingKeys: String, CodingKey {
-        case profiles, ignored, newlyFound
-        case chosenMain = "main"
-        case removedProfiles = "removed"
-    }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        profiles = try values.decode([ClaudeProfile].self, forKey: .profiles)
-        ignored = try values.decode([String].self, forKey: .ignored)
-        newlyFound = try values.decodeIfPresent([UUID].self, forKey: .newlyFound)
-        chosenMain = try values.decodeIfPresent(UUID.self, forKey: .chosenMain)
-        removedProfiles = try values.decodeIfPresent([ClaudeProfile].self, forKey: .removedProfiles)
-
-        // The standard account is always known, listed or removed, and
-        // there's always one account to be main.
-        let name = profiles.first(where: \.isStandard)?.name
-        profiles.removeAll(where: \.isStandard)
-        if let name {
-            removedProfiles?.removeAll(where: \.isStandard)
-            profiles.insert(.standard(named: name), at: 0)
-        } else if profiles.isEmpty || !removed.contains(where: \.isStandard) {
-            restore(ClaudeProfile.standardID)
-        }
-        newlyFound = newlyFound?.filter { id in profiles.contains { $0.id == id } }
-    }
-
-    /// Accounts you took off the list.
-    var removed: [ClaudeProfile] { removedProfiles ?? [] }
-    /// Every account whose conversations Workbench reads.
-    var known: [ClaudeProfile] { profiles + removed }
-
-    /// The account projects use unless they pick another.
-    var main: ClaudeProfile {
-        profiles.first { $0.id == chosenMain } ?? profiles.first(where: \.isStandard) ?? profiles[0]
-    }
-
-    /// The account with this id if it can be picked, or the main one.
-    func offered(_ id: UUID?) -> ClaudeProfile {
-        profiles.first { $0.id == id } ?? main
-    }
-
-    /// The account with this id, even one you removed, or the main one.
-    func profile(_ id: UUID?) -> ClaudeProfile {
-        known.first { $0.id == id } ?? main
-    }
-
-    /// The account a tab's sessions are under. A tab from before tabs kept
-    /// their account, or whose account is long gone, ran under the standard
-    /// one, whichever is main now.
-    func profile(ofTab tabAccount: UUID?, project: UUID?) -> ClaudeProfile {
-        let id = tabAccount ?? project
-        return known.first { $0.id == id } ?? known.first(where: \.isStandard) ?? main
-    }
-
-    mutating func add(_ profile: ClaudeProfile) {
-        profiles.append(profile)
-        if let folder = profile.folder { ignored.removeAll { $0 == folder } }
-    }
-
-    mutating func rename(_ id: UUID, to name: String) {
-        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
-        profiles[index].name = name
-    }
-
-    /// Makes an account the one projects use unless they pick another.
-    mutating func makeMain(_ id: UUID) {
-        guard profiles.contains(where: { $0.id == id }) else { return }
-        chosenMain = id
-        // An account called "Main" that isn't would only confuse.
-        if id != ClaudeProfile.standardID,
-           let index = profiles.firstIndex(where: { $0.isStandard && $0.name == ClaudeProfile.standardName }) {
-            profiles[index].name = "Account 1"
-        }
-    }
-
-    /// Takes an account off the list. The main one stays: make another main
-    /// first. Returns whether it was removed.
-    @discardableResult
-    mutating func remove(_ id: UUID) -> Bool {
-        guard id != main.id, let index = profiles.firstIndex(where: { $0.id == id }) else { return false }
-        let profile = profiles.remove(at: index)
-        removedProfiles = removed.filter { $0.id != id } + [profile]
-        if let folder = profile.folder, !ignored.contains(folder) { ignored.append(folder) }
-        newlyFound?.removeAll { $0 == id }
-        return true
-    }
-
-    /// Puts an account you removed back. The standard one can always be.
-    mutating func restore(_ id: UUID) {
-        guard !profiles.contains(where: { $0.id == id }) else { return }
-        let saved = removed.first { $0.id == id }
-        removedProfiles?.removeAll { $0.id == id }
-        if id == ClaudeProfile.standardID {
-            profiles.insert(saved ?? .standard(), at: 0)
-        } else if let saved {
-            add(saved)
-        }
-    }
-}
-
 /// The Claude accounts Workbench knows: the one in `~/.claude`, plus any
 /// others it found on this Mac or you added. One is your main account, and
 /// each project can pick another.
@@ -216,7 +87,7 @@ nonisolated struct ClaudeAccountList: Codable, Equatable, Sendable {
 final class ClaudeAccounts {
     static let shared = ClaudeAccounts()
 
-    private var list: ClaudeAccountList
+    private var list: AccountList<ClaudeProfile>
 
     /// The accounts to choose from, in the order they were added.
     var profiles: [ClaudeProfile] { list.profiles }
@@ -244,11 +115,11 @@ final class ClaudeAccounts {
         Self.publish(list)
     }
 
-    nonisolated private static func load() -> ClaudeAccountList {
-        guard let data = try? Data(contentsOf: file) else { return ClaudeAccountList() }
-        if let saved = try? JSONDecoder().decode(ClaudeAccountList.self, from: data) { return saved }
+    nonisolated private static func load() -> AccountList<ClaudeProfile> {
+        guard let data = try? Data(contentsOf: file) else { return AccountList<ClaudeProfile>() }
+        if let saved = try? JSONDecoder().decode(AccountList<ClaudeProfile>.self, from: data) { return saved }
         BenchPaths.setAside(file)
-        return ClaudeAccountList()
+        return AccountList<ClaudeProfile>()
     }
 
     /// The account projects use unless they pick another.
@@ -392,7 +263,7 @@ final class ClaudeAccounts {
     /// that no project is behind.
     nonisolated static var mainProfile: ClaudeProfile { snapshot.withLock { $0.main } }
 
-    private static func publish(_ list: ClaudeAccountList) {
+    private static func publish(_ list: AccountList<ClaudeProfile>) {
         snapshot.withLock { $0 = list }
     }
 

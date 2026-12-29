@@ -1137,6 +1137,7 @@ final class AppStore {
         if opensClaude {
             var tab = Self.claudeTab()
             tab.claudeAccountID = ClaudeAccounts.shared.mainID
+            tab.codexAccountID = CodexAccounts.shared.mainID
             project.tabs = [tab]
             project.selectedTabID = tab.id
         }
@@ -1416,16 +1417,16 @@ final class AppStore {
     /// its Claude account.
     func codexAccountID(for projectID: UUID) -> UUID {
         let accounts = CodexAccounts.shared
-        guard let project = project(projectID) else { return CodexProfile.mainID }
+        guard let project = project(projectID) else { return accounts.mainID }
         let chosen = project.codexAccountID ?? project.parentID.flatMap { self.project($0)?.codexAccountID }
-        return accounts.profile(chosen).id
+        return accounts.offered(chosen).id
     }
 
     /// Picks the account a project's new Codex tabs use. Tabs already open
     /// keep theirs.
     func setCodexAccount(_ accountID: UUID, for projectID: UUID) {
         guard let project = project(projectID) else { return }
-        let inherited = project.parentID.map { codexAccountID(for: $0) } ?? CodexProfile.mainID
+        let inherited = project.parentID.map { codexAccountID(for: $0) } ?? CodexAccounts.shared.mainID
         let value: UUID? = accountID == inherited ? nil : accountID
         guard project.codexAccountID != value else { return }
         update(projectID) { $0.codexAccountID = value }
@@ -1813,7 +1814,8 @@ final class AppStore {
         startPages[projectID] = nil
         var shell = TabRecord(kind: .shell)
         shell.claudeAccountID = newAccountID(tab.claudeAccountID, for: projectID)
-        shell.codexAccountID = tab.codexAccountID ?? codexAccountID(for: projectID)
+        let codexAccount = CodexAccounts.shared.profiles.first { $0.id == tab.codexAccountID }
+        shell.codexAccountID = codexAccount?.id ?? codexAccountID(for: projectID)
         update(projectID) { project in
             let index = project.tabs.firstIndex { $0.id == tabID } ?? project.tabs.endIndex - 1
             project.tabs.insert(shell, at: index + 1)

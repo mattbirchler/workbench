@@ -155,7 +155,7 @@ final class TerminalSession: TerminalSurfaceDelegate {
         agent = isAgent ? tab.provider ?? Agents.standard : nil
         var launch = TerminalSurfaceView.Launch(workingDirectory: project.path)
         let account = ClaudeAccounts.shared.profile(of: tab, in: project)
-        let codexAccount = CodexAccounts.shared.profile(tab.codexAccountID ?? project.codexAccountID)
+        let codexAccount = CodexAccounts.shared.profile(of: tab, in: project)
         // Local Claude tabs go through the keeper, when it's on, so they
         // keep running while Workbench restarts.
         // The keeper ends itself once it has nothing to keep, so make sure

@@ -9,15 +9,15 @@ struct ClaudeAccountListTests {
     private let side = ClaudeProfile(id: UUID(), name: "Side", folder: "/tmp/me/.claude-side")
     private let standard = ClaudeProfile.standardID
 
-    private func list() -> ClaudeAccountList {
-        var list = ClaudeAccountList()
+    private func list() -> AccountList<ClaudeProfile> {
+        var list = AccountList<ClaudeProfile>()
         list.add(work)
         list.add(side)
         return list
     }
 
-    private func reloaded(_ list: ClaudeAccountList) throws -> ClaudeAccountList {
-        try JSONDecoder().decode(ClaudeAccountList.self, from: JSONEncoder().encode(list))
+    private func reloaded(_ list: AccountList<ClaudeProfile>) throws -> AccountList<ClaudeProfile> {
+        try JSONDecoder().decode(AccountList<ClaudeProfile>.self, from: JSONEncoder().encode(list))
     }
 
     @Test func aFileFromBeforeKeepsItsAccounts() throws {
@@ -26,7 +26,7 @@ struct ClaudeAccountListTests {
                      {"id":"\(work.id.uuidString)","name":"Work","folder":"/tmp/me/.claude-work","madeByWorkbench":true}],
          "ignored":["/tmp/me/.claude-old"],"newlyFound":["\(work.id.uuidString)"]}
         """
-        let list = try JSONDecoder().decode(ClaudeAccountList.self, from: Data(json.utf8))
+        let list = try JSONDecoder().decode(AccountList<ClaudeProfile>.self, from: Data(json.utf8))
         #expect(list.main.id == standard)
         #expect(list.profiles.map(\.name) == ["Personal", "Work"])
         #expect(list.ignored == ["/tmp/me/.claude-old"])
@@ -111,7 +111,7 @@ struct ClaudeAccountListTests {
     }
 
     @Test func aFileWithNoAccountsStillHasOne() throws {
-        let list = try JSONDecoder().decode(ClaudeAccountList.self, from: Data(#"{"profiles":[],"ignored":[]}"#.utf8))
+        let list = try JSONDecoder().decode(AccountList<ClaudeProfile>.self, from: Data(#"{"profiles":[],"ignored":[]}"#.utf8))
         #expect(list.profiles.map(\.id) == [standard])
         #expect(list.main.id == standard)
     }
