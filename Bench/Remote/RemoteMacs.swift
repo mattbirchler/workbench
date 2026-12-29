@@ -185,7 +185,7 @@ final class RemoteMacs {
     private func connect(_ mac: Mac) {
         let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac",
                                      features: [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.sendTasks, CompanionFeature.shortcuts,
-                                                CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay,
+                                                CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.commands, CompanionFeature.sideQuestions, CompanionFeature.relay,
                                                 CompanionFeature.automations, CompanionFeature.pages, CompanionFeature.planUsage, CompanionFeature.terminal])
         clients[mac.host] = client
         let host = mac.host

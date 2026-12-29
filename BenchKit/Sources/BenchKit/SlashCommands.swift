@@ -91,8 +91,9 @@ public struct SlashCommand: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// What the Mac's own chat does with one of Claude Code's commands that
-/// would otherwise need its terminal. Other devices still leave these
-/// out: what makes them work is on the Mac the session runs on.
+/// would otherwise need its terminal. Other devices do the ones they can
+/// (`SlashCommand.inChat(handling:)`): some only work on the Mac the
+/// session runs on.
 public enum ChatCommand: Equatable, Sendable {
     /// Sent as typed. Claude Code prints its answer rather than opening
     /// anything, and the chat shows what it printed.
@@ -150,7 +151,13 @@ public extension SlashCommand {
     /// The command as the Mac's own chat offers it: not marked for the
     /// terminal when the chat handles it.
     var inLocalChat: SlashCommand {
-        guard opensInTerminal, chatCommand != nil else { return self }
+        inChat { _ in true }
+    }
+
+    /// The command as a chat that handles only some of them offers it, as
+    /// one for a session on another Mac does.
+    func inChat(handling handles: (ChatCommand) -> Bool) -> SlashCommand {
+        guard opensInTerminal, let chatCommand, handles(chatCommand) else { return self }
         var copy = self
         copy.opensInTerminal = false
         return copy
