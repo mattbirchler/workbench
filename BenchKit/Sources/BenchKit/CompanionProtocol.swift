@@ -97,6 +97,10 @@ public enum CompanionFeature {
     /// Files a part at a time (`ClientMessage.readFilePart`), so a video
     /// can play without all of it being sent first.
     public static let fileParts = "fileParts"
+    /// A session's terminal as it looks on the Mac, kept up to date while
+    /// watched (`ClientMessage.watchTerminal`), with keys pressed in it
+    /// from here (`ClientMessage.terminalInput`).
+    public static let terminal = "terminal"
 }
 
 /// A terminal theme's two main colors, which the rest of a theme is built
@@ -965,6 +969,12 @@ public enum ClientMessage: Codable, Sendable {
     /// One of the pages an agent made as a file in this project, by its
     /// `ArtifactLink` address. Needs the artifactPages feature.
     case artifactPage(projectID: UUID, url: String)
+    /// Start and stop following a session's terminal screen
+    /// (`ServerMessage.terminal`). From Macs with the terminal feature.
+    case watchTerminal(sessionID: UUID)
+    case unwatchTerminal(sessionID: UUID)
+    /// Something typed, pasted, pressed or scrolled in a watched terminal.
+    case terminalInput(sessionID: UUID, input: TerminalInput)
 }
 
 /// Mac to phone.
@@ -1070,6 +1080,9 @@ public enum ServerMessage: Codable, Sendable {
     case pages([PageActivity])
     /// The page asked for with `ClientMessage.artifactPage`.
     case artifactPage(projectID: UUID, page: ArtifactPage)
+    /// A watched terminal's screen: all of it at first, then the rows that
+    /// changed.
+    case terminal(sessionID: UUID, update: TerminalScreenUpdate)
 }
 
 /// A past conversation, as Bench's Past Sessions popover lists it.

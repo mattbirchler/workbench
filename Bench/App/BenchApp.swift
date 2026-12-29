@@ -809,12 +809,12 @@ struct BenchCommands: Commands {
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(actions.pullRequestURL(in: pullRequests, macs: macs) == nil)
             Button {
-                actions.toggleChat()
+                actions.toggleChat(macs: macs)
             } label: {
-                ChatMenuTitle(store: store)
+                ChatMenuTitle(actions: actions, macs: macs)
             }
             .keyboardShortcut("t", modifiers: [.command, .option])
-            .disabled(!actions.canToggleChat)
+            .disabled(!actions.canToggleChat(macs: macs))
             // Works from the terminal too, where it turns the chat on to
             // take the cursor.
             Button("Focus Message Box") { actions.focusComposer(macs: macs) }
@@ -926,10 +926,11 @@ private struct PaneCommands: View {
 }
 
 private struct ChatMenuTitle: View {
-    let store: AppStore
+    let actions: AppActions
+    let macs: RemoteMacs
 
     var body: some View {
-        Text(store.frontProject?.selectedTab?.showsChat == true ? "Show Terminal" : "Show as Chat")
+        Text(actions.showsChat(macs: macs) ? "Show Terminal" : "Show as Chat")
     }
 }
 
