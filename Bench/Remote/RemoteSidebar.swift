@@ -748,6 +748,16 @@ struct RemoteScreenshotHooks: View {
                 store.showsAutomations = true
             case "claude":
                 client.newClaudeTab(projectID: project.id, prompt: nil)
+            case "terminal":
+                Task {
+                    for _ in 0..<120 {
+                        if let session = client.snapshot?.projects.first(where: { $0.id == project.id })?.sessions.first {
+                            macs.setShowsTerminal(true, sessionID: session.id)
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
             case "diff":
                 client.watchChanges(projectID: project.id)
                 Task {

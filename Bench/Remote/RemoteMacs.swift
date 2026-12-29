@@ -35,6 +35,8 @@ final class RemoteMacs {
     @ObservationIgnored private var clients: [String: CompanionClient] = [:]
     /// Which tab is open in each remote project, by `key(host:projectID:)`.
     var openTabs: [String: RemoteTab] = [:]
+    /// Sessions shown as their terminal rather than a chat.
+    var terminalSessions: Set<UUID> = []
     /// Diff tabs open in each remote project.
     var diffTabs: [String: [FileChange]] = [:]
     /// File tabs open in each remote project, by path.
@@ -168,7 +170,7 @@ final class RemoteMacs {
         let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac",
                                      features: [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.sendTasks, CompanionFeature.shortcuts,
                                                 CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay,
-                                                CompanionFeature.automations, CompanionFeature.pages, CompanionFeature.planUsage])
+                                                CompanionFeature.automations, CompanionFeature.pages, CompanionFeature.planUsage, CompanionFeature.terminal])
         clients[mac.host] = client
         let host = mac.host
         client.onFileSaved = { projectID, path, problem in
@@ -232,6 +234,17 @@ final class RemoteMacs {
     }
 
     // MARK: Tabs
+
+    /// Whether a session is on screen as its terminal. A Mac with an older
+    /// Workbench has no terminal to show, so its sessions stay chats.
+    func showsTerminal(_ sessionID: UUID, on host: String) -> Bool {
+        terminalSessions.contains(sessionID) && clients[host]?.canShowTerminals == true
+    }
+
+    func setShowsTerminal(_ shows: Bool, sessionID: UUID) {
+        Analytics.capture(.tabViewSwitched, ["to": shows ? "terminal" : "chat"])
+        if shows { terminalSessions.insert(sessionID) } else { terminalSessions.remove(sessionID) }
+    }
 
     func openDiff(host: String, projectID: UUID, change: FileChange) {
         let key = Self.key(host: host, projectID: projectID)

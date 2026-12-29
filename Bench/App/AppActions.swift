@@ -144,18 +144,40 @@ struct AppActions {
         return (project, tab)
     }
 
+    /// The session on another Mac that ⌥⌘T flips: the one on screen, when
+    /// that Mac can show its terminal.
+    private func remoteToggle(macs: RemoteMacs?) -> (host: String, session: UUID)? {
+        guard let macs, let host = store.frontRemote?.host, macs.client(for: host)?.canShowTerminals == true,
+              case .remote(let session) = composerTarget(macs: macs) else { return nil }
+        return (host, session)
+    }
+
     /// Flips the current Claude tab between its terminal and the chat.
-    func toggleChat() {
-        guard let (project, tab) = chatToggleTab else { return }
+    func toggleChat(macs: RemoteMacs? = nil) {
         // From the keyboard, so it changes at once: no fade to wait out.
         var instant = Transaction()
         instant.disablesAnimations = true
+        if let macs, let (host, session) = remoteToggle(macs: macs) {
+            withTransaction(instant) {
+                macs.setShowsTerminal(!macs.showsTerminal(session, on: host), sessionID: session)
+            }
+            return
+        }
+        guard let (project, tab) = chatToggleTab else { return }
         withTransaction(instant) {
             store.setShowsChat(tab.showsChat != true, tab: tab.id, in: project.id)
         }
     }
 
-    var canToggleChat: Bool { chatToggleTab != nil }
+    var canToggleChat: Bool { canToggleChat(macs: nil) }
+
+    func canToggleChat(macs: RemoteMacs?) -> Bool { chatToggleTab != nil || remoteToggle(macs: macs) != nil }
+
+    /// Whether the tab ⌥⌘T flips is a chat now.
+    func showsChat(macs: RemoteMacs) -> Bool {
+        if let (host, session) = remoteToggle(macs: macs) { return !macs.showsTerminal(session, on: host) }
+        return store.frontProject?.selectedTab?.showsChat == true
+    }
 
     /// Where ⌘I puts the cursor: a Claude tab of the project on screen, or
     /// a chat on another Mac.
@@ -211,6 +233,10 @@ struct AppActions {
     func focusComposer(macs: RemoteMacs) {
         switch composerTarget(macs: macs) {
         case .remote(let session):
+            if let host = store.frontRemote?.host, macs.showsTerminal(session, on: host) {
+                toggleChat(macs: macs)
+                return
+            }
             NotificationCenter.default.post(name: .focusComposer, object: nil, userInfo: [ComposerFocus.tabsKey: [session]])
         case .local(let project, let tab):
             if project.selectedTab?.id != tab.id {
