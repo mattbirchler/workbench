@@ -32,16 +32,32 @@ struct RepoMonitorTests {
         return monitor.revision
     }
 
+    /// Waits until the monitor has had nothing to do for two seconds' worth
+    /// of looks in a row. With the whole suite running at once, the file
+    /// watch can report the repo being set up long after the first refresh.
+    /// Counts looks rather than time, so a stalled main thread isn't quiet.
+    private func settle(_ monitor: RepoMonitor) async {
+        let deadline = Date().addingTimeInterval(120)
+        var quiet = 0
+        var last = (monitor.revision, monitor.lastRefresh)
+        while quiet < 40, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+            let now = (monitor.revision, monitor.lastRefresh)
+            quiet = !monitor.isRefreshing && now == last ? quiet + 1 : 0
+            last = now
+        }
+        #expect(quiet == 40, "The monitor never went quiet")
+    }
+
     @Test func ignoredFilesDontRefreshButAChangedFileWrittenAgainDoes() async throws {
         let root = try repo()
         let monitor = RepoMonitor(project: Project(path: root.path))
         monitor.startWatching()
         defer { monitor.stopWatching() }
-        let first = await revision(of: monitor, after: 0, within: 30)
+        let first = await revision(of: monitor, after: 0, within: 120)
         #expect(first >= 1)
         #expect(monitor.snapshot?.unstaged.map(\.path) == ["a.txt"])
-        // Let the watch settle after the first look.
-        try await Task.sleep(for: .seconds(1))
+        await settle(monitor)
         let settled = monitor.revision
         let refreshedAt = monitor.lastRefresh
 
@@ -53,7 +69,7 @@ struct RepoMonitorTests {
 
         // Same line counts as before, but a different diff.
         try "one\nTOO\n".write(to: root.appendingPathComponent("a.txt"), atomically: false, encoding: .utf8)
-        #expect(await revision(of: monitor, after: settled, within: 5) > settled)
+        #expect(await revision(of: monitor, after: settled, within: 60) > settled)
     }
 
     private func git(_ args: String..., in folder: URL) throws {
