@@ -6,6 +6,7 @@ import SwiftUI
 /// settings there copies.
 struct AddMacSheet: View {
     @Environment(RemoteMacs.self) private var macs
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var problem: String?
@@ -92,6 +93,11 @@ struct AddMacSheet: View {
 
     private func add(_ info: PairingInfo) {
         macs.add(info)
+        // A Mac paired again under a new address: the sidebar follows it there.
+        if let shown = store.sidebarHost, macs.client(for: shown) == nil {
+            if store.selectedRemote?.host == shown { store.selectedRemote = nil }
+            store.sidebarHost = info.host
+        }
         dismiss()
     }
 
