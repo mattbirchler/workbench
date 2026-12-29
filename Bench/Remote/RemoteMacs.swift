@@ -168,7 +168,7 @@ final class RemoteMacs {
         let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac",
                                      features: [CompanionFeature.turnTimes, CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.editQueue, CompanionFeature.agents, CompanionFeature.sendNow, CompanionFeature.placement, CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.sendTasks, CompanionFeature.shortcuts,
                                                 CompanionFeature.imagePreviews, CompanionFeature.keepalive, CompanionFeature.sideQuestions, CompanionFeature.relay,
-                                                CompanionFeature.automations, CompanionFeature.pages])
+                                                CompanionFeature.automations, CompanionFeature.pages, CompanionFeature.planUsage])
         clients[mac.host] = client
         let host = mac.host
         client.onFileSaved = { projectID, path, problem in
