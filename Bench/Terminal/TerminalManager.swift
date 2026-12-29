@@ -1541,6 +1541,33 @@ final class TerminalManager {
         return nil
     }
 
+    /// Types a message from another device, where the terminal can't be
+    /// seen: gets a panel that's in the way closed first, and says so when
+    /// the message was a command that only answers in the terminal.
+    func remoteReply(_ text: String, images: [Data] = [], tabID: UUID) async -> String? {
+        let command = SlashCommand.name(inMessage: text)
+        // Only Claude Code's panels can be read off the screen and closed.
+        // The other agents' commands that need the terminal aren't sent.
+        if let command, let agent = sessions[tabID]?.agent, agent.id != AgentID.standard,
+           agent.slashCommands(forProject: projectPath(forTab: tabID) ?? "")
+               .contains(where: { $0.name == command && $0.source == .builtIn && $0.opensInTerminal }) {
+            return "/\(command) only shows in \(agent.wording.name)'s terminal, which you can't see from here, so it wasn't sent."
+        }
+        let panels = panels(tabID: tabID)
+        if companionReplyProblem(tabID: tabID) == nil, let problem = await panels?.makeWay(agent: words(tabID).name) { return problem }
+        if let problem = companionReply(text, images: images, tabID: tabID) { return problem }
+        guard let command else { return nil }
+        return await panels?.problem(after: command)
+    }
+
+    private func panels(tabID: UUID) -> TerminalPanels? {
+        guard let session = sessions[tabID], let driver = session.agent?.driver else { return nil }
+        return TerminalPanels(driver: driver,
+                              screen: { [weak session] in session?.view.visibleText() },
+                              isAsking: { [weak session] in session?.claudeState == .waiting },
+                              press: { [weak session] in session?.view.press($0) })
+    }
+
     /// When a kept tab's relay ends because its keeper went away, starts
     /// the tab again in place, instead of closing it as when Claude and the
     /// shell exit. Claude resumes its conversation. False if the keeper

@@ -89,7 +89,7 @@ public final class HostServer {
         CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.sendNow,
         CompanionFeature.placement, CompanionFeature.paging, CompanionFeature.keepalive, CompanionFeature.turnTimes,
         CompanionFeature.relay, CompanionFeature.addProject, CompanionFeature.agentLifecycle,
-        CompanionFeature.headless,
+        CompanionFeature.headless, CompanionFeature.commands,
     ]
 
     /// How many messages open a conversation, and each earlier page.
@@ -113,7 +113,7 @@ public final class HostServer {
     private var clients: [ObjectIdentifier: HostClient] = [:]
     private var lastSnapshot: ProjectsSnapshot?
     private var timer: DispatchSourceTimer?
-    private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true))
+    private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true))
     private let claudeProjects: URL
 
     public init(store: HostStore, sessions: HostSessions, pairing: HostPairing, name: String, version: String) {
@@ -253,9 +253,9 @@ public final class HostServer {
             client.watching.remove(tabID)
             transcripts.forget(except: watchedTabs)
         case .reply(let tabID, let text):
-            sent(sessions.reply(text, tabID: tabID), tabID, to: client)
+            reply(text, images: [], tabID: tabID, from: client)
         case .replyWithAttachments(let tabID, let text, let attachments):
-            sent(sessions.reply(text, images: attachments.map(\.data), tabID: tabID), tabID, to: client)
+            reply(text, images: attachments.map(\.data), tabID: tabID, from: client)
         case .answer(let tabID, let allow):
             sent(sessions.answer(allow: allow, tabID: tabID), tabID, to: client)
         case .answerQuestions(let tabID, let answers):
@@ -353,6 +353,16 @@ public final class HostServer {
     /// What a server says about a project's changes until it reads git.
     static let noChanges = ChangesSnapshot(branch: nil, baseRef: nil, staged: [], unstaged: [], againstBase: [], commits: [],
                                            isRepository: false, error: "Changes aren't shown for a Workbench server yet.")
+
+    /// Types a device's message, and tells it how that went.
+    private func reply(_ text: String, images: [Data], tabID: UUID, from client: HostClient) {
+        Task { @MainActor [weak self, weak client] in
+            guard let self else { return }
+            let problem = await self.sessions.remoteReply(text, images: images, tabID: tabID)
+            guard let client else { return }
+            self.sent(problem, tabID, to: client)
+        }
+    }
 
     private func sent(_ problem: String?, _ tabID: UUID, to client: HostClient) {
         send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
@@ -489,6 +499,7 @@ public final class HostServer {
         var hasMore = hasMore
         // Results only go to clients that asked for them.
         if !client.features.contains(CompanionFeature.results) { fitted.removeAll { $0.resultOf != nil } }
+        if !client.features.contains(CompanionFeature.commands) { fitted.removeAll { $0.command != nil } }
         if replaces {
             if client.features.contains(CompanionFeature.paging) {
                 if fitted.count > Self.pageSize {
