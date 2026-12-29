@@ -79,11 +79,13 @@ struct CodexAccountsGroup: View {
         panel.message = "Choose the folder CODEX_HOME is set to"
         panel.prompt = "Add Account"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if url.standardizedFileURL.path == CodexProfile.defaultHome.standardizedFileURL.path {
+        // Written the way a scan writes it, so it's never listed twice.
+        let folder = url.standardizedFileURL.path
+        if folder == CodexProfile.defaultHome.standardizedFileURL.path {
             // Always known: this only puts it back if it was removed.
             accounts.restore(CodexProfile.standardID)
         } else {
-            accounts.add(name: CodexAccounts.name(forFolder: url.path), folder: url.path, madeByWorkbench: false)
+            accounts.add(name: CodexAccounts.name(forFolder: folder), folder: folder, madeByWorkbench: false)
         }
     }
 }
