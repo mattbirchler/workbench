@@ -1,9 +1,9 @@
-Videos, audio, PDFs, and SVGs from your Mac now open right in the app.
+Changes has a new look, and the message box stays where you can reach it.
 
-• Open a video or audio file from a project and it plays right from your Mac. PDFs and SVGs open too, and images fit the screen instead of spilling off it.
-• Changes starts with where your branch stands and how much changed, so you can tell at a glance what's next.
-• Tap Pull to have your agent grab new commits.
-• Lockfiles, snapshots, and other generated files get their own count, so a small change looks small.
-• Automations show the model and effort level you picked for them.
-
-Playing files needs Workbench 0.18 or later on your Mac. If you're away from home without Tailscale, videos, audio, and PDFs max out at 1 MB.
+• Changes now opens on a summary: what got done, how much changed, and what's next. Commit, push, open a PR, or merge right from there.
+• Want the full file list back? It's in Settings, under Code Changes.
+• The message box stays above the keyboard, so you can always hit send. The big empty gap under your text on iPhone Duo is gone, too.
+• Headers are shorter, so there's more room for your chats.
+• New agents branch off their project in the list.
+• Type /usage in a chat to see your plan limits.
+• Switching between light and dark sweeps across the screen.
