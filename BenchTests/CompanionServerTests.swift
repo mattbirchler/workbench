@@ -232,6 +232,54 @@ struct CompanionServerTests {
         #expect(some == [projectID: icon])
     }
 
+    /// Messages are compressed for a device that says it can read them,
+    /// from the first list on, and arrive in the order they were sent.
+    @Test func bigMessagesAreCompressedForThoseThatCanReadThem() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let projects = (0..<20).map { #"{"id":"\#(UUID().uuidString)","path":"\#(folder.path)/\#($0)","tabs":[]}"# }
+        let state = folder.appendingPathComponent("state.json")
+        try Data(#"{"projects":[\#(projects.joined(separator: ","))],"pins":[],"groups":[]}"#.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+
+        for accepts in [nil, [CompanionFeature.deflate]] {
+            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+            task.resume()
+            defer { task.cancel(with: .normalClosure, reason: nil) }
+            try await send(.hello(token: "pairing-code", device: "Phone", accepts: accepts), over: task)
+            try await send(.ping, over: task)
+            var order: [String] = [], packed = false
+            while order.last != "pong", order.count < 10 {
+                guard case .data(let frame) = try await task.receive() else { continue }
+                let message = try CompanionCoding.decoder.decode(ServerMessage.self, from: try #require(PackedFrame.unpack(frame)))
+                switch message {
+                case .welcome: order.append("welcome")
+                case .icons: order.append("icons")
+                case .projects(let list) where order.last != "projects":
+                    order.append("projects")
+                    #expect(list.projects.count == 20)
+                    packed = frame.first != UInt8(ascii: "{")
+                case .pong: order.append("pong")
+                default: break
+                }
+            }
+            #expect(order == ["welcome", "icons", "projects", "pong"])
+            #expect(packed == (accepts != nil))
+        }
+    }
+
     /// Another Mac saves a file it edited, looks through this Mac's
     /// folders, and adds one as a project.
     @Test func anotherMacSavesAFileAndAddsAProject() async throws {

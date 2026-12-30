@@ -20,6 +20,9 @@ public enum CompanionFeature {
     /// ones it doesn't have. Said in the hello rather than asked for after
     /// the welcome, because the icons follow the welcome right away.
     public static let iconList = "iconList"
+    /// Larger messages arrive compressed, as a `PackedFrame`. Said in the
+    /// hello too, so the first project list is.
+    public static let deflate = "deflate"
     /// Tool results in transcripts: what commands printed, what failed.
     public static let results = "results"
     /// Stopping Claude, as Escape does in its terminal.

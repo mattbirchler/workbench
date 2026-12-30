@@ -95,7 +95,7 @@ final class CompanionServer {
         /// The sealed connection, for one that came through the relay.
         let relay: RelayHostConnection?
         /// Messages on their way out through the relay, in order.
-        private var relayOutgoing: AsyncStream<Data>.Continuation?
+        private(set) var relayOutgoing: AsyncStream<Data>.Continuation?
         /// Came in on the home network listener rather than through Tailscale.
         let isLocal: Bool
         /// The remote host, which the throttle goes by.
@@ -113,6 +113,10 @@ final class CompanionServer {
         var watchingFiles: [UUID: FileListMonitor] = [:]
         /// Newer ways of sending things it can read, from its hello.
         var accepts: Set<String> = []
+        /// Where its messages are compressed before they go out, one at a
+        /// time so they stay in order. A big one takes longer than the main
+        /// thread should wait.
+        let packing = DispatchQueue(label: "companion.packing", qos: .userInitiated)
         /// What it was last sent. Kept for each client, so sending one of
         /// them something doesn't count as the others having heard it.
         var sentProjects: ProjectsSnapshot?
@@ -144,8 +148,6 @@ final class CompanionServer {
                 }
             }
         }
-
-        func sendThroughRelay(_ data: Data) { relayOutgoing?.yield(data) }
 
         func close() {
             connection?.cancel()
@@ -1300,11 +1302,21 @@ final class CompanionServer {
     }
 
     func send(data: Data, to client: Client, done: (@MainActor () -> Void)? = nil) {
+        let connection = client.connection, relay = client.relayOutgoing
+        guard client.accepts.contains(CompanionFeature.deflate) else {
+            Self.write(data, to: connection, or: relay, done: done)
+            return
+        }
+        client.packing.async { Self.write(PackedFrame.pack(data), to: connection, or: relay, done: done) }
+    }
+
+    private nonisolated static func write(_ data: Data, to connection: NWConnection?, or relay: AsyncStream<Data>.Continuation?,
+                                          done: (@MainActor () -> Void)?) {
         // Binary, so neither end makes a UTF-8 string of a frame that can
         // run to megabytes. Clients have always taken both.
-        guard let connection = client.connection else {
-            client.sendThroughRelay(data)
-            done?()
+        guard let connection else {
+            relay?.yield(data)
+            if let done { DispatchQueue.main.async { done() } }
             return
         }
         let metadata = NWProtocolWebSocket.Metadata(opcode: .binary)
