@@ -9,6 +9,9 @@ struct RemoteChangesPanel: View {
     @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     let host: String
     let projectID: UUID
+    /// What the open session's agent keeps, for the Summary.
+    var checklist: [ChecklistItem]?
+    var agents: [AgentStatus]?
 
     private var client: CompanionClient? { macs.client(for: host) }
     private var project: CompanionProject? { client?.snapshot?.projects.first { $0.id == projectID } }
@@ -68,6 +71,8 @@ struct RemoteChangesPanel: View {
         return ChangesSummary(projectID: projectID,
                               recap: ChangesRecap.latest(in: project?.sessions ?? []),
                               isWorking: project.map { [.working, .remoteWorking].contains($0.activity) } ?? false,
+                              checklist: checklist,
+                              agents: agents,
                               pages: (client?.artifacts[projectID] ?? []).toTry(),
                               opensInTabs: false)
     }
