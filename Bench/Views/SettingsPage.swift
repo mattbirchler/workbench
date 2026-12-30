@@ -1716,6 +1716,8 @@ private struct CompanionSettings: View {
                     Group {
                         if !Tailscale.isInstalled {
                             Link("Set Up Tailscale", destination: Tailscale.downloadURL)
+                        } else if companion.isTailscaleOff {
+                            Text("Off. Workbench will use it when it's on.").foregroundStyle(.secondary)
                         } else if let error = companion.tailscaleError {
                             VStack(alignment: .trailing, spacing: 6) {
                                 Text(error).foregroundStyle(Theme.Status.failed)

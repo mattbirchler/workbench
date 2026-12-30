@@ -31,6 +31,9 @@ final class Companion {
     /// Only when Tailscale is installed but isn't working. Not having it
     /// isn't an error: the home network works without it.
     private(set) var tailscaleError: String?
+    /// The only thing wrong is that Tailscale is off, which can be on
+    /// purpose, so the settings don't show it as a failure.
+    private(set) var isTailscaleOff = false
     /// Tailscale is installed and gave this Mac an address.
     private(set) var hasTailscale = false
     /// This Mac's home network id and certificate, once loaded. Nil until
@@ -395,6 +398,7 @@ final class Companion {
         let status = await Tailscale.status()
         hostName = status?.hostName
         hasTailscale = hostName != nil
+        isTailscaleOff = status == nil && !Tailscale.isConnected
         updateIdentityHost()
         guard let status, let hostName else {
             isServing = false
