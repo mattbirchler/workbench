@@ -49,7 +49,7 @@ struct CompanionSnapshots {
                 isPinned: project.isWorktree ? nil : store.isPinned(project.id),
                 section: project.isWorktree ? nil : Self.section(store.section(of: project.id)),
                 deploy: deployments.info[project.id].map(Self.deploy),
-                defaultBranch: monitor.snapshot?.baseRef.flatMap { $0.split(separator: "/").last.map(String.init) },
+                defaultBranch: monitor.snapshot.flatMap { git in git.baseRef.map { NotableBranch.withoutRemote($0, remote: git.remoteName) } },
                 cleanup: project.isWorktree ? cleaner.companionCleanup(project.id) : nil,
                 shortcuts: companionShortcuts(for: project),
                 isGit: monitor.snapshot?.isRepository,

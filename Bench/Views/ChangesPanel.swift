@@ -354,6 +354,20 @@ struct ChangesList<FileMenu: View>: View {
     /// What got done, how much changed, where the branch stands with its
     /// next step, what there is to try, and the commits.
     private func summaryPage(_ summary: ChangesSummary) -> some View {
+        VStack(spacing: 0) {
+            // Over the scrolling part, so the branch is always in sight.
+            // Re-render every 30s so "4m ago" stays current.
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                branchTitle { freshness(now: context.date) }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            }
+            Divider()
+            summaryBody(summary)
+        }
+    }
+
+    private func summaryBody(_ summary: ChangesSummary) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 errorText
@@ -385,92 +399,100 @@ struct ChangesList<FileMenu: View>: View {
         .animation(Theme.Motion.layout, value: summary.pages.map(\.id))
     }
 
-    /// "3 commits to push" over the steps to done, then the branch, and any
+    /// "3 commits to push" over the steps to done, whatever else moved, and any
     /// buttons that aren't one of the steps.
     private func branchProgress(_ summary: ChangesSummary) -> some View {
         let progress = BranchProgress(snapshot: snapshot, pullRequest: pullRequest, isWaitingToMerge: isWaitingToMerge,
                                       isWorking: summary.isWorking, deploy: summary.deploy)
         let buttons = runAction.map { stepButtons(run: $0, showsSteps: !progress.steps.isEmpty) }
-        // Re-render every 30s so "4m ago" stays current.
-        return TimelineView(.periodic(from: .now, by: 30)) { context in
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(progress.headline)
-                            .font(.ui(size: Theme.TypeScale.title, weight: .semibold))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(progress.headline)
+                        .font(.ui(size: Theme.TypeScale.title, weight: .semibold))
+                        .lineLimit(2)
+                        .fades(with: progress.headline)
+                    if let detail = progress.detail {
+                        Text(detail)
+                            .font(.ui(size: Theme.TypeScale.bodySmall))
+                            .foregroundStyle(.secondary)
                             .lineLimit(2)
-                            .fades(with: progress.headline)
-                        if let detail = progress.detail {
-                            Text(detail)
-                                .font(.ui(size: Theme.TypeScale.bodySmall))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                                .help(detail)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if let pullRequest { pullRequestLink(pullRequest) }
-                }
-                if !progress.steps.isEmpty {
-                    BranchSteps(steps: progress.steps, actions: buttons?.steps ?? [:])
-                }
-                if let pull = buttons?.pull, progress.isToPull {
-                    Button(action: pull.perform) { Label(pull.title, benchSymbol: pull.symbol) }
-                        .buttonStyle(.prominent(.regular, fullWidth: true))
-                        .help(pull.help)
-                }
-                routeRow(now: context.date, notes: progress.notes)
-                if let buttons, case let others = buttons.others.filter({ !progress.isToPull || $0.id != buttons.pull?.id }), !others.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        ForEach(others) { item in
-                            Button(action: item.perform) { Label(item.title, benchSymbol: item.symbol) }
-                                .buttonStyle(.secondary(.small))
-                                .disabled(item.disabled)
-                                .help(item.help)
-                        }
+                            .help(detail)
                     }
                 }
-                if let actionProblem {
-                    Text(actionProblem)
-                        .font(.ui(size: Theme.TypeScale.meta))
-                        .foregroundStyle(Theme.Status.failed)
-                        .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let pullRequest { pullRequestLink(pullRequest) }
+            }
+            if !progress.steps.isEmpty {
+                BranchSteps(steps: progress.steps, actions: buttons?.steps ?? [:])
+            }
+            if let pull = buttons?.pull, progress.isToPull {
+                Button(action: pull.perform) { Label(pull.title, benchSymbol: pull.symbol) }
+                    .buttonStyle(.prominent(.regular, fullWidth: true))
+                    .help(pull.help)
+            }
+            if !progress.notes.isEmpty {
+                Text(progress.notes.joined(separator: " · "))
+                    .font(.ui(size: Theme.TypeScale.bodySmall))
+                    .foregroundStyle(.secondary)
+            }
+            if let buttons, case let others = buttons.others.filter({ !progress.isToPull || $0.id != buttons.pull?.id }), !others.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(others) { item in
+                        Button(action: item.perform) { Label(item.title, benchSymbol: item.symbol) }
+                            .buttonStyle(.secondary(.small))
+                            .disabled(item.disabled)
+                            .help(item.help)
+                    }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .animation(Theme.Motion.layout, value: progress)
+            if let actionProblem {
+                Text(actionProblem)
+                    .font(.ui(size: Theme.TypeScale.meta))
+                    .foregroundStyle(Theme.Status.failed)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .animation(Theme.Motion.layout, value: progress)
     }
 
-    /// "feature → main ▾ … 32m ago ↻", and under it whatever else moved.
-    private func routeRow(now: Date, notes: [String]) -> some View {
-        let onBase = snapshot.branch == shortBase
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                RowIcon("arrow.triangle.branch")
+    /// The branch you're on, as the title of the panel: its name in full
+    /// size beside a mark, with the base it merges into (a menu to change
+    /// it) underneath. The mark is solid off the default branch and quiet
+    /// on it, so which of the two you're on shows without reading.
+    private func branchTitle<Trailing: View>(@ViewBuilder trailing: () -> Trailing) -> some View {
+        let onBase = snapshot.branch != nil && snapshot.branch == shortBase
+        let stands = NotableBranch.pick(snapshot.branch, base: snapshot.baseRef) != nil
+        return HStack(spacing: 9) {
+            Image(benchSymbol: "arrow.triangle.branch")
+                .font(.ui(size: 14, weight: .semibold))
+                .foregroundStyle(stands ? AnyShapeStyle(Theme.onAccent) : AnyShapeStyle(.secondary))
+                .frame(width: 30, height: 30)
+                .background(stands ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.primary.opacity(0.08)),
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(snapshot.branch ?? "No branch")
-                    .fontWeight(.semibold)
+                    .font(.ui(size: Theme.TypeScale.title, weight: .semibold))
+                    .lineLimit(1)
                     .truncationMode(.middle)
-                    .layoutPriority(1)
                     .help(snapshot.branch ?? "")
-                Image(benchSymbol: "arrow.right")
-                    .font(.ui(size: 8, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                // On main itself "main → main" would say nothing.
-                BasePicker(current: snapshot.baseRef, shortName: onBase ? nil : shortBase, chosen: snapshot.chosenBase,
-                           branches: snapshot.branches ?? [], choose: chooseBase)
-                Spacer(minLength: 6)
-                freshness(now: now)
-            }
-            .lineLimit(1)
-            if !notes.isEmpty {
-                Text(notes.joined(separator: " · "))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 19)
+                    .accessibilityLabel(snapshot.branch.map { "On branch \($0)" } ?? "No branch")
+                HStack(spacing: 4) {
+                    // On main itself "into main" would say nothing.
+                    Text(onBase ? "vs" : "into")
+                        .foregroundStyle(.secondary)
+                    BasePicker(current: snapshot.baseRef, shortName: onBase ? nil : shortBase, chosen: snapshot.chosenBase,
+                               branches: snapshot.branches ?? [], choose: chooseBase)
+                    Spacer(minLength: 6)
+                    trailing()
+                }
+                .font(.ui(size: Theme.TypeScale.bodySmall))
+                .lineLimit(1)
             }
         }
-        .font(.ui(size: Theme.TypeScale.bodySmall))
     }
 
     /// The buttons that are steps, and the rest: Review, your own, and
@@ -514,9 +536,8 @@ struct ChangesList<FileMenu: View>: View {
     // MARK: Header
 
     /// Branch, how it stands against the base and the remote, and what
-    /// Claude can do next. Each status row starts with an icon in the same
-    /// column, so every name lines up: the branch and the base it merges
-    /// into, then the remote, then any pull request. Under them, every
+    /// Claude can do next: the branch as the title, over the base it merges
+    /// into, then a row for the remote and one for any pull request. Under them, every
     /// action as a button in a two-column grid, with the likely next step
     /// filled in.
     private var header: some View {
@@ -559,30 +580,15 @@ struct ChangesList<FileMenu: View>: View {
         }
     }
 
-    /// "⑂ feature → main ▾ … 2 ahead": the branch, the base it's compared
-    /// against (a menu to change it), and how far apart they are.
+    /// The branch and its base, and how far apart they are.
     private func branchRow(now: Date) -> some View {
-        HStack(spacing: 5) {
-            RowIcon("arrow.triangle.branch", tint: Theme.accent)
-            Text(snapshot.branch ?? "No branch")
-                .font(.ui(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(1)
-                .help(snapshot.branch ?? "")
-            Image(benchSymbol: "arrow.right")
-                .font(.ui(size: 8, weight: .semibold))
-                .foregroundStyle(.tertiary)
-            BasePicker(current: snapshot.baseRef, shortName: shortBase, chosen: snapshot.chosenBase,
-                       branches: snapshot.branches ?? [], choose: chooseBase)
-            Spacer(minLength: 6)
+        branchTitle {
             baseStatus
                 .fixedSize()
             if snapshot.branches == nil {
                 freshness(now: now)
             }
         }
-        .lineLimit(1)
     }
 
     /// "☁ origin in sync … 20h ago ↻": the remote, how the branch stands

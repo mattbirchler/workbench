@@ -986,8 +986,10 @@ private struct ProjectRow: View {
         model.lastFinish = lastFinish.map { FinishedSummary(recap: $0.summary, at: $0.at, tabID: $0.tabID) }
         model.editedFrom = editedFrom
         model.status = RowStatus.pick(pr: pullRequests.info[project.id], deploy: deployments.info[project.id],
-                                      branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef,
                                       isWorktree: project.isWorktree)
+        if !project.isWorktree {
+            model.branch = NotableBranch.pick(monitor.snapshot?.branch, base: monitor.snapshot?.baseRef)
+        }
         return model
     }
 
@@ -1321,17 +1323,16 @@ struct ProjectIcon: View {
 }
 
 /// The one thing a quiet row's second line says, most useful first:
-/// trouble, then a deploy in flight, then the pull request, then a branch
-/// that isn't the default. Nothing at all for a project on its default
-/// branch with nothing going on.
+/// trouble, then a deploy in flight, then the pull request. Nothing at all
+/// for a project with nothing going on. A branch that isn't the default has
+/// a line of its own (`BranchPill`), so none of these hide it.
 enum RowStatus: Equatable {
     case checksFailing(PullRequestInfo)
     case deployFailed(DeployInfo)
     case deploying(DeployInfo)
     case pullRequest(PullRequestInfo)
-    case branch(String)
 
-    static func pick(pr: PullRequestInfo?, deploy: DeployInfo?, branch: String?, baseRef: String?, isWorktree: Bool) -> RowStatus? {
+    static func pick(pr: PullRequestInfo?, deploy: DeployInfo?, isWorktree: Bool) -> RowStatus? {
         let openPR = pr.flatMap { $0.state == .open || $0.state == .draft ? $0 : nil }
         if let openPR, openPR.checks == .failing { return .checksFailing(openPR) }
         if let deploy, deploy.state == .failed { return .deployFailed(deploy) }
@@ -1339,13 +1340,7 @@ enum RowStatus: Equatable {
         if let openPR { return .pullRequest(openPR) }
         // A worktree is named by its branch, so its finished PR says more.
         if isWorktree, let pr { return .pullRequest(pr) }
-        if !isWorktree, let branch, !isDefault(branch, baseRef: baseRef) { return .branch(branch) }
         return nil
-    }
-
-    private static func isDefault(_ branch: String, baseRef: String?) -> Bool {
-        if let baseRef, let last = baseRef.split(separator: "/").last { return branch == last }
-        return branch == "main" || branch == "master"
     }
 }
 
@@ -1391,7 +1386,6 @@ struct RowStatusLine: View {
             case .closed: "Closed #\(pr.number) \(pr.title)"
             default: "#\(pr.number) \(pr.title)"
             }
-        case .branch(let name): name
         }
     }
 
@@ -1405,7 +1399,6 @@ struct RowStatusLine: View {
             case .closed: ("xmark.circle", .secondary)
             default: PullRequestDisplay.checksSymbol(pr.checks) ?? ("arrow.triangle.pull", Theme.Status.done)
             }
-        case .branch: ("arrow.triangle.branch", .secondary)
         }
     }
 }
@@ -1655,6 +1648,24 @@ enum LocalRowsPreview {
             model.fold = .init(isFolded: true, hiddenCount: 12, activity: activity)
             return model
         }
+        // Off its default branch: quiet, at work, and with a pull request too.
+        func branched(_ branch: String, _ change: (inout SidebarRowModel) -> Void = { _ in }) -> SidebarRowModel {
+            var model = SidebarRowModel(name: "Recipes", isWorktree: false, icon: .local(recipes, nil), activity: .idle)
+            model.branch = branch
+            change(&model)
+            return model
+        }
+        let onBranches = [
+            branched("pricing-page"),
+            branched("feat/shopping-list-sync") {
+                $0.activity = .working
+                $0.timer = ActiveTimerModel(since: .now.addingTimeInterval(-134), action: "Editing ShoppingList.swift")
+            },
+            branched("feat/a-very-long-branch-name-that-cannot-fit-in-the-sidebar") {
+                $0.status = .pullRequest(PullRequestInfo(number: 42, title: "Sync the shopping list", url: URL(string: "https://github.com")!,
+                                                         state: .open, checks: .passing, passedCount: 5, totalCount: 5, failingNames: []))
+            },
+        ]
         // Standard and Compact layouts, then the smaller rows of Recent and Inactive.
         for (name, layout, compact) in [("standard", SidebarLayout.standard, false), ("compact", .compact, false), ("small", .standard, true)] {
             // Its own settings, so the real app's layout is left alone.
@@ -1671,6 +1682,10 @@ enum LocalRowsPreview {
                 ForEach([TabActivity.working, .waiting, .done], id: \.self) { activity in
                     SidebarRowBody(model: busyFold(folded, activity), isSelected: false, compact: compact, actions: SidebarRowActions())
                         .modifier(SidebarRowChrome(activity: .idle, isSelected: false, isHovering: false, isCard: !compact))
+                }
+                ForEach(onBranches.indices, id: \.self) { index in
+                    SidebarRowBody(model: onBranches[index], isSelected: index == 0, compact: compact, actions: SidebarRowActions())
+                        .modifier(SidebarRowChrome(activity: onBranches[index].activity, isSelected: index == 0, isHovering: false, isCard: !compact))
                 }
             }
             .padding(10).frame(width: 280)
@@ -1802,7 +1817,7 @@ enum StepsBarPreview {
                                     initialPrompt: nil, fallbackTitle: "Claude"),
                         ])
                         .padding(.top, 4)
-                        RowStatusLine(status: .branch("generalize-division-naming-atl-351")).padding(.top, 2)
+                        BranchPill(branch: "generalize-division-naming-atl-351").padding(.top, 2)
                     }
                     Spacer(minLength: 0)
                     ActivityIndicator(activity: .done, size: 11).padding(.top, 3)

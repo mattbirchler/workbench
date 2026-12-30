@@ -22,6 +22,10 @@ struct SidebarRowModel {
     var task: String?
     /// Claude's steps for the work under way, when it keeps a list.
     var checklist: [ChecklistItem]?
+    /// The branch the project is on when that isn't its default one. Shown
+    /// under the name whatever else is going on. A worktree has none: its
+    /// name says it.
+    var branch: String?
     /// A quiet row's second line.
     var status: RowStatus?
     /// What Claude is asking, while the row waits on you.
@@ -325,6 +329,10 @@ struct SidebarRowBody: View {
                 } else {
                     title
                 }
+                if !compact, let branch = model.branch {
+                    BranchPill(branch: branch)
+                        .padding(.vertical, 2)
+                }
                 detail(standard: standard)
                 if standard, model.tabs.count > 1 {
                     OtherTabsList(lines: model.tabs.filter { $0.id != describedTabID(standard: standard) })
@@ -621,6 +629,31 @@ struct SidebarRowBody: View {
                 pill
             }
         }
+    }
+}
+
+/// The branch a project is on, under its name, when it isn't the default:
+/// in a pill, so it stands out from the lines about what's going on.
+struct BranchPill: View {
+    let branch: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(benchSymbol: "arrow.triangle.branch")
+                .font(.ui(size: 9.5, weight: .bold))
+            Text(verbatim: branch)
+                .font(.ui(size: Theme.TypeScale.meta, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(Color.primary.opacity(0.9))
+        .padding(.leading, 6)
+        .padding(.trailing, 7)
+        .padding(.vertical, 2)
+        .background(Color.primary.opacity(0.10), in: Capsule())
+        .help("On \(branch)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("On branch \(branch)")
     }
 }
 

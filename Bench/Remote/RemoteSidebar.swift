@@ -1117,6 +1117,7 @@ struct RemoteProjectRow: View {
             model.lastFinish = FinishedSummary(recap: finish.summary, at: finish.at)
         }
         model.status = status
+        if !indented { model.branch = NotableBranch.pick(project.branch, base: project.defaultBranch) }
         return model
     }
 
@@ -1128,7 +1129,7 @@ struct RemoteProjectRow: View {
     /// A quiet row's second line, picked the same way as a local row's.
     private var status: RowStatus? {
         RowStatus.pick(pr: project.pullRequest.map(PullRequestInfo.init), deploy: project.deploy.map(DeployInfo.init),
-                       branch: project.branch, baseRef: project.defaultBranch, isWorktree: indented)
+                       isWorktree: indented)
     }
 
     private func actions(client: CompanionClient?) -> SidebarRowActions {
