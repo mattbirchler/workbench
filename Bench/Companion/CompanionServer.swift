@@ -111,6 +111,8 @@ final class CompanionServer {
         var watchingTerminals: [UUID: TerminalScreen?] = [:]
         /// File monitors this client is holding, by project.
         var watchingFiles: [UUID: FileListMonitor] = [:]
+        /// Newer ways of sending things it can read, from its hello.
+        var accepts: Set<String> = []
         /// What it was last sent. Kept for each client, so sending one of
         /// them something doesn't count as the others having heard it.
         var sentProjects: ProjectsSnapshot?
@@ -548,7 +550,7 @@ final class CompanionServer {
 
     func handle(_ message: ClientMessage, from client: Client) {
         switch message {
-        case .hello(let token, let device):
+        case .hello(let token, let device, let accepts):
             if client.isLocal { noteToken() }
             // Guessed too often from there: no answer at all, right or wrong.
             if client.isLocal, throttle.isBlocked(client.address, at: .now) {
@@ -567,11 +569,16 @@ final class CompanionServer {
                 return
             }
             client.device = device.isEmpty ? "iPhone" : device
+            client.accepts = Set(accepts ?? [])
             updateDevices()
             welcome(client)
         case .ping:
             guard client.isAuthorized else { return }
             send(.pong, to: client)
+        case .wantIcons(let ids):
+            guard client.isAuthorized else { return }
+            let icons = snapshots.iconData()
+            send(.someIcons(icons.filter { ids.contains($0.key) }), to: client)
         case .watchTranscript(let tabID):
             guard client.isAuthorized else { return }
             client.watching.insert(tabID)
@@ -1131,7 +1138,11 @@ final class CompanionServer {
 
     private func sendIcons(_ icons: [UUID: Data], to client: Client) {
         client.sentIcons = icons
-        send(.icons(icons), to: client)
+        if client.accepts.contains(CompanionFeature.iconList) {
+            send(.iconList(icons.mapValues(IconHash.of)), to: client)
+        } else {
+            send(.icons(icons), to: client)
+        }
     }
 
     private func sendProjects(_ snapshot: ProjectsSnapshot, to client: Client) {

@@ -110,7 +110,8 @@ struct AddMacSheet: View {
         if !info.isLocalOnly, let found = await Tailscale.status()?.pairingProblem(host: info.host) {
             return (found.message, found != .thisDevice)
         }
-        let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac", features: [CompanionFeature.relay])
+        let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac", features: [CompanionFeature.relay],
+                                     showsIcons: false)
         defer { client.disconnect() }
         client.connect(info)
         // Long enough for Serve to fetch a first certificate on the other end.

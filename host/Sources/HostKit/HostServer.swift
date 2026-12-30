@@ -193,7 +193,7 @@ public final class HostServer {
         }
         // Nothing but hello before the pairing code has been checked.
         if !client.isAuthorized {
-            guard case .hello(let token, let device) = message else { return }
+            guard case .hello(let token, let device, _) = message else { return }
             // Guessed too often from there: no answer at all, right or wrong.
             if let address = client.address, throttle.isBlocked(address, at: Date()) {
                 drop(client)

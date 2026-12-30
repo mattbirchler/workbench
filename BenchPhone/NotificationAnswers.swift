@@ -60,7 +60,7 @@ enum NotificationAnswers {
             client = main
         } else {
             // With the relay, so an answer gets through away from home too.
-            let fresh = CompanionClient(deviceName: UIDevice.current.name, features: [CompanionFeature.relay])
+            let fresh = CompanionClient(deviceName: UIDevice.current.name, features: [CompanionFeature.relay], showsIcons: false)
             fresh.connect(info)
             own = fresh
             client = fresh
