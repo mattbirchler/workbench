@@ -160,7 +160,7 @@ struct SidebarMeters: View {
             hoverChanged()
         }
         .popover(isPresented: $showsCard, arrowEdge: .trailing) {
-            MetersCard(summary: summary, usage: usage, showsSimulators: !simulators.isEmpty,
+            MetersCard(summary: summary, usage: usage, showsSimulators: !simulators.isEmpty || (showsSimulators && SimulatorQueue.shared.isBusy),
                        showsPace: showsPace, accountID: accountID, agent: shownAgent,
                        mac: planMac,
                        // That page is about this Mac's use.

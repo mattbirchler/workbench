@@ -677,7 +677,10 @@ final class BenchCommandRunner {
         let words = call.arguments.positional
         if words.first == "check" {
             guard let tab = call.request.tabID, words.count > 1 else { return "" }
-            return await queue.check(tab: tab, event: words[1]) ?? ""
+            guard let why = await queue.check(tab: tab, event: words[1]) else { return "" }
+            // The hook passes this on as it is. Claude Code and Codex read the same reply.
+            return json(["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                "permissionDecisionReason": why]])
         }
         guard words.count <= 1 else { throw call.usage() }
         switch words.first {

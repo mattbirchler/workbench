@@ -70,10 +70,10 @@ final class SimulatorQueue {
         return turn
     }
 
-    /// "feat/login (Recipes) has had them for 4m, and 2 agents are ahead of you."
+    /// "Using them now: feat/login (Recipes) for 4m. 2 agents are ahead of you."
     func whoIsAhead(of tab: UUID) -> String {
         let now = Date()
-        let names = turns.holders.map { "\(label($0.tab)) (for \(Self.duration(since: $0.since, now: now)))" }
+        let names = turns.holders.map { "\(label($0.tab)) for \(Self.duration(since: $0.since, now: now))" }
         let ahead = turns.ahead(of: tab, at: now)
         var text = names.isEmpty ? "" : "Using them now: \(names.joined(separator: ", "))."
         if ahead > 0 { text += "\(text.isEmpty ? "" : " ")\(ahead == 1 ? "1 agent is" : "\(ahead) agents are") ahead of you." }
@@ -87,6 +87,10 @@ final class SimulatorQueue {
         let seconds = now.timeIntervalSince(since)
         return seconds < 60 ? "<1m" : Simulator.duration(seconds)
     }
+
+    /// Whether anyone has a turn or is waiting for one. An agent has its
+    /// turn while its tests are still building, before a simulator is up.
+    var isBusy: Bool { turns.limit != nil && !(turns.holders.isEmpty && turns.waiters.isEmpty) }
 
     /// The simulators running as of the last look.
     var simulators: [Simulator] { running }

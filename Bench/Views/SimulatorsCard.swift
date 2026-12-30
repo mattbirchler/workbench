@@ -29,7 +29,7 @@ struct SimulatorsCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(simulators.count == 1 ? "1 simulator running" : "\(simulators.count) simulators running")
+                        Text(title(simulators.count))
                             .font(.ui(size: 13, weight: .bold))
                         if let summary = summary(simulators, now: now) {
                             Text(summary)
@@ -44,9 +44,11 @@ struct SimulatorsCard: View {
                             .disabled(simulators.allSatisfy { watch.shuttingDown.contains($0.id) })
                     }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(simulators) { simulator in
-                        row(simulator, now: now)
+                if !simulators.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(simulators) { simulator in
+                            row(simulator, now: now)
+                        }
                     }
                 }
                 turns(now: now)
@@ -61,10 +63,18 @@ struct SimulatorsCard: View {
         }
     }
 
+    private func title(_ count: Int) -> String {
+        switch count {
+        case 0: "No simulators running"
+        case 1: "1 simulator running"
+        default: "\(count) simulators running"
+        }
+    }
+
     /// Which agents have a turn with the simulators, and who's next.
     @ViewBuilder private func turns(now: Date) -> some View {
         let turns = queue.turns
-        if turns.limit != nil, !turns.holders.isEmpty || !turns.waiters.isEmpty {
+        if queue.isBusy {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Taking turns")
                     .font(.ui(size: 11, weight: .semibold))
