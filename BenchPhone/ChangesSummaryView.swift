@@ -1,9 +1,9 @@
 import BenchKit
 import SwiftUI
 
-/// Changes as the Mac's Summary has it: the branch, the latest recap, how much changed
-/// in big numbers over a bar, where the branch stands with its steps, what
-/// there is to try, and the commits.
+/// Changes as the Mac's Summary has it: the agent first, at work or with its
+/// latest recap. Then the branch as one card, from its name to how much
+/// changed to its next step. Then what there is to try, and the commits.
 struct ChangesSummaryView: View {
     @Environment(CompanionClient.self) private var client
     @Environment(Navigator.self) private var navigator
@@ -52,16 +52,22 @@ struct ChangesSummaryView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
                     }
-                    if snapshot.branch != nil { BranchTitle(snapshot: snapshot).summaryCard() }
                     if let recap {
                         latest(recap, now: context.date).summaryCard()
                     } else if let working {
                         workingRow(working).summaryCard()
                     }
-                    if snapshot.fileCount > 0 {
-                        SummaryNumbers(snapshot: snapshot, mark: mark, plays: { plays }, open: openFiles).summaryCard(padded: false)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if snapshot.branch != nil {
+                            BranchTitle(snapshot: snapshot).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+                        }
+                        if snapshot.fileCount > 0 {
+                            SummaryNumbers(snapshot: snapshot, mark: mark, plays: { plays }, open: openFiles)
+                        }
+                        branch.padding(.horizontal, 16).padding(.vertical, 8)
                     }
-                    branch.summaryCard()
+                    .padding(.vertical, 8)
+                    .summaryCard(padded: false)
                     if !servers.isEmpty || !pages.isEmpty {
                         tryIt(servers, pages, now: context.date).summaryCard(padded: false)
                     }
@@ -410,18 +416,21 @@ private struct SummaryNumbers: View {
                 }
                 ChangeBar(shown, colors: .init(added: PhoneTheme.added, removed: PhoneTheme.error, empty: PhoneTheme.hairline))
                     .frame(height: 12)
-                VStack(spacing: 5) {
-                    if split.uncommitted.files > 0, split.committed.files > 0 {
-                        key("Not committed", split.uncommitted.without(split.uncommittedGenerated), striped: true)
-                        key("Committed", split.committed.without(split.committedGenerated), striped: false)
-                    } else {
-                        // One kind, so the numbers above are its own.
-                        key(split.uncommitted.files > 0 ? "Not committed" : "All committed", nil, striped: split.uncommitted.files > 0)
+                // With only one kind there's nothing to tell apart, and the
+                // line under this says which it is.
+                let isSplit = split.uncommitted.files > 0 && split.committed.files > 0
+                if isSplit || generated.files > 0 {
+                    VStack(spacing: 5) {
+                        if isSplit {
+                            key("Not committed", split.uncommitted.without(split.uncommittedGenerated), striped: true)
+                            key("Committed", split.committed.without(split.committedGenerated), striped: false)
+                        }
+                        if generated.files > 0 { generatedKey(striped: split.uncommittedGenerated.files > 0) }
                     }
-                    if generated.files > 0 { generatedKey(striped: split.uncommittedGenerated.files > 0) }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
@@ -480,18 +489,16 @@ private struct SummaryNumbers: View {
         .lineLimit(1)
     }
 
-    private func key(_ title: String, _ totals: ChangeTotals?, striped: Bool) -> some View {
+    private func key(_ title: String, _ totals: ChangeTotals, striped: Bool) -> some View {
         HStack(spacing: 8) {
             swatch(PhoneTheme.added, striped: striped)
             Text(title).foregroundStyle(PhoneTheme.inkMuted)
             Spacer(minLength: 4)
-            if let totals {
-                HStack(spacing: 6) {
-                    if totals.additions > 0 { Text("+\(totals.additions.formatted())").foregroundStyle(PhoneTheme.added) }
-                    if totals.deletions > 0 { Text("−\(totals.deletions.formatted())").foregroundStyle(PhoneTheme.error) }
-                }
-                .monospacedDigit()
+            HStack(spacing: 6) {
+                if totals.additions > 0 { Text("+\(totals.additions.formatted())").foregroundStyle(PhoneTheme.added) }
+                if totals.deletions > 0 { Text("−\(totals.deletions.formatted())").foregroundStyle(PhoneTheme.error) }
             }
+            .monospacedDigit()
         }
         .font(.footnote)
         .lineLimit(1)
