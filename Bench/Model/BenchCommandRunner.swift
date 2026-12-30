@@ -150,6 +150,9 @@ final class BenchCommandRunner {
         case .one(let target):
             return target
         case .unknown(let name, let choices):
+            // The projects listed under this one are as likely to be meant.
+            let inside = home.map { store.projectsInside(root(of: $0).id).map(\.name) } ?? []
+            let choices = choices + inside.filter { !choices.contains($0) }
             let here = choices.isEmpty ? "Workbench has no projects yet." : "Here: \(choices.joined(separator: ", "))."
             throw Self.fail("Workbench has no agent or project called “\(name)”. \(here)")
         case .ambiguous(let name, let folders):
@@ -236,7 +239,48 @@ final class BenchCommandRunner {
     /// agent's project, so agents can start siblings. The selection stays
     /// where it is.
     private func agent(_ call: Call) async throws -> String {
-        let parent = try project(root(of: home(call)))
+        let (parent, added) = try repo(for: call)
+        let said = try await agent(call, in: parent)
+        guard added else { return said }
+        let holder = store.holder(of: parent.id).flatMap(store.project).map { ", listed under \($0.name) in the sidebar" } ?? ""
+        return "Added \(parent.name) to Workbench\(holder).\n" + said
+    }
+
+    /// The project a new agent goes in, and whether it was added for it.
+    /// A repo inside a project's folder doesn't have to be in Workbench
+    /// yet: naming it, or running from inside it when the project isn't a
+    /// repo itself, adds it.
+    private func repo(for call: Call) throws -> (project: Project, added: Bool) {
+        let home = BenchTarget.home(tabID: call.request.tabID, folder: call.request.folder, among: targets)
+        if let named = call.arguments.values["project"], case .unknown = BenchTarget.find(named, home: home, among: targets) {
+            let places = [call.request.folder, home.map { root(of: $0).path }].compactMap { $0 }
+            if let path = ProjectNesting.repo(named: named, places: places, projects: store.topLevelProjects.map(\.path)) {
+                return try addRepo(path)
+            }
+        }
+        let parent = try project(root(of: self.home(call)))
+        guard !OfflineQueue.isGitFolder(parent.url) else { return (parent, false) }
+        if call.arguments.values["project"] == nil, let folder = call.request.folder,
+           let path = ProjectNesting.repo(holding: folder, below: parent.path) {
+            return try addRepo(path)
+        }
+        let repos = ProjectNesting.repos(in: parent.path)
+        guard !repos.isEmpty else {
+            throw Self.fail("\(parent.name) isn't a git repository, so an agent can't have a branch and worktree there.")
+        }
+        throw Self.fail("\(parent.name) isn't a git repository, but it has some inside it. Name one with --project: "
+                        + repos.prefix(30).joined(separator: ", ") + (repos.count > 30 ? ", and \(repos.count - 30) more." : "."))
+    }
+
+    private func addRepo(_ path: String) throws -> (project: Project, added: Bool) {
+        switch store.addProject(path: path, opensClaude: false, source: .benchCommand) {
+        case .added(let project): return (project, true)
+        case .alreadyHere(let found): return (store.project(store.rootID(of: found.id)) ?? found, false)
+        case .notAFolder: throw Self.fail("No folder at \(path).")
+        }
+    }
+
+    private func agent(_ call: Call, in parent: Project) async throws -> String {
         // From a GitHub issue, the issue writes the prompt and names the
         // branch. Anything said besides goes under it.
         var issue: GitHubIssue?
@@ -505,7 +549,11 @@ final class BenchCommandRunner {
         } else {
             let home = try home(call)
             let root = root(of: home)
-            shown = family(of: home)
+            // And the projects inside its folder, whose agents were often
+            // started from here.
+            shown = family(of: home) + store.projectsInside(root.id).flatMap { inside in
+                targets.filter { $0.id == inside.id || $0.parentID == inside.id }
+            }
             top["project"] = root.name
             top["claudeAccount"] = ClaudeAccounts.shared.profile(store.claudeAccountID(for: root.id)).name
         }
@@ -1248,7 +1296,8 @@ final class BenchCommandRunner {
                 : URL(fileURLWithPath: call.request.folder ?? "/").appendingPathComponent(expanded).standardizedFileURL.path
             switch store.addProject(path: folder, source: .benchCommand) {
             case .added(let project):
-                lines.append("Added \(project.name) to Workbench.")
+                let holder = store.holder(of: project.id).flatMap(store.project).map { " It's listed under \($0.name) in the sidebar." } ?? ""
+                lines.append("Added \(project.name) to Workbench." + holder)
             case .alreadyHere(let project):
                 lines.append("\(project.name) is already in Workbench.")
             case .notAFolder:
