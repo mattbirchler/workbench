@@ -41,6 +41,19 @@ final class PairingLockTests: XCTestCase {
         return line
     }
 
+    /// A device that connects just after a change is sent the new list, and
+    /// the ones already here still have to hear about it.
+    func testADeviceConnectingDoesntHideAChangeFromTheOthers() throws {
+        let first = try hello("right-code", from: "100.64.0.1")
+        XCTAssertEqual(first.replies.filter { $0 == "projects" }.count, 1)
+        guard case .added = server.store.addProject(path: folder.path) else { return XCTFail("no project") }
+        let second = try hello("right-code", from: "100.64.0.2")
+        server.sessions.onChange?()
+        XCTAssertEqual(first.replies.filter { $0 == "projects" }.count, 2)
+        // It was told when it connected, so it isn't told again.
+        XCTAssertEqual(second.replies.filter { $0 == "projects" }.count, 1)
+    }
+
     func testTheRightCodeIsWelcomed() throws {
         let line = try hello("right-code", from: "100.64.0.1")
         XCTAssertEqual(line.replies.first, "welcome")
