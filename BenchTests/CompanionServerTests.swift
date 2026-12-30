@@ -116,11 +116,67 @@ struct CompanionServerTests {
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(20))
+                // Reading doesn't notice being cancelled, only the socket closing.
+                task.cancel(with: .normalClosure, reason: nil)
                 return nil
             }
             let first = try await group.next() ?? nil
             group.cancelAll()
             return try #require(first, "\(what) didn't arrive in time")
+        }
+    }
+
+    /// A second device connecting at the moment something changed is sent
+    /// the new list, and the first one still has to hear about it too.
+    @Test func aDeviceConnectingDoesntHideAChangeFromTheOthers() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let projectID = UUID()
+        let state = folder.appendingPathComponent("state.json")
+        try Data("""
+        {"projects":[{"id":"\(projectID.uuidString)","path":"\(folder.path)","tabs":[]}],"pins":[],"groups":[]}
+        """.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+
+        func connect(_ name: String) async throws -> URLSessionWebSocketTask {
+            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+            task.resume()
+            try await send(.hello(token: "pairing-code", device: name), over: task)
+            _ = try await wait(on: task, for: "\(name)'s projects") { if case .projects(let list) = $0 { list } else { nil } }
+            return task
+        }
+        let first = try await connect("First"), second = try await connect("Second")
+        defer { for task in [first, second] { task.cancel(with: .normalClosure, reason: nil) } }
+
+        // Let the project's first git status and the like arrive: any later
+        // change would send the whole list again and hide the problem.
+        var seen = server.latestSnapshot, quietSince = ContinuousClock.now
+        while ContinuousClock.now - quietSince < .seconds(2.5) {
+            try await Task.sleep(for: .milliseconds(100))
+            if server.latestSnapshot != seen { (seen, quietSince) = (server.latestSnapshot, .now) }
+        }
+
+        // Nothing else runs between these two, so the change is news to
+        // the welcome rather than to the once-a-second look.
+        store.renameProject(projectID, to: "Renamed")
+        server.welcome(try #require(server.clients.values.first { $0.device == "Second" }))
+        for task in [first, second] {
+            _ = try await wait(on: task, for: "the new name") { message -> Bool? in
+                if case .projects(let list) = message, list.projects.first?.name == "Renamed" { return true }
+                return nil
+            }
         }
     }
 

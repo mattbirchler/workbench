@@ -66,6 +66,9 @@ public final class HostClient {
     var features: Set<String> = []
     var watching: Set<UUID> = []
     var lastHeard = Date()
+    /// The projects it was last sent. Kept for each client, so sending one
+    /// of them a list doesn't count as the others having heard it.
+    var sentProjects: ProjectsSnapshot?
     var keepsAlive: Bool { features.contains(CompanionFeature.keepalive) }
 
     public init(address: String? = nil, send: @escaping (Data) -> Void, close: @escaping () -> Void) {
@@ -113,7 +116,6 @@ public final class HostServer {
     public var onUnregisterPush: ((_ token: String) -> Void)?
 
     private var clients: [ObjectIdentifier: HostClient] = [:]
-    private var lastSnapshot: ProjectsSnapshot?
     private var timer: DispatchSourceTimer?
     private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true))
     private let claudeProjects: URL
@@ -218,7 +220,7 @@ public final class HostServer {
             send(.icons([:]), to: client)
             sessions.refresh()
             let snapshot = buildSnapshot()
-            lastSnapshot = snapshot
+            client.sentProjects = snapshot
             send(.projects(snapshot), to: client)
             return
         }
@@ -457,9 +459,10 @@ public final class HostServer {
     private func sendSnapshotIfChanged() {
         guard clients.values.contains(where: \.isAuthorized) else { return }
         let snapshot = buildSnapshot()
-        guard snapshot != lastSnapshot else { return }
-        lastSnapshot = snapshot
-        broadcast(.projects(snapshot))
+        for client in clients.values where client.isAuthorized && client.sentProjects != snapshot {
+            client.sentProjects = snapshot
+            send(.projects(snapshot), to: client)
+        }
     }
 
     private func tick() {
@@ -468,10 +471,7 @@ public final class HostServer {
         sessions.refresh()
         // `workbench-host add` writes the project list from outside.
         store.reloadIfChanged()
-        guard !clients.isEmpty else {
-            lastSnapshot = nil
-            return
-        }
+        guard !clients.isEmpty else { return }
         // A phone off Wi-Fi never says goodbye; its socket just stops.
         // Clients that ping are heard from every fifteen seconds or so.
         for client in clients.values where client.keepsAlive && Date().timeIntervalSince(client.lastHeard) > 60 {
@@ -537,8 +537,4 @@ public final class HostServer {
         client.send(data)
     }
 
-    private func broadcast(_ message: ServerMessage) {
-        guard let data = try? CompanionCoding.encoder.encode(message) else { return }
-        for client in clients.values where client.isAuthorized { client.send(data) }
-    }
 }

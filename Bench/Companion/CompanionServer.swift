@@ -51,10 +51,9 @@ final class CompanionServer {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var terminalTimer: Timer?
     @ObservationIgnored var lastSnapshot: ProjectsSnapshot?
-    /// What connected devices were last sent, at most a second old, or
-    /// nil while nothing is connected.
+    /// The list as last put together for connected devices, at most a
+    /// second old, or nil while nothing is connected.
     var latestSnapshot: ProjectsSnapshot? { lastSnapshot }
-    @ObservationIgnored private var lastIcons: [UUID: Data] = [:]
     @ObservationIgnored let snapshots: CompanionSnapshots
     /// This Mac's automations, for paired devices to see and change.
     @ObservationIgnored weak var automations: Automations?
@@ -69,7 +68,6 @@ final class CompanionServer {
                                                                   shrink: { MarkdownImages.attach(&$0, transcript: $1); ImagePreviews.shared.shrinkNow(&$0) })
     @ObservationIgnored private var lastTheme: TerminalColors?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
-    @ObservationIgnored private var lastChanges: [UUID: ChangesSnapshot] = [:]
     /// What each client was last sent about a project's files.
     @ObservationIgnored private var sentFiles: [ObjectIdentifier: [UUID: FileListing]] = [:]
     @ObservationIgnored private var sentRevisions: [ObjectIdentifier: [UUID: Int]] = [:]
@@ -113,6 +111,11 @@ final class CompanionServer {
         var watchingTerminals: [UUID: TerminalScreen?] = [:]
         /// File monitors this client is holding, by project.
         var watchingFiles: [UUID: FileListMonitor] = [:]
+        /// What it was last sent. Kept for each client, so sending one of
+        /// them something doesn't count as the others having heard it.
+        var sentProjects: ProjectsSnapshot?
+        var sentIcons: [UUID: Data]?
+        var sentChanges: [UUID: ChangesSnapshot] = [:]
         /// The features it asked for, from the ones the welcome listed.
         var features: Set<String> = []
         /// When it last sent anything. A client that pings keeps this
@@ -701,12 +704,12 @@ final class CompanionServer {
             snapshots.refreshChanges(projectID: projectID, olderThan: 2)
             snapshots.loadBranches(projectID: projectID)
             if let changes = snapshots.changes(projectID: projectID) {
-                lastChanges[projectID] = changes
+                client.sentChanges[projectID] = changes
                 send(.changes(projectID: projectID, snapshot: changes), to: client)
             }
         case .unwatchChanges(let projectID):
             client.watchingChanges.remove(projectID)
-            if !watchedProjects.contains(projectID) { lastChanges[projectID] = nil }
+            client.sentChanges[projectID] = nil
         case .diff(let projectID, let change):
             guard client.isAuthorized else { return }
             Task { [weak self, weak client] in
@@ -1119,13 +1122,21 @@ final class CompanionServer {
         send(.welcome(macName: Host.current().localizedName ?? "Mac", protocolVersion: companionProtocolVersion,
                       features: offered(to: client),
                       appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String), to: client)
-        let icons = snapshots.iconData()
-        lastIcons = icons
-        send(.icons(icons), to: client)
+        sendIcons(snapshots.iconData(), to: client)
         let snapshot = snapshots.build()
         lastSnapshot = snapshot
-        send(.projects(snapshot), to: client)
+        sendProjects(snapshot, to: client)
         onPhoneConnected?()
+    }
+
+    private func sendIcons(_ icons: [UUID: Data], to client: Client) {
+        client.sentIcons = icons
+        send(.icons(icons), to: client)
+    }
+
+    private func sendProjects(_ snapshot: ProjectsSnapshot, to client: Client) {
+        client.sentProjects = snapshot
+        send(.projects(snapshot), to: client)
     }
 
     /// Replaces a project's text file for another Mac. Returns why it
@@ -1318,10 +1329,6 @@ final class CompanionServer {
         }
     }
 
-    private func broadcast(_ message: ServerMessage) {
-        for client in clients.values where client.isAuthorized { send(message, to: client) }
-    }
-
     // MARK: Terminals
 
     /// Sends each client what changed in the terminals it's showing.
@@ -1382,7 +1389,6 @@ final class CompanionServer {
         timer?.invalidate()
         timer = nil
         lastSnapshot = nil
-        lastIcons = [:]
     }
 
     func tick() {
@@ -1396,14 +1402,11 @@ final class CompanionServer {
         }
         for client in clients.values where !client.watchingFiles.isEmpty { sendFiles(to: client) }
         let snapshot = snapshots.build()
-        if snapshot != lastSnapshot {
-            lastSnapshot = snapshot
-            for client in clients.values where client.isAuthorized { send(.projects(snapshot), to: client) }
-        }
+        if snapshot != lastSnapshot { lastSnapshot = snapshot }
         let icons = snapshots.iconData()
-        if icons != lastIcons {
-            lastIcons = icons
-            broadcast(.icons(icons))
+        for client in clients.values where client.isAuthorized {
+            if client.sentProjects != snapshot { sendProjects(snapshot, to: client) }
+            if client.sentIcons != icons { sendIcons(icons, to: client) }
         }
         let theme = snapshots.themeColors()
         if theme != lastTheme {
@@ -1447,9 +1450,9 @@ final class CompanionServer {
         }
         for projectID in watchedProjects {
             snapshots.refreshChanges(projectID: projectID, olderThan: 3)
-            guard let changes = snapshots.changes(projectID: projectID), changes != lastChanges[projectID] else { continue }
-            lastChanges[projectID] = changes
-            for client in clients.values where client.watchingChanges.contains(projectID) {
+            guard let changes = snapshots.changes(projectID: projectID) else { continue }
+            for client in clients.values where client.watchingChanges.contains(projectID) && client.sentChanges[projectID] != changes {
+                client.sentChanges[projectID] = changes
                 send(.changes(projectID: projectID, snapshot: changes), to: client)
             }
         }
