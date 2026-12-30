@@ -76,6 +76,7 @@ enum SettingsIndex {
         .init(page: .claude, title: "Open artifacts", keywords: "links browser tab pages claude.ai"),
         .init(page: .claude, title: "Browser Tabs", keywords: "agent page web click type permission allow always ask localhost site"),
         .init(page: .claude, title: "Keep agents working while Workbench restarts", keywords: "keep working quit update background sessions"),
+        .init(page: .claude, title: "Agents using simulators at once", keywords: "ios android emulator queue wait turns limit slow performance"),
         .init(page: .claude, title: "Clean up merged agents automatically", keywords: "worktree branch delete merged"),
         .init(page: .claude, title: "Show code changes as", keywords: "summary detailed diff files lines hide code panel"),
         .init(page: .claude, title: "Show what the last turn changed", keywords: "files diff review chat"),
