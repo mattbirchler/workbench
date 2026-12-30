@@ -960,8 +960,8 @@ private struct Board {
 
 // MARK: - Rows
 
-/// A project: its name and the most useful thing about it, the branch or
-/// pull request.
+/// A project: its name, its branch when that isn't the default, and the
+/// most useful thing about it, like its pull request.
 private struct ProjectRowView: View {
     let project: CompanionProject
     let icon: Data?
@@ -1003,7 +1003,10 @@ private struct ProjectRowView: View {
                         .foregroundStyle(compact ? PhoneTheme.ink.opacity(0.85) : PhoneTheme.ink)
                         .lineLimit(1)
                 }
-                if !compact, let status = project.status, !(project.isWorktree && isJustBranch(status)) {
+                if !compact, let branch = project.notableBranch {
+                    BranchChip(branch: branch).padding(.vertical, 2)
+                }
+                if !compact, let status = project.status {
                     ProjectStatusLine(status: status, isWorktree: project.isWorktree)
                 }
             }
@@ -1025,11 +1028,6 @@ private struct ProjectRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(activity.map(PhoneTheme.label(for:)) ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// A worktree's title is its branch already.
-    private func isJustBranch(_ status: CompanionProjectStatus) -> Bool {
-        if case .branch = status { true } else { false }
     }
 }
 
@@ -1224,7 +1222,6 @@ private struct ProjectStatusLine: View {
             case .closed: "Closed #\(pr.number) \(pr.title)"
             default: "#\(pr.number) \(pr.title)"
             }
-        case .branch(let name): name
         }
     }
 
@@ -1245,7 +1242,6 @@ private struct ProjectStatusLine: View {
                 case .none: ("arrow.triangle.pull", PhoneTheme.done)
                 }
             }
-        case .branch: ("arrow.triangle.branch", PhoneTheme.inkMuted)
         }
     }
 }
@@ -1295,6 +1291,69 @@ struct TicketChip: View {
         .background(PhoneTheme.inkMuted.opacity(0.14), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "Linear ticket \(ticket.identifier)"))
+    }
+}
+
+/// The branch a project is on, under its name, when it isn't the default:
+/// in a capsule, so it stands out from the lines about what's going on.
+struct BranchChip: View {
+    let branch: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(benchSymbol: "arrow.triangle.branch")
+                .font(.caption.weight(.bold))
+            Text(verbatim: branch)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(PhoneTheme.ink)
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .padding(.vertical, 3)
+        .background(PhoneTheme.ink.opacity(0.10), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("On branch \(branch)")
+    }
+}
+
+/// The branch you're on, as a title: its name beside a mark, over the base
+/// it merges into. The mark is solid off the default branch and quiet on
+/// it, as on the Mac.
+struct BranchTitle: View {
+    let snapshot: ChangesSnapshot
+
+    var body: some View {
+        if let name = snapshot.branch {
+            let stands = NotableBranch.pick(name, base: snapshot.baseRef) != nil
+            HStack(spacing: 12) {
+                Image(benchSymbol: "arrow.triangle.branch")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(stands ? PhoneTheme.onAccent : PhoneTheme.inkMuted)
+                    .frame(width: 40, height: 40)
+                    .background(stands ? PhoneTheme.accent : PhoneTheme.inkMuted.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: PhoneTheme.Radius.control, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: name)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(PhoneTheme.ink)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    // On main itself "into main" would say nothing.
+                    if let base = snapshot.baseRef, let short = snapshot.shortBase {
+                        Text(name == short ? "compared with \(base)" : "into \(short)")
+                            .font(.subheadline)
+                            .foregroundStyle(PhoneTheme.inkMuted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(snapshot.baseRef.map { "On branch \(name), compared with \($0)" } ?? "On branch \(name)")
+        }
     }
 }
 

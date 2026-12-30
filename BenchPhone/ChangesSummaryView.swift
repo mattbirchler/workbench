@@ -1,7 +1,7 @@
 import BenchKit
 import SwiftUI
 
-/// Changes as the Mac's Summary has it: the latest recap, how much changed
+/// Changes as the Mac's Summary has it: the branch, the latest recap, how much changed
 /// in big numbers over a bar, where the branch stands with its steps, what
 /// there is to try, and the commits.
 struct ChangesSummaryView: View {
@@ -52,6 +52,7 @@ struct ChangesSummaryView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
                     }
+                    if snapshot.branch != nil { BranchTitle(snapshot: snapshot).summaryCard() }
                     if let recap {
                         latest(recap, now: context.date).summaryCard()
                     } else if let working {
@@ -164,7 +165,7 @@ struct ChangesSummaryView: View {
         }
     }
 
-    /// "3 commits to push" over the steps to done, then the branch.
+    /// "3 commits to push" over the steps to done, then whatever else moved.
     private var branch: some View {
         let actions = ChangesActionRuns.shared.actions(in: projectID, client: client)
         return VStack(alignment: .leading, spacing: 14) {
@@ -211,24 +212,10 @@ struct ChangesSummaryView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if let name = snapshot.branch {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(benchSymbol: "arrow.triangle.branch")
-                        Text(name).fontWeight(.semibold).foregroundStyle(PhoneTheme.ink).truncationMode(.middle).layoutPriority(1)
-                        // On main itself "main → main" would say nothing.
-                        if let base = name == snapshot.shortBase ? snapshot.baseRef : snapshot.shortBase {
-                            Image(benchSymbol: "arrow.right").imageScale(.small)
-                            Text(base).truncationMode(.middle)
-                        }
-                    }
-                    .lineLimit(1)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(snapshot.baseRef.map { "\(name), compared with \($0)" } ?? name)
-                    if !progress.notes.isEmpty { Text(progress.notes.joined(separator: " · ")) }
-                }
-                .font(.footnote)
-                .foregroundStyle(PhoneTheme.inkMuted)
+            if !progress.notes.isEmpty {
+                Text(progress.notes.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(PhoneTheme.inkMuted)
             }
         }
     }

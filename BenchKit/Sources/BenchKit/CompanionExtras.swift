@@ -332,10 +332,36 @@ public enum CompanionProjectStatus: Hashable, Sendable {
     case deployFailed(CompanionDeploy)
     case deploying(CompanionDeploy)
     case pullRequest(CompanionPullRequest)
-    case branch(String)
+}
+
+/// Whether a project's branch is worth pointing out: one other than the
+/// default, which is where you'd expect a project to be.
+public enum NotableBranch {
+    /// The branch when it isn't the default, else nil.
+    /// - Parameter base: the default branch, with or without its remote
+    ///   ("origin/main" or "main"). Without one, main and master count.
+    public static func pick(_ branch: String?, base: String?) -> String? {
+        guard let branch, !branch.isEmpty else { return nil }
+        guard let base, !base.isEmpty else { return branch == "main" || branch == "master" ? nil : branch }
+        return base == branch || base.hasSuffix("/" + branch) ? nil : branch
+    }
+
+    /// "main" for "origin/main", and "release/1.0" for "origin/release/1.0".
+    public static func withoutRemote(_ ref: String, remote: String? = nil) -> String {
+        for remote in [remote, "origin"].compactMap({ $0 }) where ref.hasPrefix(remote + "/") {
+            return String(ref.dropFirst(remote.count + 1))
+        }
+        return ref
+    }
 }
 
 extension CompanionProject {
+    /// The branch, for a project that has moved off its default one. A
+    /// worktree has none: it's named for its branch already.
+    public var notableBranch: String? {
+        isWorktree ? nil : NotableBranch.pick(branch, base: defaultBranch)
+    }
+
     public var status: CompanionProjectStatus? {
         let openPR = pullRequest.flatMap { $0.state == .open || $0.state == .draft ? $0 : nil }
         if let openPR, openPR.checks == .failing { return .checksFailing(openPR) }
@@ -344,9 +370,6 @@ extension CompanionProject {
         if let openPR { return .pullRequest(openPR) }
         // A worktree is named by its branch, so its finished PR says more.
         if isWorktree, let pullRequest { return .pullRequest(pullRequest) }
-        if !isWorktree, let branch, branch != (defaultBranch ?? ""), !(defaultBranch == nil && (branch == "main" || branch == "master")) {
-            return .branch(branch)
-        }
         return nil
     }
 }

@@ -43,6 +43,7 @@ struct ProjectCard: View {
                             ActivityMark(activity: activity, size: 14)
                         }
                         .frame(minHeight: 22)
+                        if let branch = project.notableBranch { BranchChip(branch: branch) }
                         detail(lead)
                     }
                 }

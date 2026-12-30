@@ -986,9 +986,7 @@ private struct SessionHeader: View {
             if !buttonsInBar { SessionBackButton() }
             CompanionProjectIcon(project: project, icon: icon, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .foregroundStyle(PhoneTheme.ink)
+                nameLine
                 HStack(spacing: 5) {
                     ActivityMark(activity: session.activity, size: 11)
                     if combined {
@@ -1055,12 +1053,7 @@ private struct SessionHeader: View {
             HStack(spacing: 10) {
                 CompanionProjectIcon(project: project, icon: icon, size: 32, outlined: false)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 6) {
-                        Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
-                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .foregroundStyle(PhoneTheme.ink)
-                            .lineLimit(1)
-                    }
+                    nameLine
                     statusLine
                 }
                 bypassPill(compact: true, bare: true)
@@ -1096,8 +1089,29 @@ private struct SessionHeader: View {
     }
 
     /// A worktree's name is its branch, so it says which project it's in.
+    /// A branch that isn't the default is up beside the name instead.
     private var pillPlace: String? {
-        project.isWorktree ? project.repoName : project.branch
+        if project.isWorktree { return project.repoName }
+        return project.notableBranch == nil ? project.branch : nil
+    }
+
+    /// The project's name, and its branch when that isn't the default one.
+    private var nameLine: some View {
+        HStack(spacing: 6) {
+            Text(project.isWorktree ? (project.branch ?? project.name) : project.name)
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .layoutPriority(1)
+            if let branch = project.notableBranch {
+                HStack(spacing: 3) {
+                    Image(benchSymbol: "arrow.triangle.branch").font(.caption2.weight(.bold))
+                    Text(verbatim: branch).font(.caption.weight(.semibold)).truncationMode(.middle)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("On branch \(branch)")
+            }
+        }
+        .foregroundStyle(PhoneTheme.ink)
+        .lineLimit(1)
     }
 
     /// In the system bar's own title row: who this is, with what it's
