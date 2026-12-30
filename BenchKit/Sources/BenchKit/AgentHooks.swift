@@ -59,12 +59,12 @@ public enum AgentHookCommands {
 
     /// Before a tool: asks Workbench whether this agent can start a
     /// simulator now (see `SimulatorTurns`). Only a call that mentions one
-    /// is asked about. When it isn't this agent's turn, Workbench says why
-    /// and what to do, and exit code 2 stops the tool and passes that on.
+    /// is asked about. When it isn't this agent's turn, Workbench answers
+    /// with the JSON that denies a tool, saying why and what to do.
     ///
     /// Anything that goes wrong lets the tool run. An older Workbench, or
     /// one that isn't open, must never stop an agent from working.
-    public static var simulatorTurn: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ] && [ -x "$BENCH_CLI" ]; then e=$(cat); case "$e" in *simctl*|*xcodebuild*|*mulator*|*_sim*|*connected*|*run?ios*|*run?android*) if why=$("$BENCH_CLI" simulator check -- "$e" 2>/dev/null) && [ -n "$why" ]; then printf '%s\n' "$why" >&2; exit 2; fi ;; esac; fi; exit 0"#) }
+    public static var simulatorTurn: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ] && [ -x "$BENCH_CLI" ]; then e=$(cat); case "$e" in *simctl*|*xcodebuild*|*mulator*|*_sim*|*connected*|*run?ios*|*run?android*) if why=$("$BENCH_CLI" simulator check -- "$e" 2>/dev/null) && [ -n "$why" ]; then printf '%s\n' "$why"; fi ;; esac; fi; exit 0"#) }
 
     /// Tells the agent, once, that `bench` has changed since its session
     /// started. What it prints is added to the prompt being sent. The

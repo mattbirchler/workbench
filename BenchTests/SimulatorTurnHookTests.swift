@@ -21,13 +21,13 @@ struct SimulatorTurnHookTests {
         process.executableURL = URL(fileURLWithPath: shell)
         process.arguments = ["-c", try #require(AgentHookCommands.simulatorTurn["command"] as? String)]
         process.environment = environment
-        let input = Pipe(), errors = Pipe()
+        let input = Pipe(), output = Pipe()
         process.standardInput = input
-        process.standardError = errors
+        process.standardOutput = output
         try process.run()
         input.fileHandleForWriting.write(Data(event.utf8))
         try input.fileHandleForWriting.close()
-        let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         return (process.terminationStatus, said)
     }
@@ -38,19 +38,23 @@ struct SimulatorTurnHookTests {
     func stopsTheCommandAndSaysWhy(shell: String) throws {
         // The stand-in repeats the event it was given.
         let result = try run(boot, bench: #"[ "$1 $2 $3" = "simulator check --" ] && printf 'Wait: %s' "$4""#, shell: shell)
-        #expect(result.status == 2)
+        #expect(result.status == 0)
         #expect(result.said == "Wait: \(boot)\n")
     }
 
     @Test func letsItRunWhenItsTurnComes() throws {
-        #expect(try run(boot, bench: "echo").status == 0)
+        let result = try run(boot, bench: "echo")
+        #expect(result.status == 0)
+        #expect(result.said.isEmpty)
     }
 
     /// An older Workbench, one that isn't open, or no `bench` at all.
     @Test func letsItRunWhenWorkbenchCantAnswer() throws {
-        #expect(try run(boot, bench: "echo nope; exit 1").status == 0)
-        #expect(try run(boot, bench: "echo usage >&2; exit 2").status == 0)
-        #expect(try run(boot, bench: nil).status == 0)
+        for bench in ["echo nope; exit 1", "echo usage; exit 2", nil] {
+            let result = try run(boot, bench: bench)
+            #expect(result.status == 0)
+            #expect(result.said.isEmpty)
+        }
     }
 
     @Test func doesntAskAboutOtherCommands() throws {
