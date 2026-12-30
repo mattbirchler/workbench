@@ -1,14 +1,5 @@
-New in 1.4.2:
-• Type /usage in a Claude chat to see your plan limits.
-• The message box stays above the keyboard, so you can always hit send.
-• No more big empty gap under your text on iPhone Duo.
-• Chats don't peek out above the tabs anymore.
-• Shorter headers, so there's more room for your chats.
-• Changes now opens on a summary: what got done and what's next.
-• Commit, push, open a PR and merge right from there.
-• Commit something and the striped bar fills in solid.
-• New agents branch off their project in the list.
-• Want the full file list back? It's in Settings, under Code Changes.
-• Switch between light and dark and the new look sweeps in.
-• Light grows around the message box while your agent starts up.
-• Session titles don't start with a green emoji anymore.
+New in 1.4.3:
+• Uses a lot less data, once your Mac has the next Workbench update.
+• Reconnecting is lighter: project icons stay saved on your phone.
+• Changes shows the branch name as its title.
+• Projects on a branch other than the default show it in the list.
