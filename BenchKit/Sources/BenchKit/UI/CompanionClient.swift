@@ -147,7 +147,7 @@ public final class CompanionClient {
     /// deliver an answer doesn't ask for them.
     @ObservationIgnored private let showsIcons: Bool
     /// The newer ways of sending things that this client reads, for the hello.
-    static let accepts = [CompanionFeature.iconList]
+    static let accepts = [CompanionFeature.iconList, CompanionFeature.deflate]
     /// Each watched project's files, as folders.
     public private(set) var fileTrees: [UUID: FileTree] = [:]
     /// The same files as a flat list, for `@` suggestions in the chat.
@@ -1228,7 +1228,7 @@ public final class CompanionClient {
 
     private nonisolated static func decode(_ data: Data) async -> ServerMessage? {
         await Task.detached(priority: .userInitiated) {
-            Perf.measure("decode") { try? CompanionCoding.decoder.decode(ServerMessage.self, from: data) }
+            Perf.measure("decode") { PackedFrame.unpack(data).flatMap { try? CompanionCoding.decoder.decode(ServerMessage.self, from: $0) } }
         }.value
     }
 
