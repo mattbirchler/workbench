@@ -3,3 +3,4 @@ New in 1.4.3:
 • Reconnecting is lighter: project icons stay saved on your phone.
 • Changes shows the branch name as its title.
 • Projects on a branch other than the default show it in the list.
+• Summary makes more sense: the agent first, then your branch and what's next.
