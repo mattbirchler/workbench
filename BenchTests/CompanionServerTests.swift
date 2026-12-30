@@ -151,15 +151,16 @@ struct CompanionServerTests {
         defer { server.stop() }
         try await until("the server starting") { server.isRunning }
 
-        func connect(_ name: String) async throws -> URLSessionWebSocketTask {
+        func connect(_ name: String, accepts: [String]? = nil) async throws -> URLSessionWebSocketTask {
             let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
             task.resume()
-            try await send(.hello(token: "pairing-code", device: name), over: task)
+            try await send(.hello(token: "pairing-code", device: name, accepts: accepts), over: task)
             _ = try await wait(on: task, for: "\(name)'s projects") { if case .projects(let list) = $0 { list } else { nil } }
             return task
         }
         let first = try await connect("First"), second = try await connect("Second")
-        defer { for task in [first, second] { task.cancel(with: .normalClosure, reason: nil) } }
+        let newer = try await connect("Newer", accepts: [CompanionFeature.projectChanges])
+        defer { for task in [first, second, newer] { task.cancel(with: .normalClosure, reason: nil) } }
 
         // Let the project's first git status and the like arrive: any later
         // change would send the whole list again and hide the problem.
@@ -179,6 +180,15 @@ struct CompanionServerTests {
                 return nil
             }
         }
+        // One that can take it is sent only the project that changed.
+        let update = try await wait(on: newer, for: "the change") { message -> ProjectsUpdate? in
+            if case .projects = message { Issue.record("sent the whole list again") }
+            if case .projectChanges(let update) = message, update.projects.first?.name == "Renamed" { return update }
+            return nil
+        }
+        #expect(update.projects.map(\.id) == [projectID])
+        #expect(update.order == nil)
+        #expect(update.rest == nil)
     }
 
     /// An older app gets every icon with the welcome. One that says it can

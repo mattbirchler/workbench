@@ -1132,6 +1132,7 @@ final class CompanionServer {
                       features: offered(to: client),
                       appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String), to: client)
         sendIcons(snapshots.iconData(), to: client)
+        client.sentProjects = nil
         let snapshot = snapshots.build()
         lastSnapshot = snapshot
         sendProjects(snapshot, to: client)
@@ -1148,8 +1149,13 @@ final class CompanionServer {
     }
 
     private func sendProjects(_ snapshot: ProjectsSnapshot, to client: Client) {
+        let old = client.sentProjects
         client.sentProjects = snapshot
-        send(.projects(snapshot), to: client)
+        if client.accepts.contains(CompanionFeature.projectChanges), let old, let update = ProjectsUpdate(from: old, to: snapshot) {
+            send(.projectChanges(update), to: client)
+        } else {
+            send(.projects(snapshot), to: client)
+        }
     }
 
     /// Replaces a project's text file for another Mac. Returns why it
