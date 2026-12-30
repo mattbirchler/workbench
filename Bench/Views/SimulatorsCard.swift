@@ -19,6 +19,7 @@ extension Simulator.Age {
 /// foot of the sidebar, which sets the padding.
 struct SimulatorsCard: View {
     private var watch: SimulatorWatch { .shared }
+    private var queue: SimulatorQueue { .shared }
 
     var body: some View {
         let simulators = watch.simulators
@@ -48,8 +49,55 @@ struct SimulatorsCard: View {
                         row(simulator, now: now)
                     }
                 }
+                turns(now: now)
             }
         }
+        .task {
+            // Turns end by themselves, which nobody else may be checking for.
+            while !Task.isCancelled {
+                await queue.refresh()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// Which agents have a turn with the simulators, and who's next.
+    @ViewBuilder private func turns(now: Date) -> some View {
+        let turns = queue.turns
+        if turns.limit != nil, !turns.holders.isEmpty || !turns.waiters.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Taking turns")
+                    .font(.ui(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(turns.holders, id: \.tab) { holder in
+                    turn(queue.label(holder.tab), symbol: "play.fill", status: "Testing", since: holder.since, now: now)
+                }
+                ForEach(turns.waiters, id: \.tab) { waiter in
+                    turn(queue.label(waiter.tab), symbol: "hourglass", status: "Waiting", since: waiter.since, now: now)
+                }
+            }
+        }
+    }
+
+    private func turn(_ name: String, symbol: String, status: String, since: Date, now: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(benchSymbol: symbol)
+                .font(.ui(size: 10))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(name)
+                .font(.ui(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 6)
+            Text("\(status) \(SimulatorQueue.duration(since: since, now: now))")
+                .font(.ui(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func row(_ simulator: Simulator, now: Date) -> some View {

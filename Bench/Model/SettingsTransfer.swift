@@ -67,7 +67,7 @@ nonisolated enum SettingsTransfer {
                              "resumesClaudeTabsAtLaunch", "autoCleanMergedWorktrees", "worktreesFolder",
                              "trashRemovedWorktrees", "editorBundleID",
                              "installsUpdatesWhenIdle", "monthlyBudget", "planUsageShown", "planUsagePace",
-                             "showsMacActivity", "showsSimulators", "showsMenuBarIcon", "showsLiveActivity", "analyticsOptedOut", "fileViewWraps", "inspectorMode",
+                             "showsMacActivity", "showsSimulators", "simulatorTurnLimit", "showsMenuBarIcon", "showsLiveActivity", "analyticsOptedOut", "fileViewWraps", "inspectorMode",
                              "inspectorShowsFiles", "usage.days", "usage.showsTokens",
                              "dictation.enabled", "dictation.key", "dictation.fixesTerms"]
             case .accounts, .pairedMacs: []
