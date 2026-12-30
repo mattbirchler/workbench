@@ -22,9 +22,11 @@ public struct TailscaleStatus: Sendable, Equatable {
         self.certDomains = certDomains
     }
 
-    /// Nil when the JSON doesn't describe a signed-in device.
+    /// Nil when the JSON doesn't describe a signed-in device, or says
+    /// Tailscale is turned off: it still gives the device's name then.
     public init?(statusJSON: Data) {
         guard let status = (try? JSONSerialization.jsonObject(with: statusJSON)) as? [String: Any],
+              (status["BackendState"] as? String ?? "Running") == "Running",
               let me = status["Self"] as? [String: Any],
               let name = me["DNSName"] as? String, !name.isEmpty
         else { return nil }

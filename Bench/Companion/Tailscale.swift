@@ -1,5 +1,5 @@
+import AppKit
 import BenchKit
-import Foundation
 
 /// Talks to the Tailscale app's command line tool. Tailscale Serve is what
 /// puts the companion server on the tailnet with HTTPS, so the phone can
@@ -25,6 +25,64 @@ nonisolated enum Tailscale {
     }
 
     static var isInstalled: Bool { binary != nil }
+
+    private static let appIDs = ["io.tailscale.ipn.macsys", "io.tailscale.ipn.macos"]
+
+    /// Whether the tool can be run without side effects. The Tailscale app's
+    /// tool is the app itself: asking it anything while the VPN is off can
+    /// open the app and connect, which nobody asked Workbench to do. So with
+    /// the app, only once the VPN is up. Without it the tool only talks to
+    /// tailscaled, which it can't start (and which may have no tunnel, in
+    /// userspace mode).
+    static var canAsk: Bool {
+        if isConnected { return true }
+        let hasApp = binary?.hasPrefix("/Applications/Tailscale.app/") == true
+            || appIDs.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+        return !hasApp
+    }
+
+    /// Whether Tailscale's VPN is up, going by this Mac's own network
+    /// interfaces. Never touches Tailscale, and cheap enough to poll.
+    static var isConnected: Bool {
+        switch evidence(in: tunnelAddresses()) {
+        case .certain: true
+        // Other VPNs use these addresses too, so the app has to be open.
+        case .possible: appIDs.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
+        case .none: false
+        }
+    }
+
+    enum Evidence { case none, possible, certain }
+
+    /// What tunnel addresses say about Tailscale. Its IPv6 range is its own.
+    /// A tailnet can turn IPv6 off, which leaves only 100.64.0.0/10, a range
+    /// shared with carriers and other VPNs.
+    static func evidence(in addresses: [String]) -> Evidence {
+        if addresses.contains(where: { $0.lowercased().hasPrefix("fd7a:115c:a1e0:") }) { return .certain }
+        let isShared = addresses.contains { address in
+            let parts = address.split(separator: ".").compactMap { UInt8($0) }
+            return parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1])
+        }
+        return isShared ? .possible : .none
+    }
+
+    /// The addresses of every tunnel interface that's up.
+    private static func tunnelAddresses() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return [] }
+        defer { freeifaddrs(list) }
+        var addresses: [String] = []
+        for entry in sequence(first: list, next: { $0?.pointee.ifa_next }) {
+            guard let interface = entry?.pointee, let address = interface.ifa_addr,
+                  interface.ifa_flags & UInt32(IFF_UP) != 0,
+                  [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family)),
+                  String(cString: interface.ifa_name).hasPrefix("utun") else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            addresses.append(String(cString: host))
+        }
+        return addresses
+    }
 
     /// The environment to run the tool with. The Tailscale app's tool only
     /// talks to the running app when it thinks it's in a terminal. Without
@@ -142,6 +200,7 @@ nonisolated enum Tailscale {
 
     private static func run(_ args: [String]) async throws -> String {
         guard let binary else { throw Failure(message: "Tailscale isn't installed.") }
+        guard canAsk else { throw Failure(message: "Tailscale isn't running or signed in.") }
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
