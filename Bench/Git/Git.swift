@@ -31,6 +31,9 @@ nonisolated struct GitSnapshot: Sendable, Equatable {
     /// The upstream's remote name: "origin" for "origin/feat/x".
     var remoteName: String? { upstream?.split(separator: "/").first.map(String.init) }
 
+    /// The branch's last commit, when all of it is on the remote.
+    var pushedCommit: String? { upstream != nil && unpushed == 0 ? commits.first?.hash : nil }
+
     /// The same picture in the form the Changes panel and other devices
     /// use, with the branches to pick a base from.
     func changesSnapshot(branches: [String], chosenBase: String?) -> ChangesSnapshot {
