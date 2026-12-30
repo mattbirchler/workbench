@@ -1,3 +1,4 @@
+import AppKit
 import BenchKit
 import Darwin
 import Foundation
@@ -178,6 +179,57 @@ struct CompanionServerTests {
                 return nil
             }
         }
+    }
+
+    /// An older app gets every icon with the welcome. One that says it can
+    /// is told what there is, and gets the ones it asks for.
+    @Test func iconsAreOnlySentWhenAskedFor() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let picture = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+        let bitmap = try #require(picture.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        try #require(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("favicon.png"))
+        let projectID = UUID()
+        let state = folder.appendingPathComponent("state.json")
+        try Data("""
+        {"projects":[{"id":"\(projectID.uuidString)","path":"\(folder.path)","tabs":[]}],"pins":[],"groups":[]}
+        """.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let icons = ProjectIcons()
+        icons.reload(try #require(store.project(projectID)))
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: icons,
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        try await until("the icon loading") { !snapshots.iconData().isEmpty }
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+        let url = URL(string: "ws://127.0.0.1:\(port)")!
+        let old = URLSession.shared.webSocketTask(with: url), new = URLSession.shared.webSocketTask(with: url)
+        defer { for task in [old, new] { task.cancel(with: .normalClosure, reason: nil) } }
+
+        old.resume()
+        try await send(.hello(token: "pairing-code", device: "Old"), over: old)
+        let all = try await wait(on: old, for: "every icon") { if case .icons(let icons) = $0 { icons } else { nil } }
+        let icon = try #require(all[projectID])
+
+        new.resume()
+        try await send(.hello(token: "pairing-code", device: "New", accepts: [CompanionFeature.iconList]), over: new)
+        let list = try await wait(on: new, for: "the list") { message -> [UUID: String]? in
+            if case .icons = message { Issue.record("sent every icon anyway") }
+            if case .iconList(let list) = message { return list }
+            return nil
+        }
+        #expect(list == [projectID: IconHash.of(icon)])
+        try await send(.wantIcons([projectID, UUID()]), over: new)
+        let some = try await wait(on: new, for: "the icon") { if case .someIcons(let icons) = $0 { icons } else { nil } }
+        #expect(some == [projectID: icon])
     }
 
     /// Another Mac saves a file it edited, looks through this Mac's

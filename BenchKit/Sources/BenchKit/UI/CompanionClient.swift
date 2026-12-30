@@ -143,6 +143,11 @@ public final class CompanionClient {
     private static let mutedKey = "notifications.muted"
     /// The features this client uses, asked for when a Mac offers them.
     @ObservationIgnored private let wantedFeatures: Set<String>
+    /// Whether anything here shows icons. A client that's only around to
+    /// deliver an answer doesn't ask for them.
+    @ObservationIgnored private let showsIcons: Bool
+    /// The newer ways of sending things that this client reads, for the hello.
+    static let accepts = [CompanionFeature.iconList]
     /// Each watched project's files, as folders.
     public private(set) var fileTrees: [UUID: FileTree] = [:]
     /// The same files as a flat list, for `@` suggestions in the chat.
@@ -243,8 +248,9 @@ public final class CompanionClient {
     @ObservationIgnored private var demo: DemoServer?
     public var isDemo: Bool { demo != nil }
 
-    public init(deviceName: String, features: Set<String> = []) {
+    public init(deviceName: String, features: Set<String> = [], showsIcons: Bool = true) {
         self.deviceName = deviceName
+        self.showsIcons = showsIcons
         self.wantedFeatures = features
     }
 
@@ -370,6 +376,7 @@ public final class CompanionClient {
         savedAt = saved.savedAt
         isFromDisk = true
         cachedFeatures = saved.features
+        if showsIcons, icons.isEmpty { icons = snapshotCache?.loadIcons(host: host) ?? [:] }
         if macName == nil { macName = saved.macName }
         lastSaved = (saved, saved.savedAt)
     }
@@ -385,6 +392,13 @@ public final class CompanionClient {
            last.saved.macName == saved.macName, now.timeIntervalSince(last.at) < 60 { return }
         snapshotCache.save(saved, host: host)
         lastSaved = (saved, now)
+    }
+
+    private func setIcons(_ new: [UUID: Data]) {
+        guard new != icons else { return }
+        icons = new
+        guard demo == nil, let snapshotCache, let host = pairing?.host else { return }
+        Task.detached(priority: .utility) { snapshotCache.saveIcons(new, host: host) }
     }
 
     /// Clears what's in memory. The saved list on disk stays: unpairing
@@ -511,7 +525,7 @@ public final class CompanionClient {
             self.task = task
             taskPath = .tailscale
             task.start()
-            send(.hello(token: pairing.token, device: deviceName))
+            send(hello(token: pairing.token))
             Task { await receive(on: task) }
             return
         }
@@ -1128,6 +1142,10 @@ public final class CompanionClient {
         if status == .connected, canShowDashboard { send(.registerDashboard(token: token, ended: ended)) }
     }
 
+    private func hello(token: String) -> ClientMessage {
+        .hello(token: token, device: deviceName, accepts: Self.accepts)
+    }
+
     private func send(_ message: ClientMessage) {
         if let demo {
             demo.receive(message)
@@ -1274,7 +1292,15 @@ public final class CompanionClient {
             isFromDisk = false
             saveSnapshot(heardAt: lastUpdate ?? .now)
         case .icons(let data):
-            icons = data
+            setIcons(data)
+        case .iconList(let hashes):
+            guard showsIcons else { break }
+            // A changed one stays up until its replacement arrives.
+            setIcons(icons.filter { hashes[$0.key] != nil })
+            let missing = hashes.filter { id, hash in icons[id].map(IconHash.of) != hash }.keys
+            if !missing.isEmpty { send(.wantIcons(Array(missing))) }
+        case .someIcons(let data):
+            setIcons(icons.merging(data) { _, new in new })
         case .relay(let endpoint):
             // Where to find this Mac through the relay from now on. The
             // connection that's open carries on as it is.
@@ -1530,7 +1556,7 @@ extension CompanionClient {
         status = .connecting
         let attempt = PathAttempt(race: ConnectionRace(hasTailscale: tailscale != nil, hasLocal: local != nil, hasRelay: relay != nil))
         self.attempt = attempt
-        let hello = ClientMessage.hello(token: token, device: deviceName)
+        let hello = hello(token: token)
         if let tailscale {
             attempt.start(.tailscale, client: self, hello: hello) {
                 URLSession.shared.webSocketTask(with: tailscale)
@@ -1656,7 +1682,7 @@ extension CompanionClient {
         // Once Tailscale has answered, the next connection uses it anyway.
         guard demo == nil, path == .local || path == .relay, tailscaleProbe == nil, !tailscaleNext,
               let pairing, let url = pairing.socketURL else { return }
-        let hello = ClientMessage.hello(token: pairing.token, device: deviceName)
+        let hello = hello(token: pairing.token)
         tailscaleProbe = Task { [weak self] in
             let task = URLSession.shared.webSocketTask(with: url)
             task.start()

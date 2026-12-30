@@ -1,3 +1,8 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 // What Bench on the Mac and the companion on iPhone say to each other, over
@@ -11,6 +16,10 @@ public let companionProtocolVersion = 9
 /// has in its welcome, and a client asks for the ones it wants with
 /// `features`, so neither side sends the other something it can't read.
 public enum CompanionFeature {
+    /// Icons as a list of what there is, with the device asking for the
+    /// ones it doesn't have. Said in the hello rather than asked for after
+    /// the welcome, because the icons follow the welcome right away.
+    public static let iconList = "iconList"
     /// Tool results in transcripts: what commands printed, what failed.
     public static let results = "results"
     /// Stopping Claude, as Escape does in its terminal.
@@ -780,7 +789,12 @@ public struct CompanionAttachment: Codable, Sendable, Hashable {
 /// Phone to Mac.
 public enum ClientMessage: Codable, Sendable {
     /// The pairing token and the phone's name, as the first message.
-    case hello(token: String, device: String)
+    /// `accepts` lists newer ways of sending things that this device can
+    /// read, from `CompanionFeature`. Nil from older apps, which are sent
+    /// everything as before, and older Macs don't look at it.
+    case hello(token: String, device: String, accepts: [String]? = nil)
+    /// The icons this device doesn't have, out of an `iconList`.
+    case wantIcons([UUID])
     case ping
     /// Start or stop getting a session's conversation. The Mac answers with
     /// the whole thing, then sends new messages as they're written.
@@ -997,6 +1011,11 @@ public enum ServerMessage: Codable, Sendable {
     case projects(ProjectsSnapshot)
     /// Sidebar icons as PNG data, sent on hello and when they change.
     case icons([UUID: Data])
+    /// Which projects have icons and each one's `IconHash`, in place of
+    /// `icons` for a device that accepts `CompanionFeature.iconList`.
+    case iconList([UUID: String])
+    /// The icons asked for with `wantIcons`, to add to the ones it has.
+    case someIcons([UUID: Data])
     case error(String)
     case pong
     /// Messages for a watched session. `replaces` means start over with
@@ -1112,6 +1131,14 @@ public struct PastSessionSummary: Codable, Sendable, Hashable, Identifiable {
         self.branch = branch
         self.modified = modified
         self.openTabID = openTabID
+    }
+}
+
+/// A short name for an icon's exact data, so a device can tell whether the
+/// one it has is still right.
+public enum IconHash {
+    public static func of(_ data: Data) -> String {
+        SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 }
 

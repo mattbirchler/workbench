@@ -210,7 +210,7 @@ public final class DemoServer {
         case .removeAutomation(let id):
             automations.automations.removeAll { $0.id == id }
             output(.automations(automations))
-        case .hello, .ping, .unwatchChanges, .unwatchFiles, .registerPush, .unregisterPush, .notificationPrefs, .registerActivity, .registerActivityStart, .registerDashboard, .features, .takeBackQueue, .sendQueueNow, .image, .earlierTranscript, .setBaseRef, .refreshChanges, .closeSession, .removeAgent, .runShortcut, .stopShortcut, .dismissSideQuestion,
+        case .hello, .ping, .wantIcons, .unwatchChanges, .unwatchFiles, .registerPush, .unregisterPush, .notificationPrefs, .registerActivity, .registerActivityStart, .registerDashboard, .features, .takeBackQueue, .sendQueueNow, .image, .earlierTranscript, .setBaseRef, .refreshChanges, .closeSession, .removeAgent, .runShortcut, .stopShortcut, .dismissSideQuestion,
              .renameProject, .setProjectIcon, .showHiddenWorktrees, .removeProject, .hideExternalWorktree, .setNotifiesPhone,
              .setClaudeAccount, .setPermissionMode, .writeFile, .browseFolder, .addProject, .tunnel, .readFilePart,
              .watchTerminal, .unwatchTerminal, .terminalInput:
