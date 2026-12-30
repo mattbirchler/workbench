@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import Bench
 
-/// Projects inside another project's folder are listed under it.
+/// Projects inside another project's folder are listed under it, once
+/// that's turned on for the folder.
 @MainActor
 struct ProjectNestingTests {
     private let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -32,17 +33,19 @@ struct ProjectNestingTests {
 
     @Test func holdersAreTheOutermostFolder() {
         func project(_ path: String) -> Project { Project(path: path) }
-        let sites = project("/Users/me/sites"), a = project("/Users/me/sites/a"), deep = project("/Users/me/sites/a/b")
-        let like = project("/Users/me/sites-old"), home = project("/Users/me")
-        let all = [home, a, like, sites, deep]
-        #expect(ProjectNesting.holders(of: all, home: "/Users/me") == [a.id: sites.id, deep.id: sites.id])
-        // Turned off, the next one in takes over. Home only when asked.
+        var sites = project("/Users/me/sites")
+        let a = project("/Users/me/sites/a"), deep = project("/Users/me/sites/a/b")
+        let like = project("/Users/me/sites-old")
+        var outer = a
+        outer.groupsInside = true
+        // Off until it's turned on.
+        #expect(ProjectNesting.holders(of: [a, like, sites, deep]).isEmpty)
+        sites.groupsInside = true
+        #expect(ProjectNesting.holders(of: [outer, like, sites, deep]) == [a.id: sites.id, deep.id: sites.id])
+        // Turned off, the next one in takes over.
         var off = sites
         off.groupsInside = false
-        #expect(ProjectNesting.holders(of: [a, off, deep], home: "/Users/me") == [deep.id: a.id])
-        var on = home
-        on.groupsInside = true
-        #expect(ProjectNesting.holders(of: [on, like], home: "/Users/me") == [like.id: home.id])
+        #expect(ProjectNesting.holders(of: [outer, off, deep]) == [deep.id: a.id])
     }
 
     @Test func aFamilyIsOneRowWithTheRestUnderIt() throws {
@@ -50,6 +53,7 @@ struct ProjectNestingTests {
             let b = try add("sites/b", to: store)
             let other = try add("other", to: store)
             let sites = try add("sites", to: store)
+            store.setGroupsInside(sites, true)
             let a = try add("sites/a", to: store)
             #expect(store.activeProjects.map(\.id) == [sites, other])
             #expect(store.projectsInside(sites).map(\.id) == [a, b])
@@ -66,6 +70,7 @@ struct ProjectNestingTests {
     @Test func usingOneKeepsThemAllUp() throws {
         try with(.activity) { store in
             let sites = try add("sites", to: store)
+            store.setGroupsInside(sites, true)
             let a = try add("sites/a", to: store)
             age(store, hours: 24 * 60)
             #expect(store.section(of: sites) == .inactive)
@@ -79,6 +84,7 @@ struct ProjectNestingTests {
     @Test func pinnedOrPutAwayStandsAlone() throws {
         try with(.activity) { store in
             let sites = try add("sites", to: store)
+            store.setGroupsInside(sites, true)
             let a = try add("sites/a", to: store)
             let b = try add("sites/b", to: store)
             store.setPinned(a, true)
@@ -110,6 +116,7 @@ struct ProjectNestingTests {
     @Test func customGroupsKeepThemTogether() throws {
         try with(.custom) { store in
             let sites = try add("sites", to: store)
+            store.setGroupsInside(sites, true)
             let a = try add("sites/a", to: store)
             #expect(store.ungroupedEntries.map(\.projectID) == [sites])
             let work = store.createGroup(named: "Work", with: store.entry(for: sites))
@@ -128,6 +135,7 @@ struct ProjectNestingTests {
     @Test func foldingHidesThemAndTheirNumbers() throws {
         try with(.activity) { store in
             let sites = try add("sites", to: store)
+            store.setGroupsInside(sites, true)
             let a = try add("sites/a", to: store)
             let b = try add("sites/b", to: store)
             defer { store.setFolded(sites, false) }

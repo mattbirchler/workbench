@@ -290,7 +290,7 @@ struct Project: Codable, Identifiable, Hashable {
     var hiddenWorktrees: [String]?
 
     /// Whether the sidebar lists projects inside this one's folder under
-    /// it. nil until you choose: see `ProjectNesting.groupsInside`.
+    /// it. nil until you choose, which counts as off.
     var groupsInside: Bool?
 
     /// The Claude account new Claude tabs here sign in with. nil is the
