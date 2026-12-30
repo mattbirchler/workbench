@@ -2,14 +2,14 @@ import Foundation
 
 /// Works out which projects sit inside another project's folder, like
 /// several site repos in one "sites" folder that's a project itself. The
-/// sidebar lists them under it.
+/// sidebar lists them under it once you turn that on for the folder.
 enum ProjectNesting {
     /// Each project that's inside another's folder, and the project whose
     /// folder that is. There's only one level: with a project in a project
     /// in a project, the outermost holds both of the others.
-    static func holders(of projects: [Project], home: String = NSHomeDirectory()) -> [UUID: UUID] {
+    static func holders(of projects: [Project]) -> [UUID: UUID] {
         var byPath: [String: UUID] = [:]
-        for project in projects where !project.isWorktree && groupsInside(project, home: home) {
+        for project in projects where !project.isWorktree && groupsInside(project) {
             byPath[project.path] = project.id
         }
         guard !byPath.isEmpty else { return [:] }
@@ -24,12 +24,10 @@ enum ProjectNesting {
         return holders
     }
 
-    /// Whether a project lists the ones inside its folder under it. Yes
-    /// unless you turned it off, except for your home folder and the ones
-    /// above it: everything is in those, which says nothing about what
-    /// belongs together.
-    static func groupsInside(_ project: Project, home: String = NSHomeDirectory()) -> Bool {
-        project.groupsInside ?? !(home == project.path || project.path == "/" || home.hasPrefix(project.path + "/"))
+    /// Whether a project lists the ones inside its folder under it. Only
+    /// when you've turned it on.
+    static func groupsInside(_ project: Project) -> Bool {
+        project.groupsInside ?? false
     }
 
     // MARK: Repos that aren't projects yet
