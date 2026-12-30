@@ -147,7 +147,7 @@ public final class CompanionClient {
     /// deliver an answer doesn't ask for them.
     @ObservationIgnored private let showsIcons: Bool
     /// The newer ways of sending things that this client reads, for the hello.
-    static let accepts = [CompanionFeature.iconList, CompanionFeature.deflate]
+    static let accepts = [CompanionFeature.iconList, CompanionFeature.deflate, CompanionFeature.projectChanges]
     /// Each watched project's files, as folders.
     public private(set) var fileTrees: [UUID: FileTree] = [:]
     /// The same files as a flat list, for `@` suggestions in the chat.
@@ -392,6 +392,19 @@ public final class CompanionClient {
            last.saved.macName == saved.macName, now.timeIntervalSince(last.at) < 60 { return }
         snapshotCache.save(saved, host: host)
         lastSaved = (saved, now)
+    }
+
+    /// Shows a list that just came from the Mac.
+    private func show(_ snapshot: ProjectsSnapshot) {
+        // The first list after connecting catches up on what was missed,
+        // which isn't news.
+        if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
+        hasLiveProjects = true
+        self.snapshot = snapshot
+        lastUpdate = .now
+        savedAt = lastUpdate
+        isFromDisk = false
+        saveSnapshot(heardAt: lastUpdate ?? .now)
     }
 
     private func setIcons(_ new: [UUID: Data]) {
@@ -1282,15 +1295,16 @@ public final class CompanionClient {
             // Mac's name and features, with the list's own time.
             saveSnapshot(heardAt: savedAt ?? .now)
         case .projects(let snapshot):
-            // The first list after connecting catches up on what was missed,
-            // which isn't news.
-            if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
-            hasLiveProjects = true
-            self.snapshot = snapshot
-            lastUpdate = .now
-            savedAt = lastUpdate
-            isFromDisk = false
-            saveSnapshot(heardAt: lastUpdate ?? .now)
+            show(snapshot)
+        case .projectChanges(let update):
+            // Only ever a change to a list from this same connection. If
+            // it doesn't fit, a new connection starts with a whole one.
+            guard hasLiveProjects, let old = self.snapshot, let new = update.applied(to: old) else {
+                task?.close()
+                failed(URLError(.cannotParseResponse))
+                break
+            }
+            show(new)
         case .icons(let data):
             setIcons(data)
         case .iconList(let hashes):

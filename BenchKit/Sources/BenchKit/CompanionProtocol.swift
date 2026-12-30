@@ -23,6 +23,8 @@ public enum CompanionFeature {
     /// Larger messages arrive compressed, as a `PackedFrame`. Said in the
     /// hello too, so the first project list is.
     public static let deflate = "deflate"
+    /// After the first project list, only the projects that changed.
+    public static let projectChanges = "projectChanges"
     /// Tool results in transcripts: what commands printed, what failed.
     public static let results = "results"
     /// Stopping Claude, as Escape does in its terminal.
@@ -1012,6 +1014,10 @@ public enum ServerMessage: Codable, Sendable {
     case relay(RelayEndpoint?)
     /// The whole sidebar, sent on hello and whenever anything changes.
     case projects(ProjectsSnapshot)
+    /// What changed since the last list or change on this connection, in
+    /// place of `projects` for a device that accepts
+    /// `CompanionFeature.projectChanges`.
+    case projectChanges(ProjectsUpdate)
     /// Sidebar icons as PNG data, sent on hello and when they change.
     case icons([UUID: Data])
     /// Which projects have icons and each one's `IconHash`, in place of
