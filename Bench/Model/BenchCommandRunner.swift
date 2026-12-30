@@ -45,6 +45,8 @@ final class BenchCommandRunner {
         self.store = store
         self.terminals = terminals
         self.snapshots = snapshots
+        SimulatorQueue.shared.name = { [weak self] in self?.agentName(tab: $0) }
+        SimulatorQueue.shared.activity = { [weak self] in self?.simulatorActivity(tab: $0) ?? .gone }
     }
 
     private struct Failure: Error {
@@ -107,6 +109,7 @@ final class BenchCommandRunner {
         case "run": try run(call)
         case "shortcuts": try shortcuts(call)
         case "ports": try ports(call)
+        case "simulator": try await simulator(call)
         case "show": try show(call)
         case "notify": try notify(call)
         case "tailscale-port": try await tailscalePort(call)
@@ -652,6 +655,117 @@ final class BenchCommandRunner {
             try? await Task.sleep(for: .seconds(1))
         }
         return watched.flatMap { Self.lines(report($0, caller: call.request.tabID)) }.joined(separator: "\n")
+    }
+
+    // MARK: Simulators
+
+    /// "feat/login (Recipes)", for a list that covers every project.
+    private func agentName(tab id: UUID) -> String? {
+        guard let target = targets.first(where: { $0.tabIDs.contains(id) }) else { return nil }
+        return target.parentID == nil ? target.label : "\(target.label) (\(root(of: target).name))"
+    }
+
+    private func simulatorActivity(tab id: UUID) -> SimulatorTurns.Activity {
+        guard let tab = store.projects.lazy.flatMap(\.tabs).first(where: { $0.id == id }),
+              let live = CompanionSnapshots.session(for: tab, terminals: terminals) else { return .gone }
+        // A shell tab never works or rests, so it's taken at its word for longer.
+        return tab.kind == .agent && [.idle, .done].contains(live.activity) ? .resting : .working
+    }
+
+    private func simulator(_ call: Call) async throws -> String {
+        let queue = SimulatorQueue.shared
+        let words = call.arguments.positional
+        if words.first == "check" {
+            guard let tab = call.request.tabID, words.count > 1 else { return "" }
+            return await queue.check(tab: tab, event: words[1]) ?? ""
+        }
+        guard words.count <= 1 else { throw call.usage() }
+        switch words.first {
+        case nil: return await simulatorStatus(call)
+        case "wait": return try await simulatorWait(call)
+        case "done":
+            let turn = await queue.finish(try simulatorTab(call))
+            let started = queue.simulators.filter { simulator in turn.map { simulator.bootedAt >= $0.since } ?? false }
+            var lines = [turn == nil ? "You didn't have a turn, so there was nothing to give up." : "Your turn is over. The next agent can go."]
+            if !started.isEmpty {
+                lines.append("Started during your turn and still running. Shut down any that are yours, unless the user wants to look at them:")
+                lines += started.map(Self.describe)
+            }
+            return lines.joined(separator: "\n")
+        default: throw call.usage()
+        }
+    }
+
+    private func simulatorTab(_ call: Call) throws -> UUID {
+        guard let tab = call.request.tabID else { throw Self.fail("Turns belong to Workbench's tabs, and this isn't running in one.") }
+        return tab
+    }
+
+    private func simulatorWait(_ call: Call) async throws -> String {
+        let queue = SimulatorQueue.shared
+        let tab = try simulatorTab(call)
+        var limit: TimeInterval?
+        if let given = call.arguments.values["timeout"] {
+            guard let seconds = TimeInterval(given), seconds > 0 else { throw call.usage("--timeout takes a number of seconds.") }
+            limit = seconds
+        }
+        let started = Date()
+        while await !queue.ask(tab) {
+            guard call.stillWanted() else { throw Self.fail("Stopped waiting.") }
+            if let limit, Date().timeIntervalSince(started) > limit {
+                throw Self.fail("Not your turn yet. \(queue.whoIsAhead(of: tab)) You keep your place if you run this again within 15 minutes.")
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        var lines = ["It's your turn with the simulators. Run one at a time unless the work needs more. When you're finished, "
+                     + "shut down the ones you started and run `bench simulator done`. A turn that goes unused ends by itself."]
+        if !queue.simulators.isEmpty {
+            lines.append("Already running, started by another agent or the user. Use one if it suits, but leave it running:")
+            lines += queue.simulators.map(Self.describe)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func simulatorStatus(_ call: Call) async -> String {
+        let queue = SimulatorQueue.shared
+        await queue.refresh(force: true)
+        let now = Date()
+        let turns = queue.turns
+        if call.wantsJSON {
+            func entry(_ tab: UUID, _ since: Date) -> [String: Any] {
+                ["agent": queue.label(tab), "tab": tab.uuidString, "since": Self.stamp(since) ?? ""]
+            }
+            var all: [String: Any] = [
+                "using": turns.holders.map { entry($0.tab, $0.since) },
+                "waiting": turns.waiters.map { entry($0.tab, $0.since) },
+                "running": queue.simulators.map { ["id": $0.id, "name": $0.name, "runtime": $0.runtime, "since": Self.stamp($0.bootedAt) ?? ""] },
+            ]
+            if let limit = turns.limit { all["agentsAtOnce"] = limit }
+            return json(all)
+        }
+        func line(_ tab: UUID, _ since: Date) -> String {
+            "  \(queue.label(tab))\(tab == call.request.tabID ? " (this session)" : ""), \(SimulatorQueue.duration(since: since, now: now))"
+        }
+        var lines: [String] = []
+        if let limit = turns.limit {
+            lines.append(limit == 1 ? "One agent uses simulators at a time." : "Up to \(limit) agents use simulators at a time.")
+            lines.append(turns.holders.isEmpty ? "Nobody has a turn." : "Using them:")
+            lines += turns.holders.map { line($0.tab, $0.since) }
+            if !turns.waiters.isEmpty {
+                lines.append("Waiting:")
+                lines += turns.waiters.map { line($0.tab, $0.since) }
+            }
+        } else {
+            lines.append("There's no limit on how many agents use simulators at once.")
+        }
+        lines.append(queue.simulators.isEmpty ? "No simulators are running." : "Running:")
+        lines += queue.simulators.map(Self.describe)
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ simulator: Simulator) -> String {
+        let runtime = simulator.runtime.isEmpty ? "" : ", \(simulator.runtime)"
+        return "  \(simulator.name)\(runtime), \(simulator.id), on for \(SimulatorQueue.duration(since: simulator.bootedAt, now: .now))"
     }
 
     private func stop(_ call: Call) throws -> String {

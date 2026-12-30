@@ -53,7 +53,7 @@ public struct BenchCommand: Equatable, Sendable {
     /// Other words for a command, so a near miss still works.
     public static let aliases = ["list": "projects", "agents": "status", "ps": "status", "tell": "send", "message": "send",
                                  "interrupt": "stop", "cleanup": "remove", "history": "sessions", "preview": "open", "artifacts": "artifact", "mockup": "artifact",
-                                 "select": "show", "focus": "show", "automations": "schedule", "automation": "schedule", "cron": "schedule", "limits": "usage", "--help": "help", "-h": "help"]
+                                 "select": "show", "focus": "show", "automations": "schedule", "automation": "schedule", "cron": "schedule", "limits": "usage", "simulators": "simulator", "sim": "simulator", "emulator": "simulator", "--help": "help", "-h": "help"]
 
     /// Every command, in the order help lists them.
     public static let all: [BenchCommand] = [
@@ -206,6 +206,15 @@ public struct BenchCommand: Equatable, Sendable {
                      summary: "The ports that servers started in this project's tabs are listening on.",
                      when: "you need the address of a dev server the user or an agent started",
                      valueOptions: ["project"], flags: ["json"]),
+        BenchCommand("simulator", "[wait | done] [--timeout <seconds>] [--json]",
+                     summary: "Take turns with iOS simulators and Android emulators: see who's using them, wait for a turn, or finish yours.",
+                     when: "Workbench held back a command because other agents are using simulators, before you run a script that starts one, and once you're finished with yours",
+                     notes: ["Each simulator is heavy, so only so many agents use them at once. The user sets how many in Settings, under Agents.",
+                             "Commands that start one, like `simctl boot` or `xcodebuild test` on a simulator, take a turn by themselves when one is free. When none is, Workbench holds the command back and says so.",
+                             "`wait` returns when it's your turn. That can take a long time, so run it in the background if you can and do other work meanwhile.",
+                             "`done` lets the next agent go. Shut down the simulators you started first. A turn left unused ends by itself."],
+                     examples: ["bench simulator", "bench simulator wait", "bench simulator done"],
+                     valueOptions: ["timeout"], flags: ["json"], isHeadline: true),
         BenchCommand("show", "<agent or project>",
                      summary: "Bring a project or agent to the front in Workbench.",
                      when: "the user asks to be taken to an agent or project",

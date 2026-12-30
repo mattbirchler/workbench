@@ -128,6 +128,15 @@
           }
         ],
         "matcher" : "AskUserQuestion"
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ] && [ -x \"$BENCH_CLI\" ]; then e=$(cat); case \"$e\" in *simctl*|*xcodebuild*|*mulator*|*_sim*|*connected*|*run?ios*|*run?android*) if why=$(\"$BENCH_CLI\" simulator check -- \"$e\" 2>/dev/null) && [ -n \"$why\" ]; then printf '%s\\n' \"$why\" >&2; exit 2; fi ;; esac; fi; exit 0",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "Bash|Monitor|mcp__.*"
       }
     ],
     "SessionEnd" : [

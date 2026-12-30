@@ -81,7 +81,7 @@ struct CodexProvider: AgentProvider {
         // terminal under it), so the tab's session is forgotten here.
         ("SessionEnd", [Hook.forgetSession, Hook.clearState]),
         ("UserPromptSubmit", [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged]),
-        ("PreToolUse", [Hook.saveEvent("tool")]),
+        ("PreToolUse", [Hook.saveEvent("tool"), Hook.simulatorTurn]),
         // Codex is asking to run something it isn't allowed to yet.
         ("PermissionRequest", [Hook.writeState(.waiting), Hook.saveEvent("question")]),
         ("PostToolUse", [Hook.workingAfterTool]),

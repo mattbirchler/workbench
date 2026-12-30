@@ -396,7 +396,7 @@ nonisolated enum SimulatorScanner {
         return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 
-    private static func allProcessIDs() -> [pid_t] {
+    static func allProcessIDs() -> [pid_t] {
         let count = proc_listallpids(nil, 0)
         guard count > 0 else { return [] }
         // Room to spare for processes that start between the two calls.
@@ -405,7 +405,7 @@ nonisolated enum SimulatorScanner {
         return Array(pids.prefix(max(0, Int(filled))))
     }
 
-    private static func processName(_ pid: pid_t) -> String {
+    static func processName(_ pid: pid_t) -> String {
         var buffer = [UInt8](repeating: 0, count: 64)
         let length = proc_name(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return "" }
@@ -424,7 +424,7 @@ nonisolated enum SimulatorScanner {
         return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
     }
 
-    private static func details(of pid: pid_t) -> proc_bsdinfo? {
+    static func details(of pid: pid_t) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
@@ -472,7 +472,7 @@ nonisolated enum SimulatorScanner {
     }
 
     /// The arguments a process was started with.
-    private static func arguments(of pid: pid_t) -> [String] {
+    static func arguments(of pid: pid_t) -> [String] {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }

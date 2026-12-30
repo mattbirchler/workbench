@@ -57,6 +57,15 @@ public enum AgentHookCommands {
         command(#"if [ -n "$BENCH_STATE_FILE" ]; then input=$(cat); hit=; case "$input" in *'peration not permitted'*) case "$input" in *'/Library/Group Containers/'*|*'/Library/Containers/'*) hit=1 ;; esac ;; esac; case "$input" in *'o accounts configured'*|*'no account found for filter'*) hit=1 ;; esac; m="$BENCH_STATE_FILE.diskaccess"; if [ -n "$hit" ] && [ -z "$(find "$m" -mmin -60 2>/dev/null)" ] && ! head -c 1 "${BENCH_DISK_ACCESS_PROBE:-$HOME/Library/Application Support/com.apple.TCC/TCC.db}" >/dev/null 2>&1; then : > "$m"; printf '%s' '{"hookSpecificOutput":{"hookEventName":"\#(event)","additionalContext":"\#(diskAccessAdvice)"}}'; fi; fi"#)
     }
 
+    /// Before a tool: asks Workbench whether this agent can start a
+    /// simulator now (see `SimulatorTurns`). Only a call that mentions one
+    /// is asked about. When it isn't this agent's turn, Workbench says why
+    /// and what to do, and exit code 2 stops the tool and passes that on.
+    ///
+    /// Anything that goes wrong lets the tool run. An older Workbench, or
+    /// one that isn't open, must never stop an agent from working.
+    public static var simulatorTurn: [String: Any] { command(#"if [ -n "$BENCH_STATE_FILE" ] && [ -x "$BENCH_CLI" ]; then e=$(cat); case "$e" in *simctl*|*xcodebuild*|*mulator*|*_sim*|*connected*|*run?ios*|*run?android*) if why=$("$BENCH_CLI" simulator check -- "$e" 2>/dev/null) && [ -n "$why" ]; then printf '%s\n' "$why" >&2; exit 2; fi ;; esac; fi; exit 0"#) }
+
     /// Tells the agent, once, that `bench` has changed since its session
     /// started. What it prints is added to the prompt being sent. The
     /// file is found from the state file's folder so it also works in a
@@ -137,7 +146,8 @@ public enum ClaudeHooks {
 
     /// `diskAccessHints` is for the Mac, where a blocked command usually
     /// means Workbench lacks Full Disk Access. Anywhere else the hint
-    /// would blame macOS for something it had no part in.
+    /// would blame macOS for something it had no part in. Taking turns
+    /// with simulators is for the Mac too, where Workbench is there to ask.
     public static func hooks(diskAccessHints: Bool) -> [String: Any] {
         let hint: (String) -> [[String: Any]] = { diskAccessHints ? [Hook.diskAccessHint(after: $0)] : [] }
         let hintGroup: (String) -> [[String: Any]] = { diskAccessHints ? [["hooks": hint($0)]] : [] }
@@ -165,7 +175,7 @@ public enum ClaudeHooks {
                 ], [
                     "matcher": "AskUserQuestion",
                     "hooks": [saveAsk],
-                ]],
+                ]] + (diskAccessHints ? [["matcher": "Bash|Monitor|mcp__.*", "hooks": [Hook.simulatorTurn]]] : []),
                 // Runs after each tool, including right after you approve one.
                 "PostToolUse": [["hooks": [ignoringSubagentsDuringPicker(workingUnlessAsking)] + hint("PostToolUse")]],
                 // A tool that failed, which is how a command macOS blocked
