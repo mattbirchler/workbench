@@ -120,6 +120,8 @@ struct ChangesPanel: View {
             recap: terminals.lastFinish(for: project).map { .init(summary: $0.summary, closing: $0.closing, at: $0.at) },
             isWorking: [.working, .remoteWorking].contains(terminals.activity(for: project)),
             workingSince: terminals.activeSince(for: project)?.since,
+            checklist: terminals.checklist(for: project),
+            agents: terminals.agents(for: project),
             // Kept by the repo's own project, which outlives the worktree.
             deploy: deployments.info[project.parentID ?? project.id],
             servers: scanner.servers(for: project),
@@ -305,7 +307,16 @@ struct ChangesList<FileMenu: View>: View {
     /// with a way back.
     private var filesPage: some View {
         VStack(spacing: 0) {
-            if summary != nil {
+            if let summary {
+                // The files take the summary's place, but not the checklist's.
+                if let checklist = summary.checklist {
+                    ChecklistSection(items: checklist)
+                    Divider()
+                }
+                if let agents = summary.agents {
+                    AgentsSection(agents: agents)
+                    Divider()
+                }
                 SummaryBackBar { showsFiles = false }
             } else {
                 header
@@ -351,48 +362,46 @@ struct ChangesList<FileMenu: View>: View {
 
     // MARK: Summary
 
-    /// What got done, how much changed, where the branch stands with its
-    /// next step, what there is to try, and the commits.
+    /// The agent first: what it's doing, or what it last did. Then the
+    /// branch as one block, from its name to its next step. Then what there
+    /// is to try, and the commits.
     private func summaryPage(_ summary: ChangesSummary) -> some View {
-        VStack(spacing: 0) {
-            // Over the scrolling part, so the branch is always in sight.
-            // Re-render every 30s so "4m ago" stays current.
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                branchTitle { freshness(now: context.date) }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-            }
-            Divider()
-            summaryBody(summary)
-        }
-    }
-
-    private func summaryBody(_ summary: ChangesSummary) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 errorText
-                if let recap = summary.recap {
-                    SummaryRecap(recap: recap)
-                    Divider()
-                } else if summary.isWorking {
-                    SummaryWorkingRow(since: summary.workingSince)
+                if SummaryAgent.hasContent(summary) {
+                    SummaryAgent(summary: summary)
                     Divider()
                 }
-                if !allChangedPaths.isEmpty {
-                    SummaryNumbers(snapshot: snapshot, mark: CommitMark(snapshot, place: place)) { showsFiles = true }
+                Section {
+                    if !allChangedPaths.isEmpty {
+                        SummaryNumbers(snapshot: snapshot, mark: CommitMark(snapshot, place: place)) { showsFiles = true }
+                    }
+                    branchProgress(summary)
                     Divider()
-                }
-                branchProgress(summary)
-                Divider()
-                if !summary.servers.isEmpty || !summary.pages.isEmpty {
-                    tryIt(summary)
-                    Divider()
+                    if !summary.servers.isEmpty || !summary.pages.isEmpty {
+                        tryIt(summary)
+                        Divider()
+                    }
+                } header: {
+                    // Stays at the top while its block scrolls.
+                    // Re-render every 30s so "4m ago" stays current.
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        branchTitle { freshness(now: context.date) }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                    }
+                    .background(Self.headerBackground)
                 }
                 otherProjectsSection
                 commitsSection
             }
             .padding(.bottom, 12)
         }
+        .animation(Theme.Motion.layout, value: SummaryAgent.hasContent(summary))
+        .animation(Theme.Motion.layout, value: summary.isWorking)
+        .animation(Theme.Motion.layout, value: summary.checklist == nil)
+        .animation(Theme.Motion.layout, value: summary.agents == nil)
         .animation(Theme.Motion.layout, value: summary.recap)
         .animation(Theme.Motion.layout, value: allChangedPaths.isEmpty)
         .animation(Theme.Motion.layout, value: summary.servers.map(\.id))
@@ -1735,6 +1744,23 @@ enum ChangesListPreview {
         dirty.total = ChangeTotals(files: 6, additions: 339, deletions: 12)
         draw(dirty, name: "summary-working", folder: folder,
              summary: ChangesSummary(projectID: UUID(), isWorking: true, workingSince: .now.addingTimeInterval(-134)))
+        let checklist = [
+            ChecklistItem(id: "1", title: "Write the race control rules", status: .completed),
+            ChecklistItem(id: "2", title: "Test them against last season", status: .inProgress),
+            ChecklistItem(id: "3", title: "Show the flags on the timeline", status: .pending),
+        ]
+        let page = ArtifactLink(url: "https://claude.ai/artifact/sample", title: "Race control: before and after", updated: .now.addingTimeInterval(-1500))
+        var fresh = dirty
+        fresh.againstBase = []; fresh.commits = []; fresh.total = nil
+        draw(fresh, name: "summary-checklist", folder: folder,
+             summary: ChangesSummary(projectID: UUID(), isWorking: true, workingSince: .now.addingTimeInterval(-164),
+                                     checklist: checklist, pages: [page]))
+        let split = ChangesSummary(projectID: UUID(), recap: recap, checklist: checklist, pages: [page])
+        draw(dirty, name: "summary-checklist-split", folder: folder, summary: split)
+        // The branch's name stays at the top, over what scrolls under it.
+        var long = dirty
+        long.commits = (1...12).map { Commit(hash: "abc\($0)", shortHash: "abc123\($0)", subject: "Race control rules, part \($0)", body: "", author: "", date: .now) }
+        draw(long, name: "summary-scrolled", folder: folder, summary: split, scrolledBy: 270)
         draw(dirty, name: "summary-commit", folder: folder, summary: done)
         var behind = dirty
         behind.behindBase = 3; behind.unpulled = 1
@@ -1777,8 +1803,12 @@ enum ChangesListPreview {
                                            ansi: theme.palette.map(color), cursor: color(theme.cursor))
     }
 
+    private static func scrollView(in view: NSView) -> NSScrollView? {
+        view as? NSScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+    }
+
     private static func draw(_ snapshot: ChangesSnapshot, name: String, folder: URL, style: ChangesListStyle = .list,
-                             summary: ChangesSummary? = nil, pullRequest: PullRequestInfo? = nil) {
+                             summary: ChangesSummary? = nil, pullRequest: PullRequestInfo? = nil, scrolledBy: CGFloat = 0) {
         // The style from a store of its own, so drawing doesn't change the app's setting.
         let defaults = UserDefaults(suiteName: "ChangesListPreview")!
         defaults.set(style.rawValue, forKey: ChangesListStyle.key)
@@ -1794,9 +1824,12 @@ enum ChangesListPreview {
         if !snapshot.unstaged.isEmpty {
             view.lastTurn = LastTurnFiles(paths: Set(snapshot.unstaged.map(\.path)), startedAt: .now.addingTimeInterval(-180))
         }
+        // For the pages under Try it. From a file that isn't there, so it's empty.
+        let store = AppStore(fileURL: folder.appendingPathComponent("no-state.json"))
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             useTheme(dark: mode == "dark")
             let host = NSHostingView(rootView: view.frame(width: 300, height: 520).background(TerminalTheme.shared.panel ?? .clear)
+                .environment(store)
                 .defaultAppStorage(defaults))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
@@ -1804,6 +1837,11 @@ enum ChangesListPreview {
             host.setFrameSize(NSSize(width: 300, height: 520))
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            if scrolledBy > 0, let scroll = scrollView(in: host) {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: scrolledBy))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            }
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name)-\(mode).png"))

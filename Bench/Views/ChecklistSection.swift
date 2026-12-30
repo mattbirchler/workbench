@@ -52,17 +52,21 @@ struct AgentsSection: View {
 }
 
 /// The right sidebar for a project on this Mac: its checklist, when Claude
-/// keeps one, above its changes or its files.
+/// keeps one, above its changes or its files. Summary draws the checklist
+/// itself, with the rest of what the agent is doing.
 struct LocalInspector: View {
     @Environment(TerminalManager.self) private var terminals
     @Environment(RepoMonitors.self) private var monitors
     @Environment(PortScanner.self) private var scanner
     @AppStorage("inspectorMode") private var mode = InspectorMode.changes
+    @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     let project: Project
 
     private var library: ArtifactLibrary { .shared }
 
     private var isRepository: Bool { monitors.monitor(for: project).snapshot?.isRepository ?? true }
+
+    private var isSummary: Bool { mode == .changes && isRepository && changesStyle == .summary }
 
     /// Files with uncommitted changes, for the count beside Changes.
     private var changeCount: Int {
@@ -80,11 +84,11 @@ struct LocalInspector: View {
                                     changeCount: changeCount)
             }
             Divider()
-            if let items = terminals.checklist(for: project) {
+            if !isSummary, let items = terminals.checklist(for: project) {
                 ChecklistSection(items: items)
                 Divider()
             }
-            if let agents = terminals.agents(for: project) {
+            if !isSummary, let agents = terminals.agents(for: project) {
                 AgentsSection(agents: agents)
                 Divider()
             }
@@ -127,6 +131,7 @@ struct LocalInspector: View {
 struct RemoteInspector: View {
     @Environment(RemoteMacs.self) private var macs
     @AppStorage("inspectorMode") private var mode = InspectorMode.changes
+    @AppStorage(CodeChangesStyle.key) private var changesStyle = CodeChangesStyle.standard
     let host: String
     let projectID: UUID
 
@@ -151,6 +156,13 @@ struct RemoteInspector: View {
 
     private var isRepository: Bool { macs.client(for: host)?.changes[projectID]?.isRepository ?? true }
 
+    /// Whether the panel showing is the Summary, which has these two itself.
+    private var isSummary: Bool {
+        let client = macs.client(for: host)
+        let showsArtifacts = mode == .artifacts && client?.canListArtifacts == true
+        return changesStyle == .summary && mode != .files && !showsArtifacts && isRepository && client?.changes[projectID] != nil
+    }
+
     private var remoteChangeCount: Int {
         guard let changes = macs.client(for: host)?.changes[projectID] else { return 0 }
         return Set((changes.staged + changes.unstaged).map(\.path)).count
@@ -169,11 +181,11 @@ struct RemoteInspector: View {
                 }
             }
             Divider()
-            if let items {
+            if !isSummary, let items {
                 ChecklistSection(items: items)
                 Divider()
             }
-            if let agents {
+            if !isSummary, let agents {
                 AgentsSection(agents: agents)
                 Divider()
             }
@@ -185,7 +197,7 @@ struct RemoteInspector: View {
             default:
                 // Shows the files itself for a folder without git, and
                 // keeps watching to notice a `git init`.
-                RemoteChangesPanel(host: host, projectID: projectID)
+                RemoteChangesPanel(host: host, projectID: projectID, checklist: items, agents: agents)
             }
         }
         .task(id: "\(projectID)-\(macs.client(for: host)?.status == .connected)") {
