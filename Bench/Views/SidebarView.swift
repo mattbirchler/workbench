@@ -924,7 +924,8 @@ private struct ProjectRow: View {
         .task(id: monitor.revision) {
             if monitor.snapshot == nil { monitor.refresh() }
             icons.reload(project)
-            pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef)
+            pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef,
+                               pushed: monitor.snapshot?.pushedCommit)
         }
         // Its own view, so it's only worked out again when what it reads
         // changes, not on every redraw of the row.
