@@ -6,6 +6,25 @@
     <description>Updates for Workbench, a Mac app for running Claude Code.</description>
     <language>en</language>
     <item>
+      <title>Workbench 0.22</title>
+      <pubDate>Wed, 30 Dec 2026 23:40:34 GMT</pubDate>
+      <sparkle:version>91</sparkle:version>
+      <sparkle:shortVersionString>0.22</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>This one&#x27;s about using less: fewer simulators running at once, and a lot less data between your devices.</p>
+<p><strong>Also, we&#x27;re getting very close to our 1.0 release, and the app is going to need to get a new name (big companies apparently already use this name), so feel free to send in suggestions.</strong></p>
+<p><strong>Main stuff</strong></p>
+<ul><li>Agents take turns with simulators. If you&#x27;ve ever had 5 agents boot 4 simulators at the same time, you know why. When one is busy testing, the others wait and get on with something else. It&#x27;s 1 agent at a time by default, and you can change that in Settings &gt; Agents. It covers Android emulators, too.</li><li>Workbench sends way less data to your other devices. With my 67 projects, reconnecting went from 913 KB to 7 KB. Update both Macs to get this between them. The iPhone app gets it in 1.4.3, which is coming soon.</li><li>Summary makes more sense. What your agent is doing is at the top, then your branch and its next step, then things to try, then commits.</li></ul>
+<p>Agents that are already open need a restart before they&#x27;ll wait for each other. Antigravity doesn&#x27;t wait on its own yet.</p>
+<p><strong>Smaller stuff</strong></p>
+<ul><li>The branch you&#x27;re on is the title in Changes now. If it isn&#x27;t your default branch, it shows in the sidebar, too.</li><li>Keep a bunch of repos in one folder? Right-click that folder&#x27;s project and choose Group Projects Inside This Folder to list them under it.</li><li>Your agents can start an agent on a repo inside that folder, even if you haven&#x27;t added it to Workbench.</li><li>Workbench checks GitHub less often when nothing could have changed, like after a pull request is merged.</li></ul>
+<p><strong>Fixes</strong></p>
+<ul><li>Launching Workbench doesn&#x27;t turn on your Tailscale VPN anymore.</li><li>When a second device connected, the first one could miss an update. Both get it now.</li><li>Losing your connection doesn&#x27;t make pull requests disappear from the sidebar.</li></ul>
+      ]]></description>
+      <enclosure url="https://github.com/mattbirchler/workbench/releases/download/v0.22-91/Workbench-0.22-91.zip" type="application/octet-stream" sparkle:edSignature="l3eevx75u6KFYVXE5GWbZ0/3aQAwRyASqIkvGepcwYKXNWhvKKOF4PuLpk4fqCbWImAMbE4cAE9E6g3PvB0jAg==" length="75578807"/>
+    </item>
+    <item>
       <title>Workbench 0.21</title>
       <pubDate>Tue, 29 Dec 2026 17:42:12 GMT</pubDate>
       <sparkle:version>90</sparkle:version>
