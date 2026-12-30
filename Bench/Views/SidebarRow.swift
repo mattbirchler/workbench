@@ -53,7 +53,7 @@ struct SidebarRowModel {
     var shortcut: Int?
     /// Set while the name is being edited in place.
     var rename: Rename?
-    /// For a project with worktrees listed under it: whether they're
+    /// For a project with worktrees or projects listed under it: whether they're
     /// folded away, and what the hidden ones are up to.
     var fold: WorktreeFold?
     /// Set while a line is drawn between a project and its new agent, for
@@ -68,6 +68,8 @@ struct SidebarRowModel {
         var hiddenCount = 0
         /// What the hidden ones are doing that's worth knowing, if anything.
         var activity: TabActivity?
+        /// What's listed under it.
+        var noun = "Worktrees"
     }
 
     enum Notice {
@@ -150,7 +152,7 @@ private struct WorktreeFoldButton: View {
     @State private var isHovering = false
 
     var body: some View {
-        let label = fold.isFolded ? "Show Worktrees" : "Hide Worktrees"
+        let label = "\(fold.isFolded ? "Show" : "Hide") \(fold.noun)"
         Button(action: toggle) {
             HStack(spacing: 4) {
                 if let activity = fold.activity {
@@ -178,7 +180,7 @@ private struct WorktreeFoldButton: View {
         .padding(.vertical, -2)
         .onHover { isHovering = $0 }
         .help(label)
-        .accessibilityLabel("Worktrees")
+        .accessibilityLabel(fold.noun)
         .accessibilityValue(fold.isFolded ? "Collapsed, \(fold.hiddenCount) hidden" : "Expanded")
     }
 }
@@ -187,10 +189,19 @@ private struct WorktreeFoldButton: View {
 struct WorktreeFoldMenuItem: View {
     @Environment(AppStore.self) private var store
     let projectID: UUID
+    var noun = "Worktrees"
+
+    /// What a project on this Mac has listed under it, or nil for nothing.
+    static func noun(for project: Project, in store: AppStore) -> String? {
+        guard !project.isWorktree else { return nil }
+        let hasWorktrees = !store.worktrees(of: project.id).isEmpty
+        if store.projectsInside(project.id).isEmpty { return hasWorktrees ? "Worktrees" : nil }
+        return hasWorktrees ? "Projects and Worktrees" : "Projects"
+    }
 
     var body: some View {
         let isFolded = store.foldedProjects.contains(projectID)
-        Button(isFolded ? "Show Worktrees" : "Hide Worktrees") { store.setFolded(projectID, !isFolded) }
+        Button("\(isFolded ? "Show" : "Hide") \(noun)") { store.setFolded(projectID, !isFolded) }
     }
 }
 

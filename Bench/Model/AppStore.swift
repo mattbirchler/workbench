@@ -9,6 +9,7 @@ final class AppStore {
     private(set) var projects: [Project] = [] {
         didSet {
             indexByID = Dictionary(projects.indices.map { (projects[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+            holderByID = ProjectNesting.holders(of: projects)
             // A project that's gone takes its window with it.
             if !windowed.isEmpty { closeWindowsOfMissingProjects() }
         }
@@ -18,6 +19,8 @@ final class AppStore {
     /// through the list each time made one agent's state change cost a
     /// long frame.
     @ObservationIgnored private var indexByID: [UUID: Int] = [:]
+    /// Which project's folder each project is in, for those in one.
+    @ObservationIgnored private var holderByID: [UUID: UUID] = [:]
     /// The project the main window shows. A project in a window of its
     /// own (see `windowed`) can't be picked here: picking it brings its
     /// window forward and leaves the main window where it is. Everything
@@ -557,12 +560,25 @@ final class AppStore {
     /// Where a project (or the project a worktree came from) goes in the
     /// sidebar. Pinned always wins. Claude working or waiting counts as
     /// Active, however long ago you last sent anything. Moving a project
-    /// to Inactive keeps it there until you use it again.
+    /// to Inactive keeps it there until you use it again. A project listed
+    /// under another goes where that one does, and the two of them go by
+    /// whichever was used last.
     func section(of projectID: UUID) -> Section {
         let id = rootID(of: projectID)
+        return familySection(of: sectionHolder(of: id) ?? id)
+    }
+
+    /// Where a project goes along with the ones inside its folder.
+    private func familySection(of id: UUID) -> Section {
         if isPinned(id) { return .pinned }
+        let sections = [ownSection(of: id)] + held(by: id).filter { !isPinned($0) }.map(ownSection(of:))
+        return [.active, .recent].first(where: sections.contains) ?? .inactive
+    }
+
+    /// Where a project would go on its own, leaving pins aside.
+    private func ownSection(of id: UUID) -> Section {
         let used = lastUsed[id]
-        if let gone = dismissed[id], gone >= (used ?? .distantPast) { return .inactive }
+        if let gone = putAway(id), gone >= (used ?? .distantPast) { return .inactive }
         if isBusy(id) { return .active }
         guard let used else { return .inactive }
         let age = now.timeIntervalSince(used)
@@ -571,15 +587,108 @@ final class AppStore {
         return .inactive
     }
 
-    /// Projects in Active: ones with open tabs first, then ones with none
+    /// When a project was moved to Inactive, by itself or along with the
+    /// one it's inside.
+    private func putAway(_ id: UUID) -> Date? {
+        [dismissed[id], holderByID[id].flatMap { dismissed[$0] }].compactMap { $0 }.max()
+    }
+
+    // MARK: Projects inside other projects
+
+    /// The projects in another's folder, wherever the sidebar has them.
+    private func held(by id: UUID) -> [UUID] {
+        let list = projects
+        return holderByID.isEmpty ? [] : list.filter { holderByID[$0.id] == id }.map(\.id)
+    }
+
+    /// The project another is listed under in Pinned, Active, Recent or
+    /// Inactive. One you pinned or moved to Inactive yourself is listed on
+    /// its own, unless the project it's inside is there as well.
+    private func sectionHolder(of id: UUID) -> UUID? {
+        _ = projects
+        guard let holder = holderByID[id] else { return nil }
+        if isPinned(id) { return isPinned(holder) ? holder : nil }
+        if let gone = dismissed[id], gone >= (lastUsed[id] ?? .distantPast), familySection(of: holder) != .inactive { return nil }
+        return holder
+    }
+
+    /// The project another is listed under in the sidebar, because its
+    /// folder is inside that one's. nil for one listed on its own.
+    func holder(of projectID: UUID) -> UUID? {
+        let id = rootID(of: projectID)
+        guard grouping == .custom else { return sectionHolder(of: id) }
+        _ = projects
+        guard let holder = holderByID[id] else { return nil }
+        // One you put in a group of its own stays there.
+        let group = groupID(of: ActiveEntry(projectID: id).id)
+        return group == nil || group == groupID(of: ActiveEntry(projectID: holder).id) ? holder : nil
+    }
+
+    /// The projects listed under another, by name.
+    func projectsInside(_ projectID: UUID) -> [Project] {
+        held(by: projectID).filter { holder(of: $0) == projectID }.compactMap(project)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The same, split by whether they show: folding a project hides the
+    /// ones under it, except one that's on screen or whose agent is.
+    func sidebarProjectsInside(_ projectID: UUID) -> (listed: [Project], hidden: [Project]) {
+        let all = projectsInside(projectID)
+        guard foldedProjects.contains(projectID) else { return (all, []) }
+        let shown = all.filter { project in isOnScreen(project.id) || worktrees(of: project.id).contains { isOnScreen($0.id) } }
+        return (shown, all.filter { project in !shown.contains { $0.id == project.id } })
+    }
+
+    /// Rows with the projects listed under each one put in after it.
+    func withProjectsInside(_ entries: [ActiveEntry]) -> [ActiveEntry] {
+        entries.flatMap { entry in
+            [entry] + (entry.host == nil ? projectsInside(entry.projectID).map { ActiveEntry(projectID: $0.id) } : [])
+        }
+    }
+
+    func withProjectsInside(_ projects: [Project]) -> [Project] {
+        projects.flatMap { [$0] + projectsInside($0.id) }
+    }
+
+    /// Rows without the projects that are listed under another one.
+    func withoutProjectsInside(_ entries: [ActiveEntry]) -> [ActiveEntry] {
+        entries.filter { $0.host != nil || holder(of: $0.projectID) == nil }
+    }
+
+    /// Whether any project is inside this one's folder, listed under it or not.
+    func canGroupInside(_ projectID: UUID) -> Bool {
+        guard let project = project(projectID), !project.isWorktree, holderByID[projectID] == nil else { return false }
+        return topLevelProjects.contains { $0.path.hasPrefix(project.path + "/") }
+    }
+
+    /// Lists the projects inside a project's folder under it, or on their own.
+    func setGroupsInside(_ projectID: UUID, _ isOn: Bool) {
+        update(projectID) { $0.groupsInside = isOn }
+        syncProjectOrder()
+    }
+
+    /// Top-level projects that aren't listed under another one.
+    private var rowProjects: [Project] {
+        topLevelProjects.filter { holder(of: $0.id) == nil }
+    }
+
+    /// When a project or one listed under it was last used.
+    private func familyUsed(_ id: UUID) -> Date {
+        ([id] + projectsInside(id).map(\.id)).compactMap { lastUsed[$0] }.max() ?? .distantPast
+    }
+
+    /// Projects in Active, without the ones listed under another: ones with open tabs first, then ones with none
     /// (say, after you close the last tab), each newest arrival first.
     /// Ones already there keep their order.
     var activeProjects: [Project] {
         // Found once, not by going through every project at each
         // comparison of the sort: the sidebar asks for this whenever it draws.
         var open: Set<UUID> = []
-        for project in projects where !project.tabs.isEmpty { open.insert(project.parentID ?? project.id) }
-        return topLevelProjects.filter { section(of: $0.id) == .active }
+        for project in projects where !project.tabs.isEmpty {
+            let id = project.parentID ?? project.id
+            open.insert(holder(of: id) ?? id)
+        }
+        return rowProjects.filter { section(of: $0.id) == .active }
             .sorted {
                 let (open0, open1) = (open.contains($0.id), open.contains($1.id))
                 if open0 != open1 { return open0 }
@@ -591,32 +700,40 @@ final class AppStore {
     /// default 6 to 24 hours), most recent first. Nothing happens
     /// in them (using one moves it to Active), so this order holds still.
     var recentProjects: [Project] {
-        topLevelProjects.filter { section(of: $0.id) == .recent }
-            .sorted { (lastUsed[$0.id] ?? .distantPast) > (lastUsed[$1.id] ?? .distantPast) }
+        rowProjects.filter { section(of: $0.id) == .recent }
+            .map { (project: $0, used: familyUsed($0.id)) }
+            .sorted { $0.used > $1.used }
+            .map(\.project)
     }
 
     private func arrival(_ id: UUID) -> Date {
-        activeSince[id] ?? lastUsed[id] ?? .distantPast
+        activeSince[id] ?? familyUsed(id)
     }
 
     /// Pinned, then Active, then Recent: the projects the sidebar lists
     /// above Inactive. With custom groups, every group's projects and then
-    /// Ungrouped, which leaves nothing under Inactive.
+    /// Ungrouped, which leaves nothing under Inactive. Projects listed under
+    /// another come right after it.
     var listedEntries: [ActiveEntry] {
         switch grouping {
-        case .activity: pins + (activeProjects + recentProjects).map { ActiveEntry(projectID: $0.id) }
-        case .custom: groups.flatMap(\.entries) + ungroupedEntries
+        case .activity:
+            withProjectsInside(withoutProjectsInside(pins) + (activeProjects + recentProjects).map { ActiveEntry(projectID: $0.id) })
+        case .custom:
+            withProjectsInside(withoutProjectsInside(groups.flatMap(\.entries)) + ungroupedEntries)
         }
     }
 
     /// The rows ⌘1 to ⌘9 count through (with their worktrees): the listed
-    /// ones, leaving out folded groups.
+    /// ones, leaving out folded groups and what folded projects hide.
     var numberedEntries: [ActiveEntry] {
-        switch grouping {
+        let entries = switch grouping {
         case .activity: listedEntries
         case .custom:
-            groups.filter { !$0.isCollapsed }.flatMap(\.entries) + (ungroupedCollapsed ? [] : ungroupedEntries)
+            withProjectsInside(withoutProjectsInside(groups.filter { !$0.isCollapsed }.flatMap(\.entries))
+                + (ungroupedCollapsed ? [] : ungroupedEntries))
         }
+        let hidden = Set(foldedProjects.flatMap { sidebarProjectsInside($0).hidden.map(\.id) })
+        return hidden.isEmpty ? entries : entries.filter { $0.host != nil || !hidden.contains($0.projectID) }
     }
 
     /// Anywhere above Inactive.
@@ -626,13 +743,20 @@ final class AppStore {
 
     /// Notes when a project comes into Active from outside it, so it takes
     /// its place there once and then stays put.
+    /// A project brings the one it's listed under in with it.
     private func noteArrival(_ id: UUID, at date: Date) {
-        let wasActive: Bool = {
+        func wasActive(_ id: UUID) -> Bool {
             guard let used = lastUsed[id], Date.now.timeIntervalSince(used) < sidebarTimes.active else { return false }
-            if let gone = dismissed[id], gone >= used { return false }
+            if let gone = putAway(id), gone >= used { return false }
             return true
-        }()
-        if !wasActive || activeSince[id] == nil { activeSince[id] = date }
+        }
+        // By its folder: one you'd moved to Inactive goes back under the
+        // other as it's used.
+        let holder = isPinned(id) ? nil : holderByID[id]
+        let row = holder ?? id
+        let rowWasActive = ([row] + held(by: row)).contains(where: wasActive)
+        if holder != nil, !wasActive(id) || activeSince[id] == nil { activeSince[id] = date }
+        if !rowWasActive || activeSince[row] == nil { activeSince[row] = date }
     }
 
     func isActive(host: String, projectID: UUID) -> Bool {
@@ -644,10 +768,11 @@ final class AppStore {
     }
 
     /// This Mac's projects under Inactive, by name. None with custom
-    /// groups, where every project is in a group or Ungrouped.
+    /// groups, where every project is in a group or Ungrouped. Leaves out
+    /// the ones listed under another.
     var inactiveProjects: [Project] {
         guard grouping == .activity else { return [] }
-        return topLevelProjects.filter { section(of: $0.id) == .inactive }
+        return rowProjects.filter { section(of: $0.id) == .inactive }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -683,6 +808,7 @@ final class AppStore {
     func setActive(_ projectID: UUID, _ isOn: Bool) {
         let id = rootID(of: projectID)
         if isOn {
+            noteArrival(id, at: .now)
             dismissed[id] = nil
             lastUsed[id] = .now
             activeSince[id] = .now
@@ -710,7 +836,7 @@ final class AppStore {
             let root = rootID(of: project.id)
             guard !onScreen.contains(root), section(of: root) == .inactive else { continue }
             // A project you've put in a group stays as you left it.
-            if grouping == .custom, groupID(of: ActiveEntry(projectID: root).id) != nil { continue }
+            if grouping == .custom, groupID(of: ActiveEntry(projectID: holder(of: root) ?? root).id) != nil { continue }
             let kept = project.tabs.filter { tabIsWorking($0.id) }
             guard kept.count < project.tabs.count else { continue }
             projects[index].tabs = kept
@@ -817,7 +943,7 @@ final class AppStore {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             .map { ActiveEntry(projectID: $0.id) }
         let remote = pins.filter { $0.host != nil }
-        return (local + remote).filter { !grouped.contains($0.id) }
+        return withoutProjectsInside((local + remote).filter { !grouped.contains($0.id) })
     }
 
     /// The group a row is in, by its entry id.
@@ -933,7 +1059,7 @@ final class AppStore {
     /// Keeps the saved project order (the one the phone shows) in step with
     /// the sidebar: Active, then the rest by name.
     private func syncProjectOrder() {
-        let order = listedEntries.filter { $0.host == nil }.map(\.projectID) + inactiveProjects.map(\.id)
+        let order = listedEntries.filter { $0.host == nil }.map(\.projectID) + withProjectsInside(inactiveProjects).map(\.id)
         reorderTopLevel(order)
     }
 
@@ -1144,8 +1270,8 @@ final class AppStore {
             project.selectedTabID = tab.id
         }
         projects.append(project)
+        noteArrival(project.id, at: .now)
         lastUsed[project.id] = .now
-        activeSince[project.id] = .now
         syncProjectOrder()
         save()
         Analytics.capture(.projectAdded, ["source": source.rawValue])

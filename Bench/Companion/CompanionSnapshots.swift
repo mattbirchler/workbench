@@ -95,8 +95,10 @@ struct CompanionSnapshots {
     private var groups: [CompanionGroup]? {
         guard store.grouping == .custom else { return nil }
         return store.groups.map { group in
+            // With the projects listed under each one, which are in its
+            // group here without being put there.
             CompanionGroup(id: group.id, name: group.name,
-                           projectIDs: group.entries.filter { $0.host == nil }.map(\.projectID))
+                           projectIDs: store.withProjectsInside(store.withoutProjectsInside(group.entries)).filter { $0.host == nil }.map(\.projectID))
         }
     }
 

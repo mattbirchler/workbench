@@ -289,6 +289,10 @@ struct Project: Codable, Identifiable, Hashable {
     /// looking through git again doesn't bring them back.
     var hiddenWorktrees: [String]?
 
+    /// Whether the sidebar lists projects inside this one's folder under
+    /// it. nil until you choose: see `ProjectNesting.groupsInside`.
+    var groupsInside: Bool?
+
     /// The Claude account new Claude tabs here sign in with. nil is the
     /// main account, or for a worktree, whichever its project uses.
     var claudeAccountID: UUID?
