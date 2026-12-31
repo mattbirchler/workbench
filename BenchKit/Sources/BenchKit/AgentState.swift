@@ -113,6 +113,9 @@ public struct AgentDetails: Equatable, Sendable {
     /// When Claude Code last started and finished compacting.
     public var compactAt: Date?
     public var compactedAt: Date?
+    /// Why it compacted: "auto" when Claude Code decided to by itself,
+    /// "manual" for a /compact.
+    public var compactTrigger: String?
     /// The model the session started with, like "claude-opus-5-5". Missing
     /// when it resumed an older conversation.
     public var startModel: String?
@@ -137,6 +140,36 @@ public struct AgentDetails: Equatable, Sendable {
         guard let compactAt else { return false }
         let later = [compactedAt, toolAt, stoppedAt, questionAt].compactMap { $0 }
         return !later.contains { $0 >= compactAt } && Date().timeIntervalSince(compactAt) < 15 * 60
+    }
+
+    /// True when all that has happened since `start` is Claude Code
+    /// compacting by itself, which it does to a session that has been open
+    /// a while with nobody using it. The terminal looks as busy as it does
+    /// during a turn, but nothing got done. A compaction in the middle of a
+    /// turn doesn't count, and neither does a /compact you asked for.
+    public func onlyCompacted(since start: Date) -> Bool {
+        guard state != .working, state != .waiting, compactTrigger == "auto",
+              let compacted = [compactAt, compactedAt].compactMap({ $0 }).max(),
+              // The hook can run a moment before the terminal looks busy.
+              compacted >= start.addingTimeInterval(-5) else { return false }
+        let turn = [promptAt, toolAt, questionAt, stoppedAt].compactMap { $0 }.max() ?? .distantPast
+        return turn < start && turn < compacted
+    }
+
+    /// True while that's what it's doing. Something that's still going a few
+    /// seconds after compacting ended is work.
+    public func isOnlyCompacting(since start: Date, now: Date = Date()) -> Bool {
+        guard onlyCompacted(since: start) else { return false }
+        guard let compactedAt, compactedAt >= compactAt ?? .distantPast else { return true }
+        return now.timeIntervalSince(compactedAt) < 3
+    }
+
+    /// True for a moment after the terminal starts looking busy with no
+    /// prompt sent. A turn says so right away, and a compaction takes a
+    /// little longer to say what it is, so this holds off calling it work.
+    public func mayBeCompacting(since start: Date, now: Date = Date()) -> Bool {
+        guard state == .done, now.timeIntervalSince(start) < 1.5 else { return false }
+        return ([promptAt, toolAt, questionAt, stoppedAt].compactMap { $0 }.max() ?? .distantPast) < start
     }
 
     /// True when Claude is asking to run a tool, where Return means "Yes"
@@ -319,6 +352,7 @@ public struct AgentStateFiles {
                     }
                 case "compact":
                     details.compactAt = modified
+                    details.compactTrigger = json["trigger"] as? String
                 case "compacted":
                     details.compactedAt = modified
                     if fileChanged { compacted.insert(id) }
