@@ -111,6 +111,13 @@ final class TerminalSession: TerminalSurfaceDelegate {
     private(set) var isWorking = false {
         didSet { if isWorking != oldValue { workingSince = isWorking ? Date() : nil } }
     }
+    /// True while the terminal is only busy because the agent is compacting
+    /// the conversation by itself. Nobody asked for that and nothing comes
+    /// of it, so the tab goes on looking the way it did before.
+    private(set) var isTidyingUp = false
+    /// The marks that looking busy cleared, to put back if it turns out it
+    /// was only compacting.
+    @ObservationIgnored private var marksBefore: (unseen: Bool, unread: Bool)?
     /// When the terminal last started looking busy.
     @ObservationIgnored private var workingSince: Date?
     /// Set when work finishes while the tab isn't in front of the user.
@@ -243,6 +250,7 @@ final class TerminalSession: TerminalSurfaceDelegate {
     /// A tab you marked unread keeps its mark until you open it again.
     func markSeen() {
         guard isVisible, NSApp.isActive, !markedUnread else { return }
+        marksBefore = nil
         needsAttention = false
         finishedUnseen = false
     }
@@ -271,8 +279,15 @@ final class TerminalSession: TerminalSurfaceDelegate {
             finishWork?.cancel()
             finishWork = nil
             // Both are observed, and this runs on every spinner frame.
-            if !isWorking { isWorking = true }
-            if finishedUnseen { finishedUnseen = false }
+            if !isWorking {
+                marksBefore = nil
+                isWorking = true
+            }
+            checkTidyingUp()
+            if !isTidyingUp, finishedUnseen {
+                marksBefore = (true, markedUnread)
+                finishedUnseen = false
+            }
             return
         }
         guard isWorking, finishWork == nil else { return }
@@ -286,7 +301,11 @@ final class TerminalSession: TerminalSurfaceDelegate {
             // at, gets the tone. Not when it only stopped to ask you
             // something: that has its own.
             let ranLong = workingSince.map { Date().timeIntervalSince($0) >= Self.chimeAfter } ?? false
+            let onlyCompacted = isAgent && workingSince.map { self.details?.onlyCompacted(since: $0) ?? false } ?? false
             isWorking = false
+            isTidyingUp = false
+            // No turn ended, so there's nothing to tell you about.
+            if onlyCompacted { return restoreMarks() }
             if !userCanSee { finishedUnseen = true }
             if isAgent, claudeState != .waiting, ranLong || !userCanSee { Chime.play(.finished) }
             if isAgent, claudeState != .waiting, !NSApp.isActive || Attention.shared.isUnattended, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
@@ -303,6 +322,25 @@ final class TerminalSession: TerminalSurfaceDelegate {
         }
         finishWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// Looks again at whether the terminal is only busy compacting.
+    private func checkTidyingUp() {
+        let tidying = isAgent && isWorking && workingSince.map {
+            details?.isOnlyCompacting(since: $0) == true || details?.mayBeCompacting(since: $0) == true
+        } ?? false
+        guard tidying != isTidyingUp else { return }
+        isTidyingUp = tidying
+        if tidying { restoreMarks() }
+    }
+
+    /// Puts back the marks that looking busy cleared, unless you've seen
+    /// the tab since.
+    private func restoreMarks() {
+        guard let before = marksBefore else { return }
+        marksBefore = nil
+        if before.unseen { finishedUnseen = true }
+        if before.unread { markedUnread = true }
     }
 
     /// The turn is over, going by the hooks as well as the terminal, which
@@ -373,6 +411,7 @@ final class TerminalSession: TerminalSurfaceDelegate {
     func take(_ latest: AgentDetails?) {
         if details != latest { details = latest }
         setClaudeState(latest?.state)
+        checkTidyingUp()
     }
 
     /// Tells you about a question while you're not looking: right away with
@@ -586,7 +625,7 @@ extension TerminalSession {
 
     var activity: TabActivity {
         if claudeState == .waiting { return .waiting }
-        if isWorking { return remoteHost == nil ? .working : .remoteWorking }
+        if isWorking, !isTidyingUp { return remoteHost == nil ? .working : .remoteWorking }
         if finishedUnseen { return .done }
         if needsAttention { return .attention }
         return .idle
@@ -925,8 +964,8 @@ final class TerminalManager {
     func activity(for project: Project) -> TabActivity {
         let live = project.tabs.compactMap { sessions[$0.id] }
         if live.contains(where: { $0.claudeState == .waiting }) { return .waiting }
-        if live.contains(where: { $0.isWorking && $0.remoteHost == nil }) { return .working }
-        if live.contains(where: \.isWorking) { return .remoteWorking }
+        if live.contains(where: { $0.activity == .working }) { return .working }
+        if live.contains(where: { $0.activity == .remoteWorking }) { return .remoteWorking }
         if live.contains(where: \.finishedUnseen) { return .done }
         if live.contains(where: \.needsAttention) { return .attention }
         return .idle
