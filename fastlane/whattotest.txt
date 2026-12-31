@@ -1,5 +1,5 @@
 New in 1.4.3:
-• Uses a lot less data, once your Mac has the next Workbench update.
+• Uses a lot less data, once your Mac is on Workbench 0.22.
 • Reconnecting is lighter: project icons stay saved on your phone.
 • Changes shows the branch name as its title.
 • Projects on a branch other than the default show it in the list.
