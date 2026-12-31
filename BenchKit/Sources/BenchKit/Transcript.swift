@@ -455,8 +455,15 @@ public enum TranscriptParser {
                                                     edit: ToolEdit.from(tool: name, input: input),
                                                     toolUseID: block["id"] as? String, agent: agent, artifact: artifact,
                                                     plan: PlanText.from(tool: name, input: input)))
+                case "thinking":
+                    // An answer to a message sent while Claude was busy is
+                    // saved as thinking, with the words in it. Claude's own
+                    // thinking stays out of the chat.
+                    guard isNarration(signature: block["signature"] as? String) else { break }
+                    let text = (block["thinking"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty { result.append(TranscriptMessage(id: blockID, role: .assistant, text: text, at: at)) }
                 default:
-                    break  // thinking, and whatever comes next
+                    break  // whatever comes next
                 }
             }
             return result
@@ -536,6 +543,16 @@ public enum TranscriptParser {
             return TranscriptMessage(id: id, role: .user, text: "", at: at, command: CommandRun(name: "", output: printed))
         }
         return nil
+    }
+
+    /// Whether a thinking block holds words meant for the reader. The block's
+    /// signature names its kind near the start: "narration" for these,
+    /// "thinking" for the rest.
+    static func isNarration(signature: String?) -> Bool {
+        guard let signature else { return false }
+        let start = signature.prefix(min(64, signature.count / 4 * 4))
+        guard let bytes = Data(base64Encoded: String(start)) else { return false }
+        return bytes.range(of: Data("narration".utf8)) != nil
     }
 
     /// Claude Code's note that a background agent or command stopped, which
