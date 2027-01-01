@@ -16,7 +16,7 @@ struct CodexBackgroundTests {
         """
 
     @Test func aOneOffQuestionReadsNothingOfYoursAndSavesNothing() {
-        let command = background.oneShot(instructions: "Say \"hi\"", model: .small, profile: .main(named: "Main"))
+        let command = background.oneShot(instructions: "Say \"hi\"", model: .small, profile: .standard(named: "Main"))
         #expect(command.arguments.starts(with: ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "--json"]))
         #expect(command.arguments.last == "-")
         #expect(command.arguments.contains(#"developer_instructions="Say \"hi\"""#))
@@ -37,7 +37,7 @@ struct CodexBackgroundTests {
     }
 
     @Test func aSideQuestionForksTheSessionReadOnly() {
-        let command = background.sideQuestion("what changed?", sessionID: "abc", model: "gpt-6-luna", profile: .main(named: "Main"))
+        let command = background.sideQuestion("what changed?", sessionID: "abc", model: "gpt-6-luna", profile: .standard(named: "Main"))
         #expect(command.arguments == ["exec", "fork", "abc", "--ephemeral", "--json", "-c", #"sandbox_mode="read-only""#, "-m", "gpt-6-luna", "what changed?"])
     }
 

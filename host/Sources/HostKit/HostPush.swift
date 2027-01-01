@@ -6,8 +6,8 @@ import FoundationNetworking
 
 /// Tells paired phones when a session needs you or has finished. The
 /// notification goes through Workbench's push relay, which hands it to
-/// Apple. Phones that can open them get the words sealed with a key from
-/// the pairing code, so the relay and Apple only see that something
+/// Apple or Google. Phones that can open them get the words sealed with a key from
+/// the pairing code, so those three only see that something
 /// happened.
 public final class HostPush: @unchecked Sendable {
     struct Device: Codable, Equatable {
@@ -16,12 +16,18 @@ public final class HostPush: @unchecked Sendable {
         var sealed: Bool
         /// "sandbox" or "production", once Apple has taken one.
         var environment: String?
+        /// Which push service the token belongs to. Nil is Apple's.
+        var service: String?
     }
 
     static let relayURL = URL(string: "https://workbench-push.vercel.app/api/push")!
+    static let firebaseRelayURL = URL(string: "https://workbench-push.vercel.app/api/fcm")!
     static let topic = "me.birchtree.BenchPhone"
 
     private let file: URL
+    /// Sends one request: nil when it was taken, otherwise why not. Tests
+    /// put their own here.
+    var deliver: @Sendable (URLRequest) async -> String? = { await HostPush.post($0) }
     private var devices: [Device] = []
     /// The name phones paired with, which their key is made from. Nil
     /// until `workbench-host pair` has run.
@@ -35,10 +41,10 @@ public final class HostPush: @unchecked Sendable {
         }
     }
 
-    public func register(token: String, device: String, sealed: Bool) {
+    public func register(token: String, device: String, sealed: Bool, service: String? = nil) {
         let environment = devices.first { $0.token == token }?.environment
         devices.removeAll { $0.token == token }
-        devices.append(Device(token: token, name: device, sealed: sealed, environment: environment))
+        devices.append(Device(token: token, name: device, sealed: sealed, environment: environment, service: service))
         save()
         hostLog("notifications: \(device) registered")
     }
@@ -56,7 +62,7 @@ public final class HostPush: @unchecked Sendable {
     }
 
     /// Sends an alert to every registered phone. Tapping it opens the session.
-    public func notify(title: String, body: String, projectID: UUID, sessionID: UUID, category: String) {
+    public func notify(title: String, body: String, projectID: UUID, sessionID: UUID, kind: CompanionNotificationKind, category: String) {
         guard !devices.isEmpty else { return }
         let thread = projectID.uuidString
         var plain: [String: Any] = [
@@ -73,7 +79,7 @@ public final class HostPush: @unchecked Sendable {
         var sealedPayload: [String: Any]?
         if let hostName, let pairingToken {
             let contents = NotificationSeal.Contents(title: title, body: body, project: projectID.uuidString, session: sessionID.uuidString,
-                                                     url: nil, host: hostName, category: category)
+                                                     url: nil, host: hostName, category: category, kind: kind.rawValue)
             if let sealed = try? NotificationSeal.seal(contents, with: NotificationSeal.key(token: pairingToken, host: hostName)) {
                 sealedPayload = [
                     "aps": [
@@ -88,17 +94,22 @@ public final class HostPush: @unchecked Sendable {
             }
         }
         for device in devices {
+            if device.service == PushService.fcm {
+                sendSealed(NotificationSeal.Contents(title: title, body: body, project: thread, session: sessionID.uuidString, host: hostName,
+                                                     category: category, kind: kind.rawValue), thread: thread, collapse: sessionID.uuidString, to: device)
+                continue
+            }
             let seals = device.sealed && sealedPayload != nil
             let payload = seals ? sealedPayload! : plain
             let collapse = seals ? NotificationSeal.opaque(sessionID.uuidString) : sessionID.uuidString
             guard let data = try? JSONSerialization.data(withJSONObject: payload) else { continue }
             let known = device.environment
-            Task { [weak self] in
+            Task { [weak self, deliver] in
                 // A build from Xcode uses Apple's sandbox, TestFlight and the
                 // App Store use production. Try the one that worked before.
                 let order = known.map { [$0] } ?? ["production", "sandbox"]
                 for (index, environment) in order.enumerated() {
-                    let reason = await Self.post(data, token: device.token, environment: environment, collapseID: collapse)
+                    let reason = await deliver(Self.request(data, token: device.token, environment: environment, collapseID: collapse))
                     if reason == nil {
                         if known == nil { DispatchQueue.main.async { self?.remember(environment, for: device.token) } }
                         return
@@ -114,19 +125,31 @@ public final class HostPush: @unchecked Sendable {
         }
     }
 
+    /// To a phone on Firebase, and never in the clear: without a key there's
+    /// nothing to send.
+    private func sendSealed(_ contents: NotificationSeal.Contents, thread: String, collapse: String, to device: Device) {
+        guard let hostName, let pairingToken,
+              let request = try? FirebaseMessage.alert(contents, thread: thread, collapse: collapse, token: pairingToken, host: hostName)
+                  .request(to: device.token, relay: Self.firebaseRelayURL) else { return }
+        Task { [weak self, deliver] in
+            guard let reason = await deliver(request) else { return }
+            if FirebaseMessage.goneReasons.contains(reason) { DispatchQueue.main.async { self?.forget(device.token) } }
+            hostLog("notifications: couldn't send to \(device.name): \(reason)")
+        }
+    }
+
     private func remember(_ environment: String, for token: String) {
         guard let index = devices.firstIndex(where: { $0.token == token }) else { return }
         devices[index].environment = environment
         save()
     }
 
-    private func forget(_ token: String) {
+    public func forget(_ token: String) {
         devices.removeAll { $0.token == token }
         save()
     }
 
-    /// Nil when Apple took it, otherwise why not.
-    private static func post(_ payload: Data, token: String, environment: String, collapseID: String) async -> String? {
+    private static func request(_ payload: Data, token: String, environment: String, collapseID: String) -> URLRequest {
         var request = URLRequest(url: relayURL)
         request.httpMethod = "POST"
         request.timeoutInterval = 20
@@ -136,6 +159,11 @@ public final class HostPush: @unchecked Sendable {
             "payload": (try? JSONSerialization.jsonObject(with: payload)) ?? [:], "collapseID": String(collapseID.prefix(64)),
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: envelope)
+        return request
+    }
+
+    /// Nil when the push service took it, otherwise why not.
+    private static func post(_ request: URLRequest) async -> String? {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else { return "No response." }

@@ -2,7 +2,7 @@ import BenchKit
 import SwiftUI
 
 /// What the right panel leads with when code changes show as a summary:
-/// the latest recap and what there is to try. The numbers, the steps and
+/// what the agent is doing or last did, and what there is to try. The numbers, the steps and
 /// the commits come from the panel's own snapshot.
 struct ChangesSummary {
     typealias Recap = ChangesRecap
@@ -14,6 +14,9 @@ struct ChangesSummary {
     var isWorking = false
     /// When the agent started on it.
     var workingSince: Date?
+    /// The agent's checklist and subagents, while it has any.
+    var checklist: [ChecklistItem]?
+    var agents: [AgentStatus]?
     /// Where a merged pull request's deploy stands.
     var deploy: DeployInfo?
     /// Servers running in the project's tabs, and pages made today.
@@ -75,6 +78,32 @@ struct SummaryWorkingRow: View {
     }
 }
 
+/// Everything about the agent in one place, over everything about the
+/// branch: that it's working or what it last said, then its checklist and
+/// its subagents.
+struct SummaryAgent: View {
+    let summary: ChangesSummary
+
+    static func hasContent(_ summary: ChangesSummary) -> Bool {
+        summary.recap != nil || summary.isWorking || summary.checklist != nil || summary.agents != nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let recap = summary.recap {
+                SummaryRecap(recap: recap)
+            } else if summary.isWorking {
+                SummaryWorkingRow(since: summary.workingSince)
+            }
+            Group {
+                if let checklist = summary.checklist { ChecklistSection(items: checklist) }
+                if let agents = summary.agents { AgentsSection(agents: agents) }
+            }
+            .environment(\.companionPalette, TerminalTheme.shared.chatPalette)
+        }
+    }
+}
+
 /// How much the branch changed, in numbers you can read without leaning
 /// in, over a bar of what was added and removed. The striped part isn't
 /// committed. Lines in snapshots and other generated files are gray in the
@@ -133,19 +162,23 @@ struct SummaryNumbers: View {
                 ChangeBar(shown, colors: .init(added: TerminalTheme.shared.added, removed: TerminalTheme.shared.removed,
                                                empty: Theme.Fill.selected))
                     .frame(height: 9)
-                VStack(spacing: 3) {
-                    if uncommitted.files > 0, committed.files > 0 {
-                        key("Not committed", uncommitted.without(uncommittedGenerated), striped: true)
-                        key("Committed", committed.without(shown.split.committedGenerated), striped: false)
-                    } else {
-                        // One kind, so the numbers above are its own.
-                        key(uncommitted.files > 0 ? "Not committed" : "All committed", nil, striped: uncommitted.files > 0)
+                // With only one kind there's nothing to tell apart, and the
+                // line under this says which it is.
+                let isSplit = uncommitted.files > 0 && committed.files > 0
+                if isSplit || generated.files > 0 {
+                    VStack(spacing: 3) {
+                        if isSplit {
+                            key("Not committed", uncommitted.without(uncommittedGenerated), striped: true)
+                            key("Committed", committed.without(shown.split.committedGenerated), striped: false)
+                        }
+                        if generated.files > 0 { generatedKey(striped: uncommittedGenerated.files > 0) }
                     }
-                    if generated.files > 0 { generatedKey(striped: uncommittedGenerated.files > 0) }
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 11)
+            // Less above, where the branch's name is, which it belongs to.
+            .padding(.top, 3)
+            .padding(.bottom, 9)
             .contentShape(Rectangle())
             .background(isHovering ? Theme.Fill.hover : .clear)
         }
@@ -201,20 +234,18 @@ struct SummaryNumbers: View {
         .lineLimit(1)
     }
 
-    private func key(_ title: String, _ totals: ChangeTotals?, striped: Bool) -> some View {
+    private func key(_ title: String, _ totals: ChangeTotals, striped: Bool) -> some View {
         HStack(spacing: 7) {
             BarFill(color: TerminalTheme.shared.added, striped: striped)
                 .frame(width: 9, height: 9)
                 .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
             Text(title).foregroundStyle(.secondary)
             Spacer(minLength: 4)
-            if let totals {
-                HStack(spacing: 5) {
-                    if totals.additions > 0 { Text("+\(totals.additions.formatted())").foregroundStyle(TerminalTheme.shared.added) }
-                    if totals.deletions > 0 { Text("−\(totals.deletions.formatted())").foregroundStyle(TerminalTheme.shared.removed) }
-                }
-                .monospacedDigit()
+            HStack(spacing: 5) {
+                if totals.additions > 0 { Text("+\(totals.additions.formatted())").foregroundStyle(TerminalTheme.shared.added) }
+                if totals.deletions > 0 { Text("−\(totals.deletions.formatted())").foregroundStyle(TerminalTheme.shared.removed) }
             }
+            .monospacedDigit()
         }
         .font(.ui(size: Theme.TypeScale.bodySmall))
         .lineLimit(1)

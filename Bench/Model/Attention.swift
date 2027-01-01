@@ -28,6 +28,18 @@ final class Attention {
     /// Another device is connected and showing this Mac's state.
     private(set) var remoteWatching = false
 
+    /// Nobody's at this Mac: it's locked, its screen is asleep, or nothing
+    /// has been typed, clicked or moved for a couple of minutes. Workbench
+    /// can still be the app in front.
+    var isUnattended: Bool {
+        Self.isUnattended(locked: screenLocked, asleep: displaysAsleep,
+                          idle: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!))
+    }
+
+    static func isUnattended(locked: Bool, asleep: Bool, idle: TimeInterval) -> Bool {
+        locked || asleep || idle >= 120
+    }
+
     @ObservationIgnored private var screenLocked = false
     @ObservationIgnored private var displaysAsleep = false
     @ObservationIgnored private var handlers: [ObjectIdentifier: @MainActor () -> Void] = [:]

@@ -76,7 +76,7 @@ struct ClaudeProvider: AgentProvider {
     /// The status line Claude would use in `folder` without Bench: the
     /// project's local settings, then the project's, then the account's.
     static func userStatusLine(in folder: String, account: ClaudeProfile) -> [String: Any]? {
-        let home = account.isMain
+        let home = account.isStandard
             ? ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) } ?? account.configURL
             : account.configURL
         let project = URL(fileURLWithPath: folder).appendingPathComponent(".claude")
@@ -98,7 +98,7 @@ nonisolated extension AgentSetup {
     static var claude: AgentSetup {
         AgentSetup(id: .claude, name: "Claude", product: "Claude Code", maker: "Anthropic's coding agent.", program: "claude",
                    symbol: "sparkle", page: URL(string: "https://claude.com/product/claude-code")!,
-                   signInCommand: "claude auth login",
+                   signInCommand: ClaudeAccounts.mainProfile.shellPrefix + "claude auth login",
                    install: { Install(command: "curl -fsSL https://claude.ai/install.sh | bash") })
     }
 }

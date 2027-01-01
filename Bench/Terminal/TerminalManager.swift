@@ -154,8 +154,8 @@ final class TerminalSession: TerminalSurfaceDelegate {
         isAgent = tab.kind == .agent
         agent = isAgent ? tab.provider ?? Agents.standard : nil
         var launch = TerminalSurfaceView.Launch(workingDirectory: project.path)
-        let account = ClaudeAccounts.shared.profile(tab.claudeAccountID ?? project.claudeAccountID)
-        let codexAccount = CodexAccounts.shared.profile(tab.codexAccountID ?? project.codexAccountID)
+        let account = ClaudeAccounts.shared.profile(of: tab, in: project)
+        let codexAccount = CodexAccounts.shared.profile(of: tab, in: project)
         // Local Claude tabs go through the keeper, when it's on, so they
         // keep running while Workbench restarts.
         // The keeper ends itself once it has nothing to keep, so make sure
@@ -289,16 +289,26 @@ final class TerminalSession: TerminalSurfaceDelegate {
             isWorking = false
             if !userCanSee { finishedUnseen = true }
             if isAgent, claudeState != .waiting, ranLong || !userCanSee { Chime.play(.finished) }
-            if isAgent, !NSApp.isActive, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
+            if isAgent, claudeState != .waiting, !NSApp.isActive || Attention.shared.isUnattended, let manager, let name = manager.store?.projects.first(where: { $0.id == projectID })?.name {
                 let tabID = tabID, projectID = projectID
                 Task { [weak self] in
                     let summary = await self?.finishedSummary()
+                    // The wait is long enough for it to ask you something or
+                    // carry on. A phone keeps one notification per session,
+                    // so this one would replace the question.
+                    guard let self, self.hasFinished else { return }
                     manager.notifier.notifyFinished(project: name, tabID: tabID, projectID: projectID, summary: summary)
                 }
             }
         }
         finishWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// The turn is over, going by the hooks as well as the terminal, which
+    /// also goes quiet while Claude waits on you.
+    var hasFinished: Bool {
+        !isWorking && claudeState != .waiting && claudeState != .working
     }
 
     /// What to say about a turn that just finished: its recap, if one
@@ -358,6 +368,44 @@ final class TerminalSession: TerminalSurfaceDelegate {
         titleSpinning || titleDriver.titleIsAgents(terminalTitle)
     }
 
+    /// What the hooks say now. The details go first: an alert about the
+    /// new state takes its words, and whether a yes or no answers it, from them.
+    func take(_ latest: AgentDetails?) {
+        if details != latest { details = latest }
+        setClaudeState(latest?.state)
+    }
+
+    /// Tells you about a question while you're not looking: right away with
+    /// another app in front, or once you've stepped away from the Mac if
+    /// Workbench is. The hooks for "waiting" and for the question itself
+    /// run at the same time, so this gives the second one a moment to land.
+    private func alertWaiting() {
+        waitingAlert?.cancel()
+        waitingAlert = Task { [weak self] in
+            try? await Task.sleep(for: Self.questionSettles)
+            guard !Task.isCancelled, let self, claudeState == .waiting else { return }
+            if !NSApp.isActive { return sendWaitingAlert() }
+            // You may have seen it. If it's still unanswered when you
+            // leave, your phone should know.
+            while !Attention.shared.isUnattended {
+                try? await Task.sleep(for: Self.leavingCheck)
+                guard !Task.isCancelled, claudeState == .waiting else { return }
+            }
+            sendWaitingAlert()
+        }
+    }
+
+    private static let leavingCheck: Duration = .seconds(10)
+
+    private static let questionSettles: Duration = .milliseconds(400)
+    @ObservationIgnored private var waitingAlert: Task<Void, Never>?
+
+    private func sendWaitingAlert() {
+        let name = manager?.store?.projects.first { $0.id == projectID }?.name ?? "Workbench"
+        manager?.notifier.notifyWaiting(project: name, tabID: tabID, projectID: projectID, agent: (agent ?? Agents.standard).name,
+                                        question: details?.question, allowOrDeny: details?.isAllowOrDeny == true)
+    }
+
     func setClaudeState(_ state: AgentState?) {
         guard state != claudeState else { return }
         let wasWaiting = claudeState == .waiting
@@ -366,13 +414,10 @@ final class TerminalSession: TerminalSurfaceDelegate {
             // In front but looking elsewhere: a tone. Looking right at
             // it, the question appearing is enough.
             if !userCanSee { Chime.play(.needsYou) }
-            if !NSApp.isActive {
-                let name = manager?.store?.projects.first { $0.id == projectID }?.name ?? "Workbench"
-                manager?.notifier.notifyWaiting(project: name, tabID: tabID, projectID: projectID, agent: (agent ?? Agents.standard).name, question: details?.question,
-                                                  allowOrDeny: details?.isAllowOrDeny == true)
-                NSApp.requestUserAttention(.informationalRequest)
-            }
+            alertWaiting()
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         } else if wasWaiting {
+            waitingAlert?.cancel()
             manager?.notifier.clear(tabID: tabID)
         }
         if agent?.driver.marksWorkInTitle == false { updateWorking() }
@@ -602,8 +647,7 @@ final class TerminalManager {
                     if let prompt = all[id]?.promptAt, prompt != session.details?.promptAt {
                         store.noteUse(session.projectID, at: prompt)
                     }
-                    session.setClaudeState(all[id]?.state)
-                    if session.details != all[id] { session.details = all[id] }
+                    session.take(all[id])
                 }
                 // For the Overview's timeline: how long it sits on a permission prompt.
                 if session.isAgent { WaitLog.shared.note(tab: id, project: session.projectID, details: session.claudeState == .waiting ? session.details : nil) }
@@ -1539,6 +1583,33 @@ final class TerminalManager {
             session?.submitPendingReply()
         }
         return nil
+    }
+
+    /// Types a message from another device's chat, which may have no
+    /// terminal to show: gets a panel that's in the way closed first, and says so when
+    /// the message was a command that only answers in the terminal.
+    func remoteReply(_ text: String, images: [Data] = [], tabID: UUID) async -> String? {
+        let command = SlashCommand.name(inMessage: text)
+        // Only Claude Code's panels can be read off the screen and closed.
+        // The other agents' commands that need the terminal aren't sent.
+        if let command, let agent = sessions[tabID]?.agent, agent.id != AgentID.standard,
+           agent.slashCommands(forProject: projectPath(forTab: tabID) ?? "")
+               .contains(where: { $0.name == command && $0.source == .builtIn && $0.opensInTerminal }) {
+            return "/\(command) only shows in \(agent.wording.name)'s terminal, not in the chat, so it wasn't sent. Run it in the terminal instead."
+        }
+        let panels = panels(tabID: tabID)
+        if companionReplyProblem(tabID: tabID) == nil, let problem = await panels?.makeWay(agent: words(tabID).name) { return problem }
+        if let problem = companionReply(text, images: images, tabID: tabID) { return problem }
+        guard let command else { return nil }
+        return await panels?.problem(after: command)
+    }
+
+    private func panels(tabID: UUID) -> TerminalPanels? {
+        guard let session = sessions[tabID], let driver = session.agent?.driver else { return nil }
+        return TerminalPanels(driver: driver,
+                              screen: { [weak session] in session?.view.visibleText() },
+                              isAsking: { [weak session] in session?.claudeState == .waiting },
+                              press: { [weak session] in session?.view.press($0) })
     }
 
     /// When a kept tab's relay ends because its keeper went away, starts

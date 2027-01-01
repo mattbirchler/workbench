@@ -7,14 +7,18 @@ struct PlanUsageDetails: View {
     let usage: PlanUsage
     let showsPace: Bool
     /// Whose usage this is. Named in the heading once there's more than one.
-    var accountID = ClaudeProfile.mainID
+    var accountID = ClaudeAccounts.shared.mainID
     /// Set when these are another agent's limits, not a Claude account's.
     var agent: AgentID?
-    let openUsage: () -> Void
+    /// The Mac the numbers came from, named in the heading while another
+    /// Mac's projects are on screen.
+    var mac: String?
+    /// Nil for another Mac's limits: the page it opens is about this one.
+    let openUsage: (() -> Void)?
 
     var body: some View {
         if let spend = usage.limits.first(where: \.isSpend) {
-            SpendDetails(limit: spend, updated: usage.updated, showsPace: showsPace, accountID: accountID, openUsage: openUsage)
+            SpendDetails(limit: spend, updated: usage.updated, showsPace: showsPace, accountID: accountID, mac: mac, openUsage: openUsage)
         } else {
             planBody
         }
@@ -22,7 +26,9 @@ struct PlanUsageDetails: View {
 
     /// "Plan usage", or "Work: Pro plan" with several accounts.
     @ViewBuilder private var heading: some View {
-        if let name = agent.flatMap({ Agents.provider($0)?.name }) {
+        if let mac {
+            MacHeading(title: "Plan usage", mac: mac)
+        } else if let name = agent.flatMap({ Agents.provider($0)?.name }) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Plan usage").font(.ui(size: 13, weight: .bold))
                 Text(name).font(.ui(size: 10)).foregroundStyle(.secondary)
@@ -45,8 +51,10 @@ struct PlanUsageDetails: View {
                     .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Usage and Costs", action: openUsage)
-                    .help("Tokens you've used and what they'd cost at API prices (⇧⌘U)")
+                if let openUsage {
+                    Button("Usage and Costs", action: openUsage)
+                        .help("Tokens you've used and what they'd cost at API prices (⇧⌘U)")
+                }
             }
         }
     }
@@ -110,8 +118,9 @@ struct SpendDetails: View {
     let limit: PlanLimit
     let updated: Date
     let showsPace: Bool
-    var accountID = ClaudeProfile.mainID
-    let openUsage: () -> Void
+    var accountID = ClaudeAccounts.shared.mainID
+    var mac: String?
+    let openUsage: (() -> Void)?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -119,7 +128,11 @@ struct SpendDetails: View {
             let spent = limit.resetsAt.map { $0 <= now } == true ? 0 : limit.dollars ?? 0
             let percent = limit.percent(at: now)
             VStack(alignment: .leading, spacing: 14) {
-                AccountHeading(title: "This month", accountID: accountID)
+                if let mac {
+                    MacHeading(title: "This month", mac: mac)
+                } else {
+                    AccountHeading(title: "This month", accountID: accountID)
+                }
                 if let budget = limit.budget, UsageColor.level(for: limit, at: now) == .hot {
                     Text(percent >= 100
                          ? "You've gone past this month's \(PlanLimit.dollarText(budget)) budget."
@@ -168,8 +181,10 @@ struct SpendDetails: View {
                     .font(.ui(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(limit.budget == nil ? "Set a Budget" : "Usage and Costs", action: openUsage)
-                    .help("What you've spent by day, model, and project (⇧⌘U)")
+                if let openUsage {
+                    Button(limit.budget == nil ? "Set a Budget" : "Usage and Costs", action: openUsage)
+                        .help("What you've spent by day, model, and project (⇧⌘U)")
+                }
             }
         }
     }
@@ -182,12 +197,31 @@ struct SpendDetails: View {
     private func footer(now: Date) -> String {
         let age = now.timeIntervalSince(updated)
         let when = age < 90 ? "just now" : "\(PlanLimit.shortDuration(age)) ago"
-        let source = ClaudeAccounts.shared.account(for: accountID).status?.providerName ?? "an API key"
-        var text = "This Claude account uses \(source), which bills by the token. This is this month's use at API prices, from Claude Code's logs. Updated \(when)."
+        // Another Mac doesn't say how its account pays.
+        let source = openUsage == nil ? nil : ClaudeAccounts.shared.account(for: accountID).status?.providerName ?? "an API key"
+        var text = "This Claude account \(source.map { "uses \($0), which bills" } ?? "bills") by the token. This is this month's use at API prices, from Claude Code's logs. Updated \(when)."
         if limit.budget != nil, showsPace {
             text += " The tick shows how far into the month you are."
         }
         return text
+    }
+}
+
+/// A card's heading, with the Mac its numbers came from.
+struct MacHeading: View {
+    let title: String
+    let mac: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.ui(size: 13, weight: .bold))
+            Text(mac)
+                .font(.ui(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
     }
 }
 

@@ -142,11 +142,7 @@ public enum ChangesAction: String, Codable, Sendable, Hashable, CaseIterable, Id
 extension ChangesSnapshot {
     /// The base without its remote: "main" for "origin/main".
     public var shortBase: String? {
-        guard let base = baseRef else { return nil }
-        for remote in [remoteName, "origin"].compactMap({ $0 }) where base.hasPrefix(remote + "/") {
-            return String(base.dropFirst(remote.count + 1))
-        }
-        return base
+        baseRef.map { NotableBranch.withoutRemote($0, remote: remoteName) }
     }
 }
 

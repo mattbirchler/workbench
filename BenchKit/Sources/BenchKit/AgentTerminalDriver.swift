@@ -63,6 +63,10 @@ public protocol AgentTerminalDriver: Sendable {
 
     /// What's in the message box. Nil when it isn't on screen.
     func messageBox(in screen: String?) -> String?
+    /// The name of a panel the agent has open where its message box goes,
+    /// like Claude Code's settings. Not a question it's asking: Escape
+    /// closes a panel and nothing else.
+    func openPanel(in screen: String?) -> String?
     /// True when the message box holds the agent's own hint, not words
     /// someone typed.
     func isHint(_ box: String) -> Bool
@@ -228,6 +232,7 @@ public struct StartupPrompt: Sendable {
 
 public extension AgentTerminalDriver {
     func typed(_ message: String) -> String { message }
+    func openPanel(in screen: String?) -> String? { nil }
     var returnDelay: Int { 200 }
     var marksWorkInTitle: Bool { true }
     var needsWatching: Bool { false }

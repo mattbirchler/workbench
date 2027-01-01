@@ -11,9 +11,9 @@ import Observation
 /// (`ANTHROPIC_API_KEY`) where Workbench itself can't see it.
 @Observable
 final class ClaudeAccount {
-    static var shared: ClaudeAccount { ClaudeAccounts.shared.account(for: ClaudeProfile.mainID) }
+    static var shared: ClaudeAccount { ClaudeAccounts.shared.account(for: ClaudeAccounts.shared.mainID) }
 
-    /// The account's `CLAUDE_CONFIG_DIR`, or nil for the main one.
+    /// The account's `CLAUDE_CONFIG_DIR`, or nil for the one in `~/.claude`.
     let folder: String?
 
     nonisolated enum Billing: String, Codable, Sendable {
@@ -105,7 +105,7 @@ final class ClaudeAccount {
 
     init(profile: ClaudeProfile) {
         folder = profile.folder
-        savedKey = profile.isMain ? "claudeAccountStatus" : "claudeAccountStatus.\(profile.id.uuidString)"
+        savedKey = profile.isStandard ? "claudeAccountStatus" : "claudeAccountStatus.\(profile.id.uuidString)"
         if let data = UserDefaults.standard.data(forKey: savedKey) {
             status = try? JSONDecoder().decode(Status.self, from: data)
         }

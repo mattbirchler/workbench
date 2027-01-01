@@ -58,8 +58,27 @@ public struct SnapshotCache: Sendable {
         return try? CompanionCoding.decoder.decode(SavedMac.self, from: data)
     }
 
+    /// The Mac's icons, beside its list, so they aren't sent again.
+    func iconFile(for host: String) -> URL {
+        folder.appendingPathComponent(NotificationSeal.opaque(host) + ".icons")
+    }
+
+    public func saveIcons(_ icons: [UUID: Data], host: String) {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let data = try? encoder.encode(icons) else { return }
+        LocalFolder.make(folder)
+        try? data.write(to: iconFile(for: host), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    public func loadIcons(host: String) -> [UUID: Data] {
+        guard let data = try? Data(contentsOf: iconFile(for: host)) else { return [:] }
+        return (try? PropertyListDecoder().decode([UUID: Data].self, from: data)) ?? [:]
+    }
+
     public func remove(host: String) {
         try? FileManager.default.removeItem(at: file(for: host))
+        try? FileManager.default.removeItem(at: iconFile(for: host))
     }
 
     /// For a Mac that's now at a different host: its saved list goes with
@@ -68,6 +87,8 @@ public struct SnapshotCache: Sendable {
         guard old != new, FileManager.default.fileExists(atPath: file(for: old).path) else { return }
         try? FileManager.default.removeItem(at: file(for: new))
         try? FileManager.default.moveItem(at: file(for: old), to: file(for: new))
+        try? FileManager.default.removeItem(at: iconFile(for: new))
+        try? FileManager.default.moveItem(at: iconFile(for: old), to: iconFile(for: new))
     }
 }
 

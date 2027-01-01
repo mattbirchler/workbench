@@ -81,6 +81,11 @@ final class PullRequests {
         /// For a few minutes after, a PR (or its checks) may still be on
         /// the way, so it's checked as often as running checks are.
         var changed: Date
+        /// The branch's last commit on GitHub, when everything here is
+        /// pushed. A new one can mean a new pull request.
+        var pushed: String?
+        /// GitHub couldn't be asked last time, so what's shown may be old.
+        var failed = false
     }
     @ObservationIgnored private var entries: [UUID: Entry] = [:]
     @ObservationIgnored private var inFlight: Set<UUID> = []
@@ -126,10 +131,18 @@ final class PullRequests {
     }
 
     /// Call when a project's branch is known or changes.
-    func track(_ project: Project, branch: String?, baseRef: String?) {
+    func track(_ project: Project, branch: String?, baseRef: String?, pushed: String? = nil) {
         // First, as the base may be this branch's own pull request's, and
         // a fork's can have the same name.
-        if let branch, entries[project.id]?.branch == branch { return }
+        if let branch, let entry = entries[project.id], entry.branch == branch {
+            guard let pushed, pushed != entry.pushed else { return }
+            entries[project.id]?.pushed = pushed
+            // What was there at launch isn't a push.
+            guard entry.pushed != nil || entry.checked != nil, pushed != info[project.id]?.headCommit else { return }
+            entries[project.id]?.changed = .now
+            fetch(project.id)
+            return
+        }
         // The base branch (like main) usually has no PR of its own.
         guard let branch, branch != baseRef?.split(separator: "/").last.map(String.init) else {
             leaveBranch(project.id)
@@ -148,7 +161,7 @@ final class PullRequests {
         mergeWhenReady[project.id] = nil
         entries[project.id] = Entry(root: project.url, name: project.name, branch: branch,
                                     homeID: project.parentID ?? project.id, repoName: project.repoName,
-                                    changed: switched ? .now : .distantPast)
+                                    changed: switched ? .now : .distantPast, pushed: pushed)
         info[project.id] = nil
         fetch(project.id)
     }
@@ -167,7 +180,7 @@ final class PullRequests {
         guard let entry = entries[id], let pr = info[id], pr.state == .open || pr.state == .draft,
               let gh = Self.ghPath else { return }
         Task.detached(priority: .utility) {
-            guard let result = Self.load(gh: gh, root: entry.root, branch: entry.branch) else { return }
+            guard case .found(let result) = Self.load(gh: gh, root: entry.root, branch: entry.branch) else { return }
             await MainActor.run { [weak self] in self?.noticeMerge(entry, old: pr, new: result) }
         }
     }
@@ -180,25 +193,48 @@ final class PullRequests {
         onMerged?(entry.homeID, entry.repoName, new, old != nil)
     }
 
-    /// Re-checks every minute, or every 15 seconds while checks are running
-    /// or a new PR's checks haven't shown up yet. In the background, only
-    /// those are followed, so Bench can say when checks finish (and merge
-    /// one that's waiting).
-    /// Coming back to the app checks anything older than half a minute,
-    /// so a quick switch away and back doesn't ask GitHub about every
-    /// branch again.
+    /// How long an answer about a branch is good for, or nil when there's
+    /// no reason to ask again.
+    ///
+    /// Running checks, and a PR or checks that may be on their way, are
+    /// asked about every 15 seconds even in the background, so Bench can
+    /// say when checks finish (and merge one that's waiting). The rest
+    /// waits until someone's `looking`: an open PR every minute, a branch
+    /// with none every five, and a closed one, which could be reopened,
+    /// every half hour. A merged one is done until something new is pushed.
+    /// `comingBack` to the app wants fresher answers, but a quick switch
+    /// away and back doesn't ask about every branch again.
+    static func interval(info: PullRequestInfo?, failed: Bool, pushed: String?, sinceChange: TimeInterval,
+                         looking: Bool, comingBack: Bool) -> TimeInterval? {
+        // Pushed to since its PR was merged or closed: there may be a new one.
+        let movedOn = pushed != nil && pushed != info?.headCommit
+        let isDone = info.map { $0.state == .merged || $0.state == .closed } ?? false
+        let awaited = info.map { $0.state == .open && $0.checks == .none } ?? true
+        if info?.checks == .pending, !isDone { return comingBack ? 30 : 15 }
+        if awaited || (isDone && movedOn), sinceChange < 3 * 60 { return comingBack ? 30 : 15 }
+        guard looking else { return nil }
+        if failed { return comingBack ? 30 : 60 }
+        guard let info, !(isDone && movedOn) else { return comingBack ? 60 : 5 * 60 }
+        switch info.state {
+        case .open, .draft: return comingBack ? 30 : 60
+        case .closed: return 30 * 60
+        case .merged: return nil
+        }
+    }
+
+    /// Asks again about the branches whose answers have gone stale.
     private func refreshStale(comingBack: Bool = false) {
-        let active = NSApp.isActive
+        // Workbench can be in front with nobody at the Mac. A paired device
+        // showing this Mac counts as somebody.
+        let looking = NSApp.isActive && (comingBack || Attention.shared.remoteWatching || !Attention.shared.isUnattended)
         // Running checks first, since they're the ones likely to change.
         let order = entries.sorted { a, b in
             (info[a.key]?.checks == .pending ? 0 : 1) < (info[b.key]?.checks == .pending ? 0 : 1)
         }
         for (id, entry) in order {
-            let awaited = info[id].map { $0.state == .open && $0.checks == .none } ?? true
-            let running = info[id]?.checks == .pending
-                || (awaited && Date.now.timeIntervalSince(entry.changed) < 3 * 60)
-            guard active || running else { continue }
-            let interval: TimeInterval = comingBack ? 30 : running ? 15 : 60
+            guard let interval = Self.interval(info: info[id], failed: entry.failed, pushed: entry.pushed,
+                                               sinceChange: Date.now.timeIntervalSince(entry.changed),
+                                               looking: looking, comingBack: comingBack) else { continue }
             if entry.checked.map({ Date.now.timeIntervalSince($0) >= interval }) ?? true {
                 fetch(id)
             }
@@ -214,7 +250,7 @@ final class PullRequests {
         queued.removeAll { $0 == id }
         inFlight.insert(id)
         Task.detached(priority: .utility) {
-            let result = Self.load(gh: gh, root: entry.root, branch: entry.branch)
+            let answer = Self.load(gh: gh, root: entry.root, branch: entry.branch)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 inFlight.remove(id)
@@ -222,7 +258,16 @@ final class PullRequests {
                 // Ignore answers for a branch we've since moved off.
                 guard entries[id]?.branch == entry.branch else { return }
                 entries[id]?.checked = .now
-                let old = info[id]
+                let old = info[id], result: PullRequestInfo?
+                switch answer {
+                case .found(let pr): result = pr
+                case .none: result = nil
+                case .failed:
+                    // Not news: keep what's shown and ask again later.
+                    entries[id]?.failed = true
+                    return
+                }
+                entries[id]?.failed = false
                 // The first answer for a branch isn't a change.
                 if entry.checked != nil, old?.number != result?.number || old?.headCommit != result?.headCommit {
                     entries[id]?.changed = .now
@@ -264,21 +309,38 @@ final class PullRequests {
         }
     }
 
-    private nonisolated static func load(gh: String, root: URL, branch: String) -> PullRequestInfo? {
+    /// What GitHub said about a branch.
+    nonisolated enum Answer: Equatable, Sendable {
+        case found(PullRequestInfo)
+        /// It has no pull request, or the repo isn't on GitHub.
+        case none
+        /// Offline, not signed in, or GitHub had a problem.
+        case failed
+    }
+
+    /// What it means that `gh pr view` gave up, from what it said.
+    nonisolated static func answer(toError text: String) -> Answer {
+        ["no pull requests found", "no git remotes found", "none of the git remotes"]
+            .contains { text.localizedCaseInsensitiveContains($0) } ? .none : .failed
+    }
+
+    private nonisolated static func load(gh: String, root: URL, branch: String) -> Answer {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: gh)
         process.arguments = ["pr", "view", branch, "--json", "number,title,url,state,isDraft,statusCheckRollup,baseRefName,headRefOid,mergeCommit,mergedAt"]
         process.currentDirectoryURL = root
         process.environment = Tools.environment
-        let pipe = Pipe()
+        let pipe = Pipe(), errors = Pipe()
         process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
+        process.standardError = errors
+        do { try process.run() } catch { return .failed }
+        // Read after the output: what it says when it fails is a line or
+        // two, far less than a pipe holds.
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let problem = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        // Exits non-zero when there's no PR, no GitHub remote, or no login.
-        guard process.terminationStatus == 0 else { return nil }
-        return parse(data)
+        guard process.terminationStatus == 0 else { return answer(toError: String(decoding: problem, as: UTF8.self)) }
+        return parse(data).map(Answer.found) ?? .failed
     }
 
     nonisolated static func parse(_ data: Data) -> PullRequestInfo? {

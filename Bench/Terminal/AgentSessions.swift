@@ -50,7 +50,7 @@ enum AgentSessions {
     /// it needs. A non-main account goes in through its own variable, typed
     /// in front of the command so a shell profile that sets it can't win.
     static func launch(tabID: UUID, folder: String, prompt: String?, resuming pastSession: String? = nil,
-                       account: ClaudeProfile = .main(), agentAccount: UUID? = nil,
+                       account: ClaudeProfile = .standard(), agentAccount: UUID? = nil,
                        provider: any AgentProvider = Agents.standard,
                        model: String? = nil, effort: EffortLevel? = nil) -> (input: String, environment: [String: String]) {
         let sessionFile = sessionsFolder.appendingPathComponent("\(tabID.uuidString).json")

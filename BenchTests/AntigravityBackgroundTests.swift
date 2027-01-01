@@ -20,7 +20,7 @@ struct AntigravityBackgroundTests {
     /// `agy -p` doesn't read a prompt from standard input, and an
     /// argument is too small for a long turn.
     @Test func aOneOffQuestionGoesInOnStandardInputInItsStreamFormat() throws {
-        let command = background.oneShot(instructions: "Summarize in one sentence.", model: .small, profile: .main(named: "Main"))
+        let command = background.oneShot(instructions: "Summarize in one sentence.", model: .small, profile: .standard(named: "Main"))
         #expect(command.arguments.starts(with: ["-p=", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands"]))
         let input = try #require(command.input?("Fixed \"it\".\nRan the tests."))
         #expect(input.hasSuffix("\n") && input.dropLast().contains("\n") == false)

@@ -66,6 +66,9 @@ public final class HostClient {
     var features: Set<String> = []
     var watching: Set<UUID> = []
     var lastHeard = Date()
+    /// The projects it was last sent. Kept for each client, so sending one
+    /// of them a list doesn't count as the others having heard it.
+    var sentProjects: ProjectsSnapshot?
     var keepsAlive: Bool { features.contains(CompanionFeature.keepalive) }
 
     public init(address: String? = nil, send: @escaping (Data) -> Void, close: @escaping () -> Void) {
@@ -89,7 +92,8 @@ public final class HostServer {
         CompanionFeature.results, CompanionFeature.interrupt, CompanionFeature.queue, CompanionFeature.sendNow,
         CompanionFeature.placement, CompanionFeature.paging, CompanionFeature.keepalive, CompanionFeature.turnTimes,
         CompanionFeature.relay, CompanionFeature.addProject, CompanionFeature.agentLifecycle,
-        CompanionFeature.headless,
+        CompanionFeature.headless, CompanionFeature.commands,
+        CompanionFeature.fcmPush, CompanionFeature.pushUnregister,
     ]
 
     /// How many messages open a conversation, and each earlier page.
@@ -108,12 +112,12 @@ public final class HostServer {
     /// Slows down guessing at the pairing code.
     private var throttle = HelloThrottle()
     /// Set by whoever owns push tokens.
-    public var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool) -> Void)?
+    public var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool, _ service: String?) -> Void)?
+    public var onUnregisterPush: ((_ token: String) -> Void)?
 
     private var clients: [ObjectIdentifier: HostClient] = [:]
-    private var lastSnapshot: ProjectsSnapshot?
     private var timer: DispatchSourceTimer?
-    private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true))
+    private let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true))
     private let claudeProjects: URL
 
     public init(store: HostStore, sessions: HostSessions, pairing: HostPairing, name: String, version: String) {
@@ -189,7 +193,7 @@ public final class HostServer {
         }
         // Nothing but hello before the pairing code has been checked.
         if !client.isAuthorized {
-            guard case .hello(let token, let device) = message else { return }
+            guard case .hello(let token, let device, _) = message else { return }
             // Guessed too often from there: no answer at all, right or wrong.
             if let address = client.address, throttle.isBlocked(address, at: Date()) {
                 drop(client)
@@ -216,7 +220,7 @@ public final class HostServer {
             send(.icons([:]), to: client)
             sessions.refresh()
             let snapshot = buildSnapshot()
-            lastSnapshot = snapshot
+            client.sentProjects = snapshot
             send(.projects(snapshot), to: client)
             return
         }
@@ -253,9 +257,9 @@ public final class HostServer {
             client.watching.remove(tabID)
             transcripts.forget(except: watchedTabs)
         case .reply(let tabID, let text):
-            sent(sessions.reply(text, tabID: tabID), tabID, to: client)
+            reply(text, images: [], tabID: tabID, from: client)
         case .replyWithAttachments(let tabID, let text, let attachments):
-            sent(sessions.reply(text, images: attachments.map(\.data), tabID: tabID), tabID, to: client)
+            reply(text, images: attachments.map(\.data), tabID: tabID, from: client)
         case .answer(let tabID, let allow):
             sent(sessions.answer(allow: allow, tabID: tabID), tabID, to: client)
         case .answerQuestions(let tabID, let answers):
@@ -331,8 +335,10 @@ public final class HostServer {
             case .notAFolder:
                 send(.projectAdded(path: full, projectID: nil, problem: "There's no folder at \(full) on \(name)."), to: client)
             }
-        case .registerPush(let token, let sealed):
-            onRegisterPush?(token, client.device ?? "A device", sealed ?? false)
+        case .registerPush(let token, let sealed, let service):
+            onRegisterPush?(token, client.device ?? "A device", sealed ?? false, service)
+        case .unregisterPush(let token):
+            onUnregisterPush?(token)
         case .watchChanges(let projectID):
             // Nothing reads git here yet. Say so once, so the panel isn't
             // left waiting.
@@ -353,6 +359,16 @@ public final class HostServer {
     /// What a server says about a project's changes until it reads git.
     static let noChanges = ChangesSnapshot(branch: nil, baseRef: nil, staged: [], unstaged: [], againstBase: [], commits: [],
                                            isRepository: false, error: "Changes aren't shown for a Workbench server yet.")
+
+    /// Types a device's message, and tells it how that went.
+    private func reply(_ text: String, images: [Data], tabID: UUID, from client: HostClient) {
+        Task { @MainActor [weak self, weak client] in
+            guard let self else { return }
+            let problem = await self.sessions.remoteReply(text, images: images, tabID: tabID)
+            guard let client else { return }
+            self.sent(problem, tabID, to: client)
+        }
+    }
 
     private func sent(_ problem: String?, _ tabID: UUID, to client: HostClient) {
         send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
@@ -443,9 +459,10 @@ public final class HostServer {
     private func sendSnapshotIfChanged() {
         guard clients.values.contains(where: \.isAuthorized) else { return }
         let snapshot = buildSnapshot()
-        guard snapshot != lastSnapshot else { return }
-        lastSnapshot = snapshot
-        broadcast(.projects(snapshot))
+        for client in clients.values where client.isAuthorized && client.sentProjects != snapshot {
+            client.sentProjects = snapshot
+            send(.projects(snapshot), to: client)
+        }
     }
 
     private func tick() {
@@ -454,10 +471,7 @@ public final class HostServer {
         sessions.refresh()
         // `workbench-host add` writes the project list from outside.
         store.reloadIfChanged()
-        guard !clients.isEmpty else {
-            lastSnapshot = nil
-            return
-        }
+        guard !clients.isEmpty else { return }
         // A phone off Wi-Fi never says goodbye; its socket just stops.
         // Clients that ping are heard from every fifteen seconds or so.
         for client in clients.values where client.keepsAlive && Date().timeIntervalSince(client.lastHeard) > 60 {
@@ -489,6 +503,7 @@ public final class HostServer {
         var hasMore = hasMore
         // Results only go to clients that asked for them.
         if !client.features.contains(CompanionFeature.results) { fitted.removeAll { $0.resultOf != nil } }
+        if !client.features.contains(CompanionFeature.commands) { fitted.removeAll { $0.command != nil } }
         if replaces {
             if client.features.contains(CompanionFeature.paging) {
                 if fitted.count > Self.pageSize {
@@ -522,8 +537,4 @@ public final class HostServer {
         client.send(data)
     }
 
-    private func broadcast(_ message: ServerMessage) {
-        guard let data = try? CompanionCoding.encoder.encode(message) else { return }
-        for client in clients.values where client.isAuthorized { client.send(data) }
-    }
 }

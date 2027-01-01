@@ -1,10 +1,12 @@
 # Workbench relay
 
-Two small Vercel functions:
+Small Vercel functions:
 
 - `/api/push` forwards Workbench's phone notifications to Apple, so people
   don't need their own APNs key. Workbench uses it whenever it has no key of
   its own (Settings > iPhone > Notifications).
+- `/api/fcm` does the same for Android phones, through Google's Firebase
+  Cloud Messaging. It only takes sealed messages.
 - `/api/feedback` emails what people send from Help > Send Feedback, so
   the destination address never ships in the app.
 
@@ -13,7 +15,7 @@ Two small Vercel functions:
 - `/api/queue` holds prompts typed on the iPhone while the Mac is asleep,
   until the Mac wakes and picks them up.
 
-Nothing is logged. Notification text passes through on its way to Apple,
+Nothing is logged. Notifications pass through on their way to Apple or Google,
 and feedback on its way to the inbox. With the feedback queue set up, each
 message (without the sender's email) is also kept until the Mac picks it
 up, for up to two weeks.
@@ -30,6 +32,36 @@ vercel deploy --prod
 ```
 
 `GET /api/push` answers `{"ok":true,"configured":true}` once the key is set.
+
+For Android there's no key to store. The relay signs in to Google with the
+identity Vercel gives each deployment (Workload Identity Federation). In the
+Firebase project's Google Cloud project, where `TEAM` is the Vercel team's
+slug and `NUMBER` the project's number:
+
+```sh
+P=your-firebase-project; TEAM=your-team; NUMBER=123456789
+SUBJECT="owner:$TEAM:project:workbench-push:environment:production"
+SENDER="push-relay@$P.iam.gserviceaccount.com"
+gcloud services enable fcm.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project $P
+gcloud iam service-accounts create push-relay --project $P
+gcloud projects add-iam-policy-binding $P --member "serviceAccount:$SENDER" \
+  --role roles/firebasecloudmessaging.admin --condition=None
+gcloud iam workload-identity-pools create vercel --location global --project $P
+gcloud iam workload-identity-pools providers create-oidc vercel --project $P \
+  --location global --workload-identity-pool vercel \
+  --issuer-uri "https://oidc.vercel.com/$TEAM" --allowed-audiences "https://vercel.com/$TEAM" \
+  --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$SUBJECT'"
+gcloud iam service-accounts add-iam-policy-binding $SENDER --project $P \
+  --role roles/iam.workloadIdentityUser \
+  --member "principal://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/vercel/subject/$SUBJECT"
+
+printf $P | vercel env add FCM_PROJECT_ID production
+printf $SENDER | vercel env add FCM_CLIENT_EMAIL production
+printf projects/$NUMBER/locations/global/workloadIdentityPools/vercel/providers/vercel | vercel env add FCM_IDENTITY_PROVIDER production
+vercel deploy --prod
+```
+
+`GET /api/fcm` answers `{"ok":true,"configured":true}` once all three are set.
 
 For feedback, with a [Resend](https://resend.com) API key:
 
@@ -71,6 +103,21 @@ ready. Paste the secret into Workbench on the Mac that should do the work.
 | `payload` | the notification, up to 4 KB |
 
 Answers 200 on success, otherwise Apple's status with `{"reason": "..."}`.
+
+## Android push request
+
+`POST /api/fcm` with JSON:
+
+| Field | |
+|---|---|
+| `token` | the phone's Firebase installation id |
+| `data` | `type` (`alert`, `status` or `clear`), `sealed`, `kid`, and optionally `thread` and `collapse`, up to 4 KB. Anything else is refused |
+| `priority` | `high` (default) or `normal` |
+| `collapseKey` | optional, up to 64 bytes |
+| `ttl` | seconds to keep it for a phone that's off. A day by default, 28 at most |
+
+Answers 200 on success, otherwise a status with `{"reason": "..."}`.
+`Unregistered` and `BadDeviceToken` mean the phone is gone.
 
 ## Feedback request
 

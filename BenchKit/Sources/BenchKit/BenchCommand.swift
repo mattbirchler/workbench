@@ -53,7 +53,7 @@ public struct BenchCommand: Equatable, Sendable {
     /// Other words for a command, so a near miss still works.
     public static let aliases = ["list": "projects", "agents": "status", "ps": "status", "tell": "send", "message": "send",
                                  "interrupt": "stop", "cleanup": "remove", "history": "sessions", "preview": "open", "artifacts": "artifact", "mockup": "artifact",
-                                 "select": "show", "focus": "show", "automations": "schedule", "automation": "schedule", "cron": "schedule", "limits": "usage", "--help": "help", "-h": "help"]
+                                 "select": "show", "focus": "show", "automations": "schedule", "automation": "schedule", "cron": "schedule", "limits": "usage", "simulators": "simulator", "sim": "simulator", "emulator": "simulator", "--help": "help", "-h": "help"]
 
     /// Every command, in the order help lists them.
     public static let all: [BenchCommand] = [
@@ -64,6 +64,7 @@ public struct BenchCommand: Equatable, Sendable {
                      notes: ["Use it once per agent, in place of your own subagents, which Workbench can't show.",
                              "The new session knows nothing of this conversation, so the prompt has to carry everything it needs.",
                              "With no prompt argument the prompt is read from standard input.",
+                             "`--project` can name a repo inside this project's folder, even one that isn't in Workbench yet: it's added as a project of its own. Use it when this project is a plain folder holding several repos.",
                              "`--issue` starts from a GitHub issue: it names the branch and tells the agent to read the issue, so the prompt is optional and only adds to it.",
                              "`--pr` starts on an open GitHub pull request, in a worktree on the pull request's own branch (a fork's too). With no prompt the agent reviews it and reports back without changing files or posting to GitHub; a prompt gives it another job, like fixing the failing checks. If that branch already has a worktree in Workbench, the agent starts there in a new tab.",
                              "`--linear` starts from one of the user's own Linear tickets, like ENG-412: the branch is the one Linear suggests, and the ticket is saved in the worktree for the agent to read. It needs a Linear key in Settings, and nothing is ever changed in Linear.",
@@ -77,7 +78,7 @@ public struct BenchCommand: Equatable, Sendable {
                                 "bench agent --linear ENG-412"],
                      valueOptions: ["branch", "base", "from", "issue", "linear", "pr", "project", "with"], isHeadline: true),
         BenchCommand("status", "[--all] [--json]",
-                     summary: "What each session in this project and its agents is doing.",
+                     summary: "What each session in this project, its agents and any projects grouped under it is doing.",
                      when: "the user asks what the agents are doing, which ones need them, or how a pull request stands",
                      notes: ["Each agent is named by its branch. That name is what the other commands take.",
                              "`--all` covers every project in Workbench."],
@@ -205,6 +206,15 @@ public struct BenchCommand: Equatable, Sendable {
                      summary: "The ports that servers started in this project's tabs are listening on.",
                      when: "you need the address of a dev server the user or an agent started",
                      valueOptions: ["project"], flags: ["json"]),
+        BenchCommand("simulator", "[wait | done] [--timeout <seconds>] [--json]",
+                     summary: "Take turns with iOS simulators and Android emulators: see who's using them, wait for a turn, or finish yours.",
+                     when: "Workbench held back a command because other agents are using simulators, before you run a script that starts one, and once you're finished with yours",
+                     notes: ["Each simulator is heavy, so only so many agents use them at once. The user sets how many in Settings, under Agents.",
+                             "Commands that start one, like `simctl boot` or `xcodebuild test` on a simulator, take a turn by themselves when one is free. When none is, Workbench holds the command back and says so.",
+                             "`wait` returns when it's your turn. That can take a long time, so run it in the background if you can and do other work meanwhile.",
+                             "`done` lets the next agent go. Shut down the simulators you started first. A turn left unused ends by itself."],
+                     examples: ["bench simulator", "bench simulator wait", "bench simulator done"],
+                     valueOptions: ["timeout"], flags: ["json"], isHeadline: true),
         BenchCommand("show", "<agent or project>",
                      summary: "Bring a project or agent to the front in Workbench.",
                      when: "the user asks to be taken to an agent or project",
@@ -244,7 +254,8 @@ public struct BenchCommand: Equatable, Sendable {
         BenchCommand("add", "<folder>...",
                      summary: "Add folders as Workbench projects, each with an agent tab.",
                      when: "the user asks to add a folder or repo to Workbench",
-                     notes: ["It only changes Workbench's list, never the folders."],
+                     notes: ["It only changes Workbench's list, never the folders.",
+                             "A folder inside another project's folder is listed under that project in the sidebar if the user turned on Group Projects Inside This Folder for it."],
                      examples: ["bench add ~/Code/thing"]),
         BenchCommand("rename", "<new name>",
                      summary: "Rename this project in Workbench. The folder keeps its name.",

@@ -246,6 +246,8 @@ bench run npm run dev                 # a command in a shell tab you can see and
 bench run --shortcut Build            # one of your shortcuts
 bench shortcuts                       # your shortcuts, and which are running
 bench ports                           # what this project's servers are listening on
+bench simulator                       # which agents are using simulators, and who's waiting
+bench simulator wait                  # wait for a turn with them (done to finish yours)
 bench page shot                       # a picture of the page in a browser tab
 bench page read                       # that page as text, with what can be clicked numbered
 bench page console                    # the page's errors and logs since you last asked

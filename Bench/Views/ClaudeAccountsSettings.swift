@@ -24,7 +24,8 @@ struct ClaudeAccountsSettings: View {
             FoundNote(count: found.count)
         }
         SettingsGroup(title: "Claude Code",
-                      footer: "Each account has its own sign-in, plan limits, and past conversations. Projects use your main account unless you pick another, and agents on a branch use their project's account.") {
+                      footer: "Each account has its own sign-in, plan limits, and past conversations. Projects use your main account unless you pick another, and agents on a branch use their project's account."
+                          + (accounts.hasSeveral ? " To remove your main account, make another one main first." : "")) {
             ForEach(Array(accounts.profiles.enumerated()), id: \.element.id) { index, profile in
                 AccountRow(profile: profile, index: index, isNew: found.contains(profile.id),
                            signIn: { signingIn = profile },
@@ -103,7 +104,11 @@ struct ClaudeAccountsSettings: View {
         panel.prompt = "Add Account"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let folder = url.path
-        if folder == ClaudeProfile.main().configURL.path { return }
+        if url.standardizedFileURL.path == ClaudeProfile.standard().configURL.standardizedFileURL.path {
+            // Always known: this only puts it back if it was removed.
+            accounts.restore(ClaudeProfile.standardID)
+            return
+        }
         let profile = accounts.add(name: ClaudeAccounts.name(forFolder: folder), folder: folder, madeByWorkbench: false)
         accounts.account(for: profile.id).checkNow()
         Analytics.capture(.claudeAccountAdded, ["how": "folder"])
@@ -134,13 +139,14 @@ private struct AccountRow: View {
     var body: some View {
         let account = ClaudeAccounts.shared.account(for: profile.id)
         let status = account.status
+        let isMain = profile.id == ClaudeAccounts.shared.mainID
         HStack(spacing: 12) {
             AccountBadge(name: profile.name, index: index, size: 28)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(profile.name)
                         .font(.ui(size: 13, weight: .medium))
-                    if profile.isMain {
+                    if isMain {
                         Chip("Main")
                     }
                     if isNew {
@@ -159,15 +165,21 @@ private struct AccountRow: View {
                 Button("Sign In", action: signIn)
             }
             Menu {
+                if !isMain {
+                    Button("Make Main Account") { ClaudeAccounts.shared.makeMain(profile.id) }
+                    Divider()
+                }
                 Button("Rename…", action: rename)
                 Button(status?.loggedIn == true ? "Sign In Again…" : "Sign In…", action: signIn)
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([profile.configURL])
                 }
-                if !profile.isMain {
+                if !profile.isStandard {
                     Button("Copy Terminal Command") {
                         Toasts.shared.copy(profile.shellPrefix + "claude", saying: "Command copied")
                     }
+                }
+                if !isMain {
                     Divider()
                     Button("Remove from Workbench…", role: .destructive) { confirmRemove() }
                 }
@@ -179,7 +191,7 @@ private struct AccountRow: View {
             .fixedSize()
             // Names the account, since each row has one of these buttons.
             .accessibilityLabel("\(profile.name) account actions")
-            .help(profile.isMain ? "Rename or sign in again" : "Rename, sign in again, or remove. Removing leaves the folder and sign-in in place.")
+            .help(isMain ? "Rename or sign in again" : "Make main, rename, sign in again, or remove. Removing leaves the folder and sign-in in place.")
         }
     }
 
@@ -190,7 +202,8 @@ private struct AccountRow: View {
         alert.messageText = "Remove \(profile.name) from Workbench?"
         let projects = count == 0 ? "" : count == 1 ? "The project that uses it goes back to your main account. "
             : "The \(count) projects that use it go back to your main account. "
-        alert.informativeText = projects + "Its folder and sign-in stay on this Mac."
+        alert.informativeText = projects
+            + "Its open tabs and past conversations keep working, and its folder and sign-in stay on this Mac. To add it back, choose \(profile.displayFolder) under Advanced."
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -367,7 +380,7 @@ struct AccountsFoundBanner: View {
 
     var body: some View {
         let accounts = ClaudeAccounts.shared
-        let found = accounts.newlyFound.map { accounts.profile($0) }.filter { !$0.isMain }
+        let found = accounts.newlyFound.map { accounts.profile($0) }.filter { !$0.isStandard }
         if !found.isEmpty {
             InfoBanner(symbol: "person.2.fill", text: message(found),
                        action: ("Choose Projects…", { store.settingsSection = .accounts }),
@@ -578,7 +591,7 @@ struct AddAccountSheet: View {
                             HStack {
                                 Text(project.name)
                                 let current = store.claudeAccountID(for: project.id)
-                                if current != ClaudeProfile.mainID {
+                                if current != ClaudeAccounts.shared.mainID {
                                     Text("uses \(accounts.profile(current).name)")
                                         .foregroundStyle(.secondary)
                                 }

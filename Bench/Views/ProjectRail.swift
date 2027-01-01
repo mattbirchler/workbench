@@ -28,7 +28,9 @@ struct ProjectRail: View {
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(projects) { project in
+                        let inside = store.sidebarProjectsInside(project.id).hidden
                         let hidden = store.sidebarWorktrees(of: project.id).hidden
+                            + inside.flatMap { [$0] + store.worktrees(of: $0.id) }
                         RailProjectButton(project: project, isSelected: isSelected(project), hidden: hidden)
                         ForEach(store.worktrees(of: project.id).filter { worktree in
                             !hidden.contains { $0.id == worktree.id }
@@ -53,6 +55,9 @@ struct ProjectRail: View {
             .filter { $0.host == nil }
             .compactMap { store.project($0.projectID) }
             .filter { !$0.isWorktree }
+        // Folded away under the project whose folder they're in.
+        let hidden = Set(list.flatMap { store.sidebarProjectsInside($0.id).hidden.map(\.id) })
+        list.removeAll { hidden.contains($0.id) }
         if let selected = store.selectedProjectID.flatMap({ store.project(store.rootID(of: $0)) }),
            !list.contains(where: { $0.id == selected.id }) {
             list.append(selected)
@@ -73,14 +78,14 @@ private struct RailProjectButton: View {
     @Environment(ProjectIcons.self) private var icons
     let project: Project
     let isSelected: Bool
-    /// Worktrees folded away in the sidebar. Its mark speaks for them too.
+    /// Worktrees and projects folded away in the sidebar. Its mark speaks for them too.
     var hidden: [Project] = []
     @State private var isHovering = false
     @State private var isPressed = false
 
     var body: some View {
         let activity = TabActivity.mostNotable(([project] + hidden).map { terminals.activity(for: $0) }) ?? .idle
-        let size: CGFloat = project.isWorktree ? 20 : 28
+        let size: CGFloat = project.isWorktree ? 20 : store.holder(of: project.id) != nil ? 24 : 28
         ProjectIcon(project: project, image: icons.image(for: project), size: size)
             .frame(width: 38, height: project.isWorktree ? 28 : 38)
             .background {

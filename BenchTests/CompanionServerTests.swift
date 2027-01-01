@@ -1,3 +1,4 @@
+import AppKit
 import BenchKit
 import Darwin
 import Foundation
@@ -116,11 +117,176 @@ struct CompanionServerTests {
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(20))
+                // Reading doesn't notice being cancelled, only the socket closing.
+                task.cancel(with: .normalClosure, reason: nil)
                 return nil
             }
             let first = try await group.next() ?? nil
             group.cancelAll()
             return try #require(first, "\(what) didn't arrive in time")
+        }
+    }
+
+    /// A second device connecting at the moment something changed is sent
+    /// the new list, and the first one still has to hear about it too.
+    @Test func aDeviceConnectingDoesntHideAChangeFromTheOthers() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let projectID = UUID()
+        let state = folder.appendingPathComponent("state.json")
+        try Data("""
+        {"projects":[{"id":"\(projectID.uuidString)","path":"\(folder.path)","tabs":[]}],"pins":[],"groups":[]}
+        """.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+
+        func connect(_ name: String, accepts: [String]? = nil) async throws -> URLSessionWebSocketTask {
+            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+            task.resume()
+            try await send(.hello(token: "pairing-code", device: name, accepts: accepts), over: task)
+            _ = try await wait(on: task, for: "\(name)'s projects") { if case .projects(let list) = $0 { list } else { nil } }
+            return task
+        }
+        let first = try await connect("First"), second = try await connect("Second")
+        let newer = try await connect("Newer", accepts: [CompanionFeature.projectChanges])
+        defer { for task in [first, second, newer] { task.cancel(with: .normalClosure, reason: nil) } }
+
+        // Let the project's first git status and the like arrive: any later
+        // change would send the whole list again and hide the problem.
+        var seen = server.latestSnapshot, quietSince = ContinuousClock.now
+        while ContinuousClock.now - quietSince < .seconds(2.5) {
+            try await Task.sleep(for: .milliseconds(100))
+            if server.latestSnapshot != seen { (seen, quietSince) = (server.latestSnapshot, .now) }
+        }
+
+        // Nothing else runs between these two, so the change is news to
+        // the welcome rather than to the once-a-second look.
+        store.renameProject(projectID, to: "Renamed")
+        server.welcome(try #require(server.clients.values.first { $0.device == "Second" }))
+        for task in [first, second] {
+            _ = try await wait(on: task, for: "the new name") { message -> Bool? in
+                if case .projects(let list) = message, list.projects.first?.name == "Renamed" { return true }
+                return nil
+            }
+        }
+        // One that can take it is sent only the project that changed.
+        let update = try await wait(on: newer, for: "the change") { message -> ProjectsUpdate? in
+            if case .projects = message { Issue.record("sent the whole list again") }
+            if case .projectChanges(let update) = message, update.projects.first?.name == "Renamed" { return update }
+            return nil
+        }
+        #expect(update.projects.map(\.id) == [projectID])
+        #expect(update.order == nil)
+        #expect(update.rest == nil)
+    }
+
+    /// An older app gets every icon with the welcome. One that says it can
+    /// is told what there is, and gets the ones it asks for.
+    @Test func iconsAreOnlySentWhenAskedFor() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let picture = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+        let bitmap = try #require(picture.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        try #require(bitmap.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent("favicon.png"))
+        let projectID = UUID()
+        let state = folder.appendingPathComponent("state.json")
+        try Data("""
+        {"projects":[{"id":"\(projectID.uuidString)","path":"\(folder.path)","tabs":[]}],"pins":[],"groups":[]}
+        """.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let icons = ProjectIcons()
+        icons.reload(try #require(store.project(projectID)))
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: icons,
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        try await until("the icon loading") { !snapshots.iconData().isEmpty }
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+        let url = URL(string: "ws://127.0.0.1:\(port)")!
+        let old = URLSession.shared.webSocketTask(with: url), new = URLSession.shared.webSocketTask(with: url)
+        defer { for task in [old, new] { task.cancel(with: .normalClosure, reason: nil) } }
+
+        old.resume()
+        try await send(.hello(token: "pairing-code", device: "Old"), over: old)
+        let all = try await wait(on: old, for: "every icon") { if case .icons(let icons) = $0 { icons } else { nil } }
+        let icon = try #require(all[projectID])
+
+        new.resume()
+        try await send(.hello(token: "pairing-code", device: "New", accepts: [CompanionFeature.iconList]), over: new)
+        let list = try await wait(on: new, for: "the list") { message -> [UUID: String]? in
+            if case .icons = message { Issue.record("sent every icon anyway") }
+            if case .iconList(let list) = message { return list }
+            return nil
+        }
+        #expect(list == [projectID: IconHash.of(icon)])
+        try await send(.wantIcons([projectID, UUID()]), over: new)
+        let some = try await wait(on: new, for: "the icon") { if case .someIcons(let icons) = $0 { icons } else { nil } }
+        #expect(some == [projectID: icon])
+    }
+
+    /// Messages are compressed for a device that says it can read them,
+    /// from the first list on, and arrive in the order they were sent.
+    @Test func bigMessagesAreCompressedForThoseThatCanReadThem() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let projects = (0..<20).map { #"{"id":"\#(UUID().uuidString)","path":"\#(folder.path)/\#($0)","tabs":[]}"# }
+        let state = folder.appendingPathComponent("state.json")
+        try Data(#"{"projects":[\#(projects.joined(separator: ","))],"pins":[],"groups":[]}"#.utf8).write(to: state)
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+
+        for accepts in [nil, [CompanionFeature.deflate]] {
+            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+            task.resume()
+            defer { task.cancel(with: .normalClosure, reason: nil) }
+            try await send(.hello(token: "pairing-code", device: "Phone", accepts: accepts), over: task)
+            try await send(.ping, over: task)
+            var order: [String] = [], packed = false
+            while order.last != "pong", order.count < 10 {
+                guard case .data(let frame) = try await task.receive() else { continue }
+                let message = try CompanionCoding.decoder.decode(ServerMessage.self, from: try #require(PackedFrame.unpack(frame)))
+                switch message {
+                case .welcome: order.append("welcome")
+                case .icons: order.append("icons")
+                case .projects(let list) where order.last != "projects":
+                    order.append("projects")
+                    #expect(list.projects.count == 20)
+                    packed = frame.first != UInt8(ascii: "{")
+                case .pong: order.append("pong")
+                default: break
+                }
+            }
+            #expect(order == ["welcome", "icons", "projects", "pong"])
+            #expect(packed == (accepts != nil))
         }
     }
 
@@ -220,5 +386,44 @@ struct CompanionServerTests {
             return nil
         }
         #expect(missing != nil)
+    }
+
+    /// Another Mac asks for the terminal of a session, which only works
+    /// once it has said it knows what that is.
+    @Test func terminalsAreOfferedAndOnlyToThoseThatAsk() async throws {
+        #expect(CompanionServer.features.contains(CompanionFeature.terminal))
+        let state = FileManager.default.temporaryDirectory.appendingPathComponent("bench-state-\(UUID().uuidString).json")
+        let store = AppStore(fileURL: state)
+        let terminals = TerminalManager(store: store)
+        let pullRequests = PullRequests()
+        let snapshots = CompanionSnapshots(store: store, terminals: terminals, pullRequests: pullRequests, deployments: Deployments(),
+                                           monitors: RepoMonitors(), files: FileListMonitors(), icons: ProjectIcons(),
+                                           cleaner: WorktreeCleaner(store: store, terminals: terminals, pullRequests: pullRequests),
+                                           shortcuts: TabShortcuts(), ports: PortScanner())
+        let port = try freePort()
+        let server = CompanionServer(snapshots: snapshots, token: { "pairing-code" }, port: port)
+        server.start()
+        defer { server.stop() }
+        try await until("the server starting") { server.isRunning }
+        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+
+        func watching() -> Int { server.clients.values.reduce(0) { $0 + $1.watchingTerminals.count } }
+        let tab = UUID()
+        try await send(.hello(token: "pairing-code", device: "Test Mac"), over: task)
+        // Without the feature: ignored. The ping's answer says it was read.
+        try await send(.watchTerminal(sessionID: tab), over: task)
+        try await send(.ping, over: task)
+        _ = try await wait(on: task, for: "the pong") { if case .pong = $0 { true } else { nil } }
+        #expect(watching() == 0)
+
+        try await send(.features([CompanionFeature.terminal]), over: task)
+        try await send(.watchTerminal(sessionID: tab), over: task)
+        try await until("watching") { watching() == 1 }
+        // A tab that isn't there is no trouble, typed into or let go of.
+        try await send(.terminalInput(sessionID: tab, input: .typed("x")), over: task)
+        try await send(.unwatchTerminal(sessionID: tab), over: task)
+        try await until("letting go") { watching() == 0 }
     }
 }

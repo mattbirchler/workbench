@@ -53,6 +53,24 @@ public struct ClaudeTerminalDriver: AgentTerminalDriver {
         return inside.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Every panel Claude Code opens starts with a rule of `▔` across the
+    /// screen, its name under it. Permission requests and questions start
+    /// with `─` instead, so they never count.
+    public func openPanel(in screen: String?) -> String? {
+        guard let lines = screen?.components(separatedBy: "\n"),
+              let top = lines.lastIndex(where: { line in
+                  let line = line.trimmingCharacters(in: .whitespaces)
+                  return line.count >= 20 && line.allSatisfy { $0 == "▔" }
+              }) else { return nil }
+        let below = lines[(top + 1)...]
+        // The message box under it means that rule is only something
+        // printed earlier. A named session has its name in the box's rule.
+        let hasBox = zip(below, below.dropFirst()).contains { $0.hasPrefix("────") && $1.hasPrefix("❯") }
+        guard !hasBox, let title = below.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
+        // Tabs come after the name, spaced apart: "Settings  Status   Config".
+        return title.trimmingCharacters(in: .whitespaces).components(separatedBy: "  ").first
+    }
+
     public func isHint(_ box: String) -> Bool { box.hasPrefix("Press ") }
 
     public func isQueueHint(_ box: String) -> Bool { box.hasPrefix("Press up to edit") }

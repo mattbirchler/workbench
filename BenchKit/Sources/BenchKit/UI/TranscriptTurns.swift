@@ -90,6 +90,12 @@ public struct TranscriptTurn: Identifiable, Equatable {
                     command = message
                     continue
                 }
+                // One that says it all itself: there's no such command.
+                if !run.name.isEmpty {
+                    flush()
+                    turns.append(TranscriptTurn(id: message.id, kind: .user(message)))
+                    continue
+                }
                 guard var ran = command, let name = ran.command?.name else { continue }
                 // `/context` draws for the terminal first; its Markdown follows.
                 if CommandRun.recordsMarkdown.contains(name), !run.isMarkdown { continue }

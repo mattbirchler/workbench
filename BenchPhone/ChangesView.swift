@@ -222,14 +222,14 @@ struct ChangesView: View {
     }
 }
 
-/// "2 files to commit" over how much the branch changed, and which branch
-/// it is: the top of the detailed list.
+/// The branch, then "2 files to commit" over how much it changed: the top of the detailed list.
 private struct BranchHeadline: View {
     let progress: BranchProgress
     let changes: ChangesSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            BranchTitle(snapshot: changes)
             VStack(alignment: .leading, spacing: 2) {
                 Text(progress.headline)
                     .font(.title3.weight(.semibold))
@@ -264,29 +264,13 @@ private struct BranchHeadline: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(totals.files) \(totals.files == 1 ? "file" : "files") changed, \(lead.additions) lines added, \(lead.deletions) removed")
             }
-            VStack(alignment: .leading, spacing: 2) {
-                if let branch = changes.branch {
-                    // Not a Label, which a list spaces out like a row's icon.
-                    HStack(spacing: 5) {
-                        Image(benchSymbol: "arrow.triangle.branch")
-                        Text(route(branch)).lineLimit(1).truncationMode(.middle)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(changes.baseRef.map { "\(branch), compared with \($0)" } ?? branch)
-                }
-                if !progress.notes.isEmpty { Text(progress.notes.joined(separator: " · ")) }
+            if !progress.notes.isEmpty {
+                Text(progress.notes.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(PhoneTheme.inkMuted)
             }
-            .font(.footnote)
-            .foregroundStyle(PhoneTheme.inkMuted)
         }
         .padding(.vertical, 6)
-    }
-
-    /// "feat/x → main", with the whole base on main itself, where
-    /// "main → main" would say nothing.
-    private func route(_ branch: String) -> String {
-        guard let base = changes.baseRef, let short = changes.shortBase else { return branch }
-        return "\(branch) → \(branch == short ? base : short)"
     }
 }
 

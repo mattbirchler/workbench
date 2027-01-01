@@ -42,7 +42,7 @@ enum ReviewModels {
     /// can be kept to reading, which a deep review needs.
     static func candidates(for kind: Kind) -> [Candidate] {
         Agents.offered.compactMap { provider in
-            if kind == .deep, provider.background.deepReview(instructions: "", model: nil, profile: .main()) == nil { return nil }
+            if kind == .deep, provider.background.deepReview(instructions: "", model: nil, profile: .standard()) == nil { return nil }
             return Candidate(agent: provider.id, name: provider.name, models: provider.catalog.models)
         }
     }

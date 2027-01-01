@@ -911,7 +911,7 @@ private struct NewTabMenu: View {
         // The main account gets no mark, so a dot never reads as an alert
         // on every project.
         .overlay(alignment: .topLeading) {
-            if accounts.hasSeveral, !newTabAccount.isMain {
+            if accounts.hasSeveral, newTabAccount.id != accounts.mainID {
                 Circle()
                     .fill(AccountBadge.color(accounts.index(of: newTabAccount.id)))
                     .frame(width: 6, height: 6)
@@ -965,7 +965,7 @@ private struct TabButton: View {
     private var otherAccount: ClaudeProfile? {
         let accounts = ClaudeAccounts.shared
         guard tab.kind == .agent, accounts.hasSeveral, session?.remoteHost == nil else { return nil }
-        let mine = accounts.profile(tab.claudeAccountID)
+        let mine = accounts.profile(of: tab, in: store.project(projectID))
         return mine.id == store.claudeAccountID(for: projectID) ? nil : mine
     }
 
@@ -1081,7 +1081,7 @@ private struct TabMenu: View {
 /// Switches the Claude tab you're in between its terminal and the
 /// conversation. It sits at the end of the tab row. Drawn in SwiftUI: a segmented Picker is a real NSSegmentedControl,
 /// which fought the window over its width.
-private struct ChatToggle: View {
+struct ChatToggle: View {
     let showsChat: Bool
     let set: (Bool) -> Void
     @Namespace private var selection

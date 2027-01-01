@@ -66,7 +66,7 @@ struct BenchApp: App {
         if let path = ProcessInfo.processInfo.environment["BENCH_RECAP"] {
             let turn = Recaps.turn(transcript: path)
             print(turn?.text ?? "No turn found")
-            print("\nUsed tools: \(turn?.usedTools ?? false)\nRecap: \(turn.flatMap { Recaps.write($0.text, profile: .main()) } ?? "none")")
+            print("\nUsed tools: \(turn?.usedTools ?? false)\nRecap: \(turn.flatMap { Recaps.write($0.text, profile: ClaudeAccounts.mainProfile) } ?? "none")")
             exit(0)
         }
         // Prints what Usage counts by model, then quits.
@@ -188,6 +188,9 @@ struct BenchApp: App {
         _terminals = State(initialValue: terminals)
         let macs = RemoteMacs()
         _remoteMacs = State(initialValue: macs)
+        // The Mac you chose to open to. One of its projects opens once it
+        // has connected (see OpensRemoteProject).
+        store.sidebarHost = macs.launchHost
         // An agent on another Mac needs you: the same tone and banner as
         // one on this Mac, by the same rules (see `setClaudeState`).
         macs.onWaiting = { [weak store, weak terminals, weak macs] host, alert in
@@ -809,12 +812,12 @@ struct BenchCommands: Commands {
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(actions.pullRequestURL(in: pullRequests, macs: macs) == nil)
             Button {
-                actions.toggleChat()
+                actions.toggleChat(macs: macs)
             } label: {
-                ChatMenuTitle(store: store)
+                ChatMenuTitle(actions: actions, macs: macs)
             }
             .keyboardShortcut("t", modifiers: [.command, .option])
-            .disabled(!actions.canToggleChat)
+            .disabled(!actions.canToggleChat(macs: macs))
             // Works from the terminal too, where it turns the chat on to
             // take the cursor.
             Button("Focus Message Box") { actions.focusComposer(macs: macs) }
@@ -926,10 +929,11 @@ private struct PaneCommands: View {
 }
 
 private struct ChatMenuTitle: View {
-    let store: AppStore
+    let actions: AppActions
+    let macs: RemoteMacs
 
     var body: some View {
-        Text(store.frontProject?.selectedTab?.showsChat == true ? "Show Terminal" : "Show as Chat")
+        Text(actions.showsChat(macs: macs) ? "Show Terminal" : "Show as Chat")
     }
 }
 

@@ -8,25 +8,26 @@ import Synchronization
 ///
 /// Claude Code keeps an account's sign-in, settings, and past sessions in
 /// one folder: `~/.claude` normally, or whatever `CLAUDE_CONFIG_DIR` names.
-/// So a second account is just a second folder. Workbench's main account
-/// leaves `CLAUDE_CONFIG_DIR` alone; every other one sets it.
-nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
-    /// The main account, the one Claude Code uses without being told.
-    static let mainID = UUID(uuidString: "00000000-0000-0000-0000-00000000C1A0")!
+/// So a second account is just a second folder. The standard one, in
+/// `~/.claude`, leaves `CLAUDE_CONFIG_DIR` alone; every other one sets it.
+///
+/// Which one is your main account is a separate choice, kept in
+/// `AccountList`: any of them can be.
+nonisolated struct ClaudeProfile: AccountProfile {
+    /// The standard account, the one Claude Code uses without being told.
+    static let standardID = UUID(uuidString: "00000000-0000-0000-0000-00000000C1A0")!
 
     var id: UUID
     var name: String
     /// What `CLAUDE_CONFIG_DIR` is set to, exactly as written: Claude Code
     /// names the account's Keychain item after this string, so "~/x/" and
-    /// "~/x" are different sign-ins. Nil for the main account.
+    /// "~/x" are different sign-ins. Nil for the standard account.
     var folder: String?
     /// True when Workbench made the folder, rather than finding it.
     var madeByWorkbench: Bool?
 
-    var isMain: Bool { folder == nil }
-
-    static func main(named name: String = "Main") -> ClaudeProfile {
-        ClaudeProfile(id: mainID, name: name, folder: nil)
+    static func standard(named name: String = standardName) -> ClaudeProfile {
+        ClaudeProfile(id: standardID, name: name, folder: nil)
     }
 
     /// The account's folder on disk.
@@ -53,7 +54,7 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
     /// then still do. `BENCH_STATUS_FILE` still names it, and `statusFolder`
     /// sits beside it.
     var statusFile: URL {
-        isMain ? BenchPaths.support.appendingPathComponent("claude-status.json")
+        isStandard ? BenchPaths.support.appendingPathComponent("claude-status.json")
             : BenchPaths.support.appendingPathComponent("claude-status-\(id.uuidString).json")
     }
 
@@ -61,7 +62,7 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
     /// the plan numbers from its own last reply, one file per session.
     var statusFolder: URL { statusFile.appendingPathExtension("d") }
 
-    /// What to type before `claude` to use this account. Empty for the main one.
+    /// What to type before `claude` to use this account. Empty for the standard one.
     var shellPrefix: String {
         guard let folder else { return "" }
         return "CLAUDE_CONFIG_DIR=\(Self.quote(folder)) "
@@ -79,70 +80,71 @@ nonisolated struct ClaudeProfile: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// The Claude accounts Workbench knows: the main one, plus any others it
-/// found on this Mac or you added. Each project picks one.
+/// The Claude accounts Workbench knows: the one in `~/.claude`, plus any
+/// others it found on this Mac or you added. One is your main account, and
+/// each project can pick another.
 @Observable
 final class ClaudeAccounts {
     static let shared = ClaudeAccounts()
 
-    /// The main account first, then the rest in the order they were added.
-    private(set) var profiles: [ClaudeProfile]
+    private var list: AccountList<ClaudeProfile>
+
+    /// The accounts to choose from, in the order they were added.
+    var profiles: [ClaudeProfile] { list.profiles }
     /// Accounts found on this Mac since you last looked at the list, for
     /// the "Workbench found…" note.
-    private(set) var newlyFound: [UUID] = []
+    var newlyFound: [UUID] { list.newlyFound ?? [] }
     private(set) var isScanning = false
 
     @ObservationIgnored private var accounts: [UUID: ClaudeAccount] = [:]
     @ObservationIgnored private var monitors: [UUID: PlanUsageMonitor] = [:]
-    /// Folders you removed, so a scan doesn't add them back.
-    @ObservationIgnored private var ignored: Set<String> = []
     @ObservationIgnored private var started = false
 
-    private static let file = BenchPaths.support.appendingPathComponent("claude-accounts.json")
-
-    private struct Saved: Codable {
-        var profiles: [ClaudeProfile]
-        var ignored: [String]
-        var newlyFound: [UUID]?
-    }
+    nonisolated private static let file = BenchPaths.support.appendingPathComponent("claude-accounts.json")
 
     private init() {
-        var profiles = [ClaudeProfile.main()]
-        if let data = try? Data(contentsOf: Self.file) {
-            if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-                if let main = saved.profiles.first(where: \.isMain) { profiles[0].name = main.name }
-                profiles += saved.profiles.filter { !$0.isMain }
-                ignored = Set(saved.ignored)
-                newlyFound = (saved.newlyFound ?? []).filter { id in profiles.contains { $0.id == id } }
-            } else {
-                BenchPaths.setAside(Self.file)
-            }
-        }
-        self.profiles = profiles
-        Self.publish(profiles)
+        var list = Self.snapshot.withLock { $0 }
         #if DEBUG
         // BENCH_EXTRA_ACCOUNT=<folder> adds a second account, for testing.
         if let folder = ProcessInfo.processInfo.environment["BENCH_EXTRA_ACCOUNT"], !folder.isEmpty,
-           !profiles.contains(where: { $0.folder == folder }) {
-            self.profiles.append(ClaudeProfile(id: UUID(), name: Self.name(forFolder: folder), folder: folder))
-            Self.publish(self.profiles)
+           !list.known.contains(where: { $0.folder == folder }) {
+            list.add(ClaudeProfile(id: UUID(), name: Self.name(forFolder: folder), folder: folder))
         }
         #endif
+        self.list = list
+        Self.publish(list)
     }
 
-    var main: ClaudeProfile { profiles[0] }
-    var others: [ClaudeProfile] { Array(profiles.dropFirst()) }
+    nonisolated private static func load() -> AccountList<ClaudeProfile> {
+        guard let data = try? Data(contentsOf: file) else { return AccountList<ClaudeProfile>() }
+        if let saved = try? JSONDecoder().decode(AccountList<ClaudeProfile>.self, from: data) { return saved }
+        BenchPaths.setAside(file)
+        return AccountList<ClaudeProfile>()
+    }
+
+    /// The account projects use unless they pick another.
+    var main: ClaudeProfile { list.main }
+    var mainID: UUID { list.main.id }
     /// True once there's more than one account to choose from.
     var hasSeveral: Bool { profiles.count > 1 }
 
-    /// The account with this id, or the main one if it's gone.
-    func profile(_ id: UUID?) -> ClaudeProfile {
-        profiles.first { $0.id == id } ?? main
+    /// The account with this id, even one taken off the list, or the main
+    /// one if there's no such account.
+    func profile(_ id: UUID?) -> ClaudeProfile { list.profile(id) }
+
+    /// The account with this id if it's still on the list, or the main
+    /// one. For anything new.
+    func offered(_ id: UUID?) -> ClaudeProfile { list.offered(id) }
+
+    /// The account a tab runs under.
+    func profile(of tab: TabRecord, in project: Project?) -> ClaudeProfile {
+        list.profile(ofTab: tab.claudeAccountID, project: project?.claudeAccountID)
     }
 
     /// The account whose folder holds this session transcript, or the main one.
     func profile(forTranscript path: String) -> ClaudeProfile {
-        TranscriptOwner.index(of: path, amongProjectFolders: profiles.map(\.projectsURL.path)).map { profiles[$0] } ?? main
+        let known = list.known
+        return TranscriptOwner.index(of: path, amongProjectFolders: known.map(\.projectsURL.path)).map { known[$0] } ?? main
     }
 
     /// Checks each account's sign-in now and then, and looks for accounts
@@ -177,35 +179,52 @@ final class ClaudeAccounts {
 
     // MARK: Changing the list
 
-    /// Adds an account for `folder`, or returns the one already using it.
+    /// Adds an account for `folder`, or returns the one already using it,
+    /// back on the list if you had removed it.
     @discardableResult
     func add(name: String, folder: String, madeByWorkbench: Bool) -> ClaudeProfile {
-        if let existing = profiles.first(where: { $0.folder == folder }) { return existing }
+        if let existing = list.known.first(where: { $0.folder == folder }) {
+            restore(existing.id)
+            return existing
+        }
         let profile = ClaudeProfile(id: UUID(), name: name.isEmpty ? Self.name(forFolder: folder) : name,
                                     folder: folder, madeByWorkbench: madeByWorkbench)
-        profiles.append(profile)
-        ignored.remove(folder)
+        list.add(profile)
         save()
         _ = account(for: profile.id)
         _ = monitor(for: profile.id)
         return profile
     }
 
-    func rename(_ id: UUID, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = profiles.firstIndex(where: { $0.id == id }),
-              profiles[index].name != trimmed else { return }
-        profiles[index].name = trimmed
+    /// Puts an account you removed back on the list.
+    func restore(_ id: UUID) {
+        guard !profiles.contains(where: { $0.id == id }) else { return }
+        list.restore(id)
+        save()
+        account(for: id).start()
+        monitor(for: id).start()
+    }
+
+    /// Makes an account your main one. Projects that haven't picked an
+    /// account use it for new tabs from now on. Open tabs keep theirs.
+    func makeMain(_ id: UUID) {
+        guard id != mainID else { return }
+        list.makeMain(id)
         save()
     }
 
-    /// Takes an account off the list. Its folder and sign-in stay where they
-    /// are, so it still works in your own terminal.
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, profiles.contains(where: { $0.id == id && $0.name != trimmed }) else { return }
+        list.rename(id, to: trimmed)
+        save()
+    }
+
+    /// Takes an account off the list, unless it's the main one. Its folder
+    /// and sign-in stay where they are, so it still works in your own
+    /// terminal, and so do the tabs and conversations that use it.
     func remove(_ id: UUID) {
-        guard let index = profiles.firstIndex(where: { $0.id == id }), !profiles[index].isMain else { return }
-        if let folder = profiles[index].folder { ignored.insert(folder) }
-        profiles.remove(at: index)
-        newlyFound.removeAll { $0 == id }
+        guard list.remove(id) else { return }
         accounts[id] = nil
         monitors[id]?.stop()
         monitors[id] = nil
@@ -215,15 +234,14 @@ final class ClaudeAccounts {
     /// You've seen the accounts Workbench found.
     func dismissFound() {
         guard !newlyFound.isEmpty else { return }
-        newlyFound = []
+        list.newlyFound = []
         save()
     }
 
     private func save() {
-        Self.publish(profiles)
-        let saved = Saved(profiles: profiles, ignored: ignored.sorted(), newlyFound: newlyFound)
+        Self.publish(list)
         do {
-            let data = try JSONEncoder().encode(saved)
+            let data = try JSONEncoder().encode(list)
             try FileManager.default.createDirectory(at: BenchPaths.support, withIntermediateDirectories: true)
             try data.write(to: Self.file, options: .atomic)
         } catch {
@@ -234,13 +252,19 @@ final class ClaudeAccounts {
 
     // MARK: For code off the main thread
 
-    nonisolated private static let snapshot = Mutex<[ClaudeProfile]>([.main()])
+    /// Loaded on first use, so it never answers before the file is read.
+    nonisolated private static let snapshot = Mutex(load())
 
-    /// Every account, readable from any thread, as for reading transcripts.
-    nonisolated static var all: [ClaudeProfile] { snapshot.withLock { $0 } }
+    /// Every account, even ones taken off the list, readable from any
+    /// thread, as for reading transcripts.
+    nonisolated static var all: [ClaudeProfile] { snapshot.withLock { $0.known } }
 
-    private static func publish(_ profiles: [ClaudeProfile]) {
-        snapshot.withLock { $0 = profiles }
+    /// The main account, readable from any thread, for background work
+    /// that no project is behind.
+    nonisolated static var mainProfile: ClaudeProfile { snapshot.withLock { $0.main } }
+
+    private static func publish(_ list: AccountList<ClaudeProfile>) {
+        snapshot.withLock { $0 = list }
     }
 
     // MARK: Finding accounts made outside Workbench
@@ -250,16 +274,16 @@ final class ClaudeAccounts {
     func scan() {
         guard !isScanning else { return }
         isScanning = true
-        let known = Set(profiles.compactMap(\.folder)).union(ignored)
+        let known = Set(list.known.compactMap(\.folder)).union(list.ignored)
         Task {
             let found = await Task.detached(priority: .utility) { Self.findSignedIn(skipping: known) }.value
             isScanning = false
             var added: [UUID] = []
-            for folder in found where !profiles.contains(where: { $0.folder == folder }) && !ignored.contains(folder) {
+            for folder in found where !list.known.contains(where: { $0.folder == folder }) && !list.ignored.contains(folder) {
                 added.append(add(name: Self.name(forFolder: folder), folder: folder, madeByWorkbench: false).id)
             }
             if !added.isEmpty {
-                newlyFound += added
+                list.newlyFound = newlyFound + added
                 save()
                 Analytics.capture(.claudeAccountsFound, ["count": added.count])
             }
@@ -375,7 +399,7 @@ final class ClaudeAccounts {
         return folder
     }
 
-    /// What a new account shares with your main one, as links, so a change
+    /// What a new account shares with `~/.claude`, as links, so a change
     /// to your settings or skills shows up in both.
     nonisolated static let shareable = ["settings.json", "CLAUDE.md", "commands", "agents", "skills",
                                         "output-styles", "plugins", "keybindings.json", "hooks"]
@@ -385,7 +409,7 @@ final class ClaudeAccounts {
         let fm = FileManager.default
         try fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
         guard sharing else { return }
-        let main = ClaudeProfile.main().configURL
+        let main = ClaudeProfile.standard().configURL
         for name in shareable {
             let source = main.appendingPathComponent(name)
             let target = URL(fileURLWithPath: folder).appendingPathComponent(name)

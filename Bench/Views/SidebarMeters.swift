@@ -21,13 +21,14 @@ struct SidebarMeters: View {
     @State private var watching = false
     @Environment(\.companionPalette) private var palette
     @Environment(AppStore.self) private var store
+    @Environment(RemoteMacs.self) private var macs
 
     private var activity: MacActivity { .shared }
     private var watch: SimulatorWatch { .shared }
     /// The selected project's Claude account, since that's the one its
     /// Claude tabs are using up.
     private var accountID: UUID {
-        guard store.selectedRemote == nil, let id = store.selectedProjectID else { return ClaudeProfile.mainID }
+        guard store.selectedRemote == nil, let id = store.selectedProjectID else { return ClaudeAccounts.shared.mainID }
         return store.claudeAccountID(for: id)
     }
     private var monitor: PlanUsageMonitor { ClaudeAccounts.shared.monitor(for: accountID) }
@@ -41,10 +42,21 @@ struct SidebarMeters: View {
     private var shownAgent: AgentID? {
         otherAgent.flatMap { AgentPlanUsage.shared.usage[$0] == nil ? nil : $0 }
     }
-    private var planUsage: PlanUsage? {
-        shownAgent.flatMap { AgentPlanUsage.shared.usage[$0] } ?? monitor.usage
+    /// The other Mac on screen, whose agents are using up its plan and not
+    /// this Mac's.
+    private var remoteHost: String? { store.selectedRemote?.host ?? store.sidebarHost }
+    private var plan: ShownPlan {
+        ShownPlan(remote: remoteHost.flatMap { macs.client(for: $0)?.planUsage },
+                  local: shownAgent.flatMap { AgentPlanUsage.shared.usage[$0] } ?? monitor.usage)
+    }
+    /// The Mac the plan's numbers came from, by name. Nil while this Mac's
+    /// own projects are showing, when there's no question.
+    private var planMac: String? {
+        remoteHost.map { plan.isRemote ? macs.name(for: $0) : "This Mac" }
     }
     private func refreshPlanSoon() {
+        // The other Mac keeps its own numbers fresh and sends them.
+        if plan.isRemote { return }
         if let otherAgent { AgentPlanUsage.shared.refresh(otherAgent, after: AgentPlanUsage.soon) }
         monitor.refreshSoon()
     }
@@ -69,7 +81,7 @@ struct SidebarMeters: View {
 
     var body: some View {
         let summary = showsMac ? activity.summary : nil
-        let usage = showsPlan ? planUsage : nil
+        let usage = showsPlan ? plan.usage : nil
         let simulators = showsSimulators ? watch.simulators : []
         Group {
             if summary != nil || usage != nil || !simulators.isEmpty {
@@ -148,9 +160,11 @@ struct SidebarMeters: View {
             hoverChanged()
         }
         .popover(isPresented: $showsCard, arrowEdge: .trailing) {
-            MetersCard(summary: summary, usage: usage, showsSimulators: !simulators.isEmpty,
+            MetersCard(summary: summary, usage: usage, showsSimulators: !simulators.isEmpty || (showsSimulators && SimulatorQueue.shared.isBusy),
                        showsPace: showsPace, accountID: accountID, agent: shownAgent,
-                       openUsage: {
+                       mac: planMac,
+                       // That page is about this Mac's use.
+                       openUsage: plan.isRemote ? nil : {
                            showsCard = false
                            store.showsUsage = true
                        })
@@ -301,9 +315,10 @@ struct SidebarMeters: View {
         var parts: [String] = []
         if summary != nil { parts.append("how hard this Mac is working") }
         if usage != nil {
-            parts.append(usage?.limits.contains(where: \.isSpend) == true
-                         ? "what Claude Code has cost this month"
-                         : "your \(shownAgent.flatMap { Agents.provider($0)?.name } ?? "Claude") plan's limits")
+            let place = plan.isRemote ? planMac.map { " on \($0)" } ?? "" : ""
+            parts.append((usage?.limits.contains(where: \.isSpend) == true
+                          ? "what Claude Code has cost this month"
+                          : "your \(shownAgent.flatMap { Agents.provider($0)?.name } ?? "Claude") plan's limits") + place)
         }
         if !simulators.isEmpty { parts.append("the simulators that are running") }
         let text = parts.count > 2
@@ -345,6 +360,19 @@ struct SidebarMeters: View {
     }
 }
 
+/// Which plan the rings show: the other Mac's while its projects are on
+/// screen, or this Mac's. A Mac that's too old to send its limits, or has
+/// none, leaves this Mac's showing, named as such in the details.
+struct ShownPlan: Equatable {
+    let usage: PlanUsage?
+    let isRemote: Bool
+
+    init(remote: PlanUsage?, local: PlanUsage?) {
+        isRemote = remote?.limits.isEmpty == false
+        usage = isRemote ? remote : local
+    }
+}
+
 /// A count in a tinted circle, the size of the rings it sits beside. Filled
 /// in, so it doesn't read as a share of something the way a ring does.
 private struct CountBadge: View {
@@ -383,7 +411,8 @@ private struct MetersCard: View {
     let showsPace: Bool
     let accountID: UUID
     var agent: AgentID?
-    let openUsage: () -> Void
+    var mac: String?
+    let openUsage: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -400,7 +429,7 @@ private struct MetersCard: View {
                 Divider()
             }
             if let usage {
-                PlanUsageDetails(usage: usage, showsPace: showsPace, accountID: accountID, agent: agent,
+                PlanUsageDetails(usage: usage, showsPace: showsPace, accountID: accountID, agent: agent, mac: mac,
                                  openUsage: openUsage)
             }
         }

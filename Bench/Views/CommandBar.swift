@@ -226,7 +226,7 @@ private struct CommandBarView: View {
         var listed = Set<UUID>()
         var projects: [Project] = []
         let activeLocal = store.listedEntries.filter { $0.host == nil }.compactMap { store.project($0.projectID) }
-        let inactive = store.inactiveProjects.sorted {
+        let inactive = store.withProjectsInside(store.inactiveProjects).sorted {
             (store.lastUsed[$0.id] ?? .distantPast) > (store.lastUsed[$1.id] ?? .distantPast)
         }
         for project in activeLocal + inactive where !listed.contains(project.id) {

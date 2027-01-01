@@ -1382,6 +1382,24 @@ private struct BrowserTabSettings: View {
     }
 }
 
+/// How many agents can use simulators at once.
+private struct SimulatorTurnSettings: View {
+    @AppStorage(SimulatorQueue.limitKey) private var limit = SimulatorQueue.standardLimit
+
+    var body: some View {
+        SettingsGroup(title: "Simulators") {
+            SettingsRow(title: "Agents using simulators at once",
+                        detail: "The rest wait their turn, so your Mac doesn't slow to a crawl.",
+                        more: "This covers iOS simulators and Android emulators, in every project. When an agent goes to start one and it isn't its turn, Workbench tells it to wait and work on something else. A turn ends when the agent says it's done, or after a few minutes without using a simulator. Rest the pointer on the simulator count in the sidebar to see who's waiting. Works with Claude and Codex. Simulators started inside a script can slip past.") {
+                Picker("Agents using simulators at once", selection: $limit) {
+                    ForEach(SimulatorQueue.choices, id: \.self) { Text(SimulatorQueue.name($0)).tag($0) }
+                }
+                .settingsMenu("Agents using simulators at once", value: SimulatorQueue.name(limit), width: 100)
+            }
+        }
+    }
+}
+
 private struct ClaudeSettings: View {
     @AppStorage(AppStore.newTabsShowChatKey) private var newTabsShowChat = false
     @AppStorage(Recaps.enabledKey) private var writesRecaps = true
@@ -1416,6 +1434,7 @@ private struct ClaudeSettings: View {
             }
         }
         KeepWorkingSettings()
+        SimulatorTurnSettings()
         WorktreeSettings()
         BrowserTabSettings()
         SettingsGroup(title: "Code Changes") {
@@ -1716,6 +1735,8 @@ private struct CompanionSettings: View {
                     Group {
                         if !Tailscale.isInstalled {
                             Link("Set Up Tailscale", destination: Tailscale.downloadURL)
+                        } else if companion.isTailscaleOff {
+                            Text("Off. Workbench will use it when it's on.").foregroundStyle(.secondary)
                         } else if let error = companion.tailscaleError {
                             VStack(alignment: .trailing, spacing: 6) {
                                 Text(error).foregroundStyle(Theme.Status.failed)

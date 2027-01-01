@@ -515,6 +515,11 @@ public enum TranscriptParser {
                let command = commandMessage(id: id, text: text, at: at) {
                 return [command]
             }
+            // A command it doesn't have. Nothing else says so.
+            if options.keepsCommands, entry["subtype"] as? String == "informational", let text = entry["content"] as? String,
+               let command = CommandRun.unknown(inTranscript: text) {
+                return [TranscriptMessage(id: id, role: .user, text: command.typed, at: at, command: command)]
+            }
             return []
         default:
             return []

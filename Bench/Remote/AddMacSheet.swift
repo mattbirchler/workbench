@@ -6,6 +6,7 @@ import SwiftUI
 /// settings there copies.
 struct AddMacSheet: View {
     @Environment(RemoteMacs.self) private var macs
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var problem: String?
@@ -92,6 +93,11 @@ struct AddMacSheet: View {
 
     private func add(_ info: PairingInfo) {
         macs.add(info)
+        // A Mac paired again under a new address: the sidebar follows it there.
+        if let shown = store.sidebarHost, macs.client(for: shown) == nil {
+            if store.selectedRemote?.host == shown { store.selectedRemote = nil }
+            store.sidebarHost = info.host
+        }
         dismiss()
     }
 
@@ -104,7 +110,8 @@ struct AddMacSheet: View {
         if !info.isLocalOnly, let found = await Tailscale.status()?.pairingProblem(host: info.host) {
             return (found.message, found != .thisDevice)
         }
-        let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac", features: [CompanionFeature.relay])
+        let client = CompanionClient(deviceName: Host.current().localizedName ?? "Mac", features: [CompanionFeature.relay],
+                                     showsIcons: false)
         defer { client.disconnect() }
         client.connect(info)
         // Long enough for Serve to fetch a first certificate on the other end.

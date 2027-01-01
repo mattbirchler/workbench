@@ -126,7 +126,7 @@ struct SidebarView: View {
         let custom = store.grouping == .custom
         let groups = custom ? [] : listedGroups
         let inactive = store.inactiveProjects
-        let listedIDs = custom ? store.listedEntries.map(\.id) : groups.flatMap(\.entries).map(\.id)
+        let listedIDs = custom ? store.listedEntries.map(\.id) : store.withProjectsInside(groups.flatMap(\.entries)).map(\.id)
         let activeIDs = groups.first { $0.title == "Active" }?.entries.map(\.id) ?? []
         let shortcuts = shortcuts
         let current = groups.filter { $0.title != "Recent" }
@@ -179,7 +179,7 @@ struct SidebarView: View {
             // contents and its neighbours jumped while the tint eased.
             .animation(motionLevel == .still ? nil : SidebarMotion.rowChange, value: store.projects.map { terminals.activity(for: $0) })
             .animation(.snappy(duration: 0.2), value: inactiveCollapsed)
-            .animation(.snappy(duration: 0.2), value: inactive.map(\.id))
+            .animation(.snappy(duration: 0.2), value: store.withProjectsInside(inactive).map(\.id))
             .animation(.snappy(duration: 0.2), value: listedIDs)
             // Also when the only change is which section a project is in.
             .animation(.snappy(duration: 0.2), value: activeIDs)
@@ -231,7 +231,8 @@ struct SidebarView: View {
         } else {
             VStack(spacing: 5) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                    GroupHeader(title: group.name, entries: group.entries, collapsed: group.isCollapsed,
+                    let entries = store.withoutProjectsInside(group.entries)
+                    GroupHeader(title: group.name, entries: store.withProjectsInside(entries), collapsed: group.isCollapsed,
                                 groupID: group.id, addsProject: index == 0, dragging: $dragging) {
                         store.setGroupCollapsed(group.id, !group.isCollapsed)
                     }
@@ -247,7 +248,7 @@ struct SidebarView: View {
                                     .sidebarDrop(GroupDropDelegate(groupID: group.id, dragging: $dragging,
                                                                                      store: store))
                             }
-                            rows(group.entries, compact: false, shortcuts: shortcuts)
+                            rows(entries, compact: false, shortcuts: shortcuts)
                         }
                     }
                 }
@@ -260,7 +261,7 @@ struct SidebarView: View {
         }
         let ungrouped = store.ungroupedEntries
         if !ungrouped.isEmpty {
-            GroupHeader(title: "Ungrouped", entries: ungrouped, collapsed: store.ungroupedCollapsed,
+            GroupHeader(title: "Ungrouped", entries: store.withProjectsInside(ungrouped), collapsed: store.ungroupedCollapsed,
                         groupID: nil, addsProject: false, dragging: $dragging) {
                 store.ungroupedCollapsed.toggle()
             }
@@ -310,13 +311,14 @@ struct SidebarView: View {
     @ViewBuilder
     private func inactiveSection(_ inactive: [Project]) -> some View {
         if !inactive.isEmpty {
-            InactiveHeader(count: inactive.count, busiest: busiestActivity(of: inactive), collapsed: $inactiveCollapsed)
+            let all = store.withProjectsInside(inactive)
+            InactiveHeader(count: all.count, busiest: busiestActivity(of: all), collapsed: $inactiveCollapsed)
             Fold(isOpen: !inactiveCollapsed) {
                 VStack(spacing: 1) {
                     ForEach(inactive) { project in
                         projectBlock(project, shortcuts: [:], dragID: nil, compact: true)
                             // The back catalog: quieter until you pick one.
-                            .opacity(store.selectedProjectID.map { store.rootID(of: $0) } == project.id ? 1 : 0.6)
+                            .opacity(store.selectedProjectID.map { store.holder(of: $0) ?? store.rootID(of: $0) } == project.id ? 1 : 0.6)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -350,12 +352,23 @@ struct SidebarView: View {
         showsShortcuts ? SidebarShortcuts.numbers(store: store, macs: macs) : [:]
     }
 
-    /// A project and its agents' worktrees indented under it. The one
-    /// you're in gets a New Agent button in its row. Only pinned rows drag.
-    /// Compact rows are smaller and leave out the status line.
+    /// A project and its agents' worktrees indented under it, then the
+    /// projects inside its folder, indented with theirs.
     @ViewBuilder
     private func projectBlock(_ project: Project, shortcuts: [SidebarShortcuts.Target: Int], dragID: String?,
                               compact: Bool = false) -> some View {
+        projectRows(project, shortcuts: shortcuts, dragID: dragID, compact: compact)
+        ForEach(store.sidebarProjectsInside(project.id).listed) { inside in
+            projectRows(inside, shortcuts: shortcuts, dragID: nil, compact: compact, indent: compact ? 14 : 18)
+        }
+    }
+
+    /// One project's row and its worktrees'. The one
+    /// you're in gets a New Agent button in its row. Only pinned rows drag.
+    /// Compact rows are smaller and leave out the status line.
+    @ViewBuilder
+    private func projectRows(_ project: Project, shortcuts: [SidebarShortcuts.Target: Int], dragID: String?,
+                             compact: Bool = false, indent: CGFloat = 0) -> some View {
         let shortcut = shortcuts[.local(project.id)]
         let newAgent: (() -> Void)? = showsNewAgentRow(for: project) ? { store.startNewAgent(from: project.id, inMainWindow: true) } : nil
         Group {
@@ -369,28 +382,30 @@ struct SidebarView: View {
             }
         }
         .matchedGeometryEffect(id: project.id, in: rowSpace)
+        .padding(.leading, indent)
         let worktrees = store.sidebarWorktrees(of: project.id)
         let merged = Set(worktrees.merged.map(\.id))
         ForEach(worktrees.listed.filter { !merged.contains($0.id) }) { worktree in
-            worktreeRow(worktree, shortcuts: shortcuts, compact: compact)
+            worktreeRow(worktree, shortcuts: shortcuts, compact: compact, indent: indent)
         }
         if !worktrees.merged.isEmpty {
             MergedWorktreesLine(projectID: project.id, worktrees: worktrees.merged, isFolded: worktrees.isFolded,
                                 compact: compact)
-                .padding(.leading, compact ? 14 : 18)
+                .padding(.leading, indent + (compact ? 14 : 18))
                 .transition(WorktreeRowTransition(id: project.id, isStill: motionLevel == .still))
             if !worktrees.isFolded {
                 ForEach(worktrees.merged) { worktree in
-                    worktreeRow(worktree, shortcuts: shortcuts, compact: compact)
+                    worktreeRow(worktree, shortcuts: shortcuts, compact: compact, indent: indent)
                 }
             }
         }
     }
 
-    private func worktreeRow(_ worktree: Project, shortcuts: [SidebarShortcuts.Target: Int], compact: Bool) -> some View {
+    private func worktreeRow(_ worktree: Project, shortcuts: [SidebarShortcuts.Target: Int], compact: Bool,
+                             indent: CGFloat) -> some View {
         ProjectRow(project: worktree, isSelected: isSelected(worktree), shortcut: shortcuts[.local(worktree.id)],
                    compact: compact)
-            .padding(.leading, compact ? 14 : 18)
+            .padding(.leading, indent + (compact ? 14 : 18))
             .transition(WorktreeRowTransition(id: worktree.id, isStill: motionLevel == .still))
     }
 
@@ -909,7 +924,8 @@ private struct ProjectRow: View {
         .task(id: monitor.revision) {
             if monitor.snapshot == nil { monitor.refresh() }
             icons.reload(project)
-            pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef)
+            pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef,
+                               pushed: monitor.snapshot?.pushedCommit)
         }
         // Kept when there's no answer (offline, say): it only counts while
         // its own branch is checked out.
@@ -941,10 +957,12 @@ private struct ProjectRow: View {
                 ? .init(placeholder: automaticTitle(branch: monitor.snapshot?.branch), name: name)
                 : .init(placeholder: project.folderName, name: project.name)
         }
-        if !project.isWorktree, !store.worktrees(of: project.id).isEmpty {
-            let hidden = store.sidebarWorktrees(of: project.id).hidden
+        if let noun = WorktreeFoldMenuItem.noun(for: project, in: store) {
+            let inside = store.sidebarProjectsInside(project.id).hidden
+            let hidden = store.sidebarWorktrees(of: project.id).hidden + inside
+            let quiet = inside.flatMap { store.worktrees(of: $0.id) }
             model.fold = .init(isFolded: store.foldedProjects.contains(project.id), hiddenCount: hidden.count,
-                               activity: .mostNotable(hidden.map { terminals.activity(for: $0) }))
+                               activity: .mostNotable((hidden + quiet).map { terminals.activity(for: $0) }), noun: noun)
         }
         let lastFinish = terminals.lastFinish(for: project)
         if let active = terminals.activeSince(for: project) {
@@ -974,8 +992,10 @@ private struct ProjectRow: View {
         model.lastFinish = lastFinish.map { FinishedSummary(recap: $0.summary, at: $0.at, tabID: $0.tabID) }
         model.editedFrom = editedFrom
         model.status = RowStatus.pick(pr: pullRequests.info[project.id], deploy: deployments.info[project.id],
-                                      branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef,
                                       isWorktree: project.isWorktree)
+        if !project.isWorktree {
+            model.branch = NotableBranch.pick(monitor.snapshot?.branch, base: monitor.snapshot?.baseRef)
+        }
         return model
     }
 
@@ -1198,7 +1218,8 @@ private struct ProjectRowMenu: View {
         } else {
             if store.isPinned(project.id) {
                 Button("Unpin") { store.setPinned(project.id, false) }
-            } else {
+            } else if store.section(of: project.id) != .pinned {
+                // Not for one listed under a pinned project: it's there already.
                 Button("Pin to Top") { store.setPinned(project.id, true) }
             }
             if store.isActive(project.id) {
@@ -1207,7 +1228,15 @@ private struct ProjectRowMenu: View {
                 Button("Make Active") { store.setActive(project.id, true) }
             }
         }
-        if !store.worktrees(of: project.id).isEmpty { WorktreeFoldMenuItem(projectID: project.id) }
+        if let noun = WorktreeFoldMenuItem.noun(for: project, in: store) {
+            WorktreeFoldMenuItem(projectID: project.id, noun: noun)
+        }
+        if store.canGroupInside(project.id) {
+            Toggle("Group Projects Inside This Folder", isOn: Binding(
+                get: { ProjectNesting.groupsInside(project) },
+                set: { store.setGroupsInside(project.id, $0) }
+            ))
+        }
         phoneToggle
         Divider()
         Button("New Agent on a Branch…") { store.startNewAgent(from: project.id, inMainWindow: true) }
@@ -1300,17 +1329,16 @@ struct ProjectIcon: View {
 }
 
 /// The one thing a quiet row's second line says, most useful first:
-/// trouble, then a deploy in flight, then the pull request, then a branch
-/// that isn't the default. Nothing at all for a project on its default
-/// branch with nothing going on.
+/// trouble, then a deploy in flight, then the pull request. Nothing at all
+/// for a project with nothing going on. A branch that isn't the default has
+/// a line of its own (`BranchPill`), so none of these hide it.
 enum RowStatus: Equatable {
     case checksFailing(PullRequestInfo)
     case deployFailed(DeployInfo)
     case deploying(DeployInfo)
     case pullRequest(PullRequestInfo)
-    case branch(String)
 
-    static func pick(pr: PullRequestInfo?, deploy: DeployInfo?, branch: String?, baseRef: String?, isWorktree: Bool) -> RowStatus? {
+    static func pick(pr: PullRequestInfo?, deploy: DeployInfo?, isWorktree: Bool) -> RowStatus? {
         let openPR = pr.flatMap { $0.state == .open || $0.state == .draft ? $0 : nil }
         if let openPR, openPR.checks == .failing { return .checksFailing(openPR) }
         if let deploy, deploy.state == .failed { return .deployFailed(deploy) }
@@ -1318,13 +1346,7 @@ enum RowStatus: Equatable {
         if let openPR { return .pullRequest(openPR) }
         // A worktree is named by its branch, so its finished PR says more.
         if isWorktree, let pr { return .pullRequest(pr) }
-        if !isWorktree, let branch, !isDefault(branch, baseRef: baseRef) { return .branch(branch) }
         return nil
-    }
-
-    private static func isDefault(_ branch: String, baseRef: String?) -> Bool {
-        if let baseRef, let last = baseRef.split(separator: "/").last { return branch == last }
-        return branch == "main" || branch == "master"
     }
 }
 
@@ -1370,7 +1392,6 @@ struct RowStatusLine: View {
             case .closed: "Closed #\(pr.number) \(pr.title)"
             default: "#\(pr.number) \(pr.title)"
             }
-        case .branch(let name): name
         }
     }
 
@@ -1384,7 +1405,6 @@ struct RowStatusLine: View {
             case .closed: ("xmark.circle", .secondary)
             default: PullRequestDisplay.checksSymbol(pr.checks) ?? ("arrow.triangle.pull", Theme.Status.done)
             }
-        case .branch: ("arrow.triangle.branch", .secondary)
         }
     }
 }
@@ -1634,6 +1654,24 @@ enum LocalRowsPreview {
             model.fold = .init(isFolded: true, hiddenCount: 12, activity: activity)
             return model
         }
+        // Off its default branch: quiet, at work, and with a pull request too.
+        func branched(_ branch: String, _ change: (inout SidebarRowModel) -> Void = { _ in }) -> SidebarRowModel {
+            var model = SidebarRowModel(name: "Recipes", isWorktree: false, icon: .local(recipes, nil), activity: .idle)
+            model.branch = branch
+            change(&model)
+            return model
+        }
+        let onBranches = [
+            branched("pricing-page"),
+            branched("feat/shopping-list-sync") {
+                $0.activity = .working
+                $0.timer = ActiveTimerModel(since: .now.addingTimeInterval(-134), action: "Editing ShoppingList.swift")
+            },
+            branched("feat/a-very-long-branch-name-that-cannot-fit-in-the-sidebar") {
+                $0.status = .pullRequest(PullRequestInfo(number: 42, title: "Sync the shopping list", url: URL(string: "https://github.com")!,
+                                                         state: .open, checks: .passing, passedCount: 5, totalCount: 5, failingNames: []))
+            },
+        ]
         // Standard and Compact layouts, then the smaller rows of Recent and Inactive.
         for (name, layout, compact) in [("standard", SidebarLayout.standard, false), ("compact", .compact, false), ("small", .standard, true)] {
             // Its own settings, so the real app's layout is left alone.
@@ -1650,6 +1688,10 @@ enum LocalRowsPreview {
                 ForEach([TabActivity.working, .waiting, .done], id: \.self) { activity in
                     SidebarRowBody(model: busyFold(folded, activity), isSelected: false, compact: compact, actions: SidebarRowActions())
                         .modifier(SidebarRowChrome(activity: .idle, isSelected: false, isHovering: false, isCard: !compact))
+                }
+                ForEach(onBranches.indices, id: \.self) { index in
+                    SidebarRowBody(model: onBranches[index], isSelected: index == 0, compact: compact, actions: SidebarRowActions())
+                        .modifier(SidebarRowChrome(activity: onBranches[index].activity, isSelected: index == 0, isHovering: false, isCard: !compact))
                 }
             }
             .padding(10).frame(width: 280)
@@ -1781,7 +1823,7 @@ enum StepsBarPreview {
                                     initialPrompt: nil, fallbackTitle: "Claude"),
                         ])
                         .padding(.top, 4)
-                        RowStatusLine(status: .branch("generalize-division-naming-atl-351")).padding(.top, 2)
+                        BranchPill(branch: "generalize-division-naming-atl-351").padding(.top, 2)
                     }
                     Spacer(minLength: 0)
                     ActivityIndicator(activity: .done, size: 11).padding(.top, 3)

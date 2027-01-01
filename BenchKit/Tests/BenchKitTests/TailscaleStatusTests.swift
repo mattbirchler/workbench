@@ -37,6 +37,15 @@ struct TailscaleStatusTests {
         #expect(TailscaleStatus(statusJSON: Data("not json".utf8)) == nil)
     }
 
+    @Test func turnedOffIsNil() {
+        func status(_ state: String) -> TailscaleStatus? {
+            TailscaleStatus(statusJSON: Data(json.replacingOccurrences(of: "\"CertDomains\"", with: "\"BackendState\": \"\(state)\", \"CertDomains\"").utf8))
+        }
+        #expect(status("Running") != nil)
+        #expect(status("Stopped") == nil)
+        #expect(status("NeedsLogin") == nil)
+    }
+
     @Test func aPeerIsFine() {
         #expect(status.pairingProblem(host: "mini.tail5b532c.ts.net") == nil)
         #expect(status.pairingProblem(host: "mini.tail5b532c.ts.net/bench") == nil)

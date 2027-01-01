@@ -22,6 +22,10 @@ struct SidebarRowModel {
     var task: String?
     /// Claude's steps for the work under way, when it keeps a list.
     var checklist: [ChecklistItem]?
+    /// The branch the project is on when that isn't its default one. Shown
+    /// under the name whatever else is going on. A worktree has none: its
+    /// name says it.
+    var branch: String?
     /// A quiet row's second line.
     var status: RowStatus?
     /// What Claude is asking, while the row waits on you.
@@ -53,7 +57,7 @@ struct SidebarRowModel {
     var shortcut: Int?
     /// Set while the name is being edited in place.
     var rename: Rename?
-    /// For a project with worktrees listed under it: whether they're
+    /// For a project with worktrees or projects listed under it: whether they're
     /// folded away, and what the hidden ones are up to.
     var fold: WorktreeFold?
     /// Set while a line is drawn between a project and its new agent, for
@@ -68,6 +72,8 @@ struct SidebarRowModel {
         var hiddenCount = 0
         /// What the hidden ones are doing that's worth knowing, if anything.
         var activity: TabActivity?
+        /// What's listed under it.
+        var noun = "Worktrees"
     }
 
     enum Notice {
@@ -150,7 +156,7 @@ private struct WorktreeFoldButton: View {
     @State private var isHovering = false
 
     var body: some View {
-        let label = fold.isFolded ? "Show Worktrees" : "Hide Worktrees"
+        let label = "\(fold.isFolded ? "Show" : "Hide") \(fold.noun)"
         Button(action: toggle) {
             HStack(spacing: 4) {
                 if let activity = fold.activity {
@@ -178,7 +184,7 @@ private struct WorktreeFoldButton: View {
         .padding(.vertical, -2)
         .onHover { isHovering = $0 }
         .help(label)
-        .accessibilityLabel("Worktrees")
+        .accessibilityLabel(fold.noun)
         .accessibilityValue(fold.isFolded ? "Collapsed, \(fold.hiddenCount) hidden" : "Expanded")
     }
 }
@@ -187,10 +193,19 @@ private struct WorktreeFoldButton: View {
 struct WorktreeFoldMenuItem: View {
     @Environment(AppStore.self) private var store
     let projectID: UUID
+    var noun = "Worktrees"
+
+    /// What a project on this Mac has listed under it, or nil for nothing.
+    static func noun(for project: Project, in store: AppStore) -> String? {
+        guard !project.isWorktree else { return nil }
+        let hasWorktrees = !store.worktrees(of: project.id).isEmpty
+        if store.projectsInside(project.id).isEmpty { return hasWorktrees ? "Worktrees" : nil }
+        return hasWorktrees ? "Projects and Worktrees" : "Projects"
+    }
 
     var body: some View {
         let isFolded = store.foldedProjects.contains(projectID)
-        Button(isFolded ? "Show Worktrees" : "Hide Worktrees") { store.setFolded(projectID, !isFolded) }
+        Button("\(isFolded ? "Show" : "Hide") \(noun)") { store.setFolded(projectID, !isFolded) }
     }
 }
 
@@ -313,6 +328,10 @@ struct SidebarRowBody: View {
                     }
                 } else {
                     title
+                }
+                if !compact, let branch = model.branch {
+                    BranchPill(branch: branch)
+                        .padding(.vertical, 2)
                 }
                 detail(standard: standard)
                 if standard, model.tabs.count > 1 {
@@ -610,6 +629,31 @@ struct SidebarRowBody: View {
                 pill
             }
         }
+    }
+}
+
+/// The branch a project is on, under its name, when it isn't the default:
+/// in a pill, so it stands out from the lines about what's going on.
+struct BranchPill: View {
+    let branch: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(benchSymbol: "arrow.triangle.branch")
+                .font(.ui(size: 9.5, weight: .bold))
+            Text(verbatim: branch)
+                .font(.ui(size: Theme.TypeScale.meta, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(Color.primary.opacity(0.9))
+        .padding(.leading, 6)
+        .padding(.trailing, 7)
+        .padding(.vertical, 2)
+        .background(Color.primary.opacity(0.10), in: Capsule())
+        .help("On \(branch)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("On branch \(branch)")
     }
 }
 

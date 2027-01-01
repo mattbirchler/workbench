@@ -125,7 +125,8 @@ final class SetupCheck {
         }
 
         if let tailscale = Tailscale.binary {
-            let signedIn = Tools.run(tailscale, ["status", "--json"], environment: Tailscale.environment)
+            // Asking while its VPN is off could turn it on (see `canAsk`).
+            let signedIn = Tailscale.canAsk && Tools.run(tailscale, ["status", "--json"], environment: Tailscale.environment)
                 .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
                 .flatMap { $0["BackendState"] as? String } == "Running"
             results.append(("tailscale", signedIn ? (.ok("Running"), nil)

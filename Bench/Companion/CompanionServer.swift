@@ -49,11 +49,11 @@ final class CompanionServer {
     @ObservationIgnored private var previousToken: String?
     @ObservationIgnored var clients: [ObjectIdentifier: Client] = [:]
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var terminalTimer: Timer?
     @ObservationIgnored var lastSnapshot: ProjectsSnapshot?
-    /// What connected devices were last sent, at most a second old, or
-    /// nil while nothing is connected.
+    /// The list as last put together for connected devices, at most a
+    /// second old, or nil while nothing is connected.
     var latestSnapshot: ProjectsSnapshot? { lastSnapshot }
-    @ObservationIgnored private var lastIcons: [UUID: Data] = [:]
     @ObservationIgnored let snapshots: CompanionSnapshots
     /// This Mac's automations, for paired devices to see and change.
     @ObservationIgnored weak var automations: Automations?
@@ -64,16 +64,16 @@ final class CompanionServer {
     @ObservationIgnored private var lastPages: [PageActivity] = []
     @ObservationIgnored let token: () -> String
     // Results are kept, and only go to clients that asked for them.
-    @ObservationIgnored let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true), format: { Agents.transcripts(for: $0).format },
+    @ObservationIgnored let transcripts = TranscriptStreamer(options: .init(keepsResults: true, keepsQueue: true, keepsNotices: true, keepsTurnTimes: true, keepsCommands: true), format: { Agents.transcripts(for: $0).format },
                                                                   shrink: { MarkdownImages.attach(&$0, transcript: $1); ImagePreviews.shared.shrinkNow(&$0) })
     @ObservationIgnored private var lastTheme: TerminalColors?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
-    @ObservationIgnored private var lastChanges: [UUID: ChangesSnapshot] = [:]
     /// What each client was last sent about a project's files.
     @ObservationIgnored private var sentFiles: [ObjectIdentifier: [UUID: FileListing]] = [:]
     @ObservationIgnored private var sentRevisions: [ObjectIdentifier: [UUID: Int]] = [:]
     /// Set by the companion, which keeps the push tokens.
-    @ObservationIgnored var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool) -> Void)?
+    @ObservationIgnored var onRegisterPush: ((_ token: String, _ device: String, _ sealed: Bool, _ service: String?) -> Void)?
+    @ObservationIgnored var onUnregisterPush: ((_ token: String) -> Void)?
     @ObservationIgnored var onRegisterDashboard: ((_ token: String, _ ended: Bool) -> Void)?
     /// This Mac's room on the relay, or nil when the relay is off. Set by
     /// the companion.
@@ -95,7 +95,7 @@ final class CompanionServer {
         /// The sealed connection, for one that came through the relay.
         let relay: RelayHostConnection?
         /// Messages on their way out through the relay, in order.
-        private var relayOutgoing: AsyncStream<Data>.Continuation?
+        private(set) var relayOutgoing: AsyncStream<Data>.Continuation?
         /// Came in on the home network listener rather than through Tailscale.
         let isLocal: Bool
         /// The remote host, which the throttle goes by.
@@ -106,8 +106,22 @@ final class CompanionServer {
         var watching: Set<UUID> = []
         /// Projects whose Changes screen this phone is showing.
         var watchingChanges: Set<UUID> = []
+        /// Sessions whose terminals it's showing, with the screen it was
+        /// last sent of each.
+        var watchingTerminals: [UUID: TerminalScreen?] = [:]
         /// File monitors this client is holding, by project.
         var watchingFiles: [UUID: FileListMonitor] = [:]
+        /// Newer ways of sending things it can read, from its hello.
+        var accepts: Set<String> = []
+        /// Where its messages are compressed before they go out, one at a
+        /// time so they stay in order. A big one takes longer than the main
+        /// thread should wait.
+        let packing = DispatchQueue(label: "companion.packing", qos: .userInitiated)
+        /// What it was last sent. Kept for each client, so sending one of
+        /// them something doesn't count as the others having heard it.
+        var sentProjects: ProjectsSnapshot?
+        var sentIcons: [UUID: Data]?
+        var sentChanges: [UUID: ChangesSnapshot] = [:]
         /// The features it asked for, from the ones the welcome listed.
         var features: Set<String> = []
         /// When it last sent anything. A client that pings keeps this
@@ -134,8 +148,6 @@ final class CompanionServer {
                 }
             }
         }
-
-        func sendThroughRelay(_ data: Data) { relayOutgoing?.yield(data) }
 
         func close() {
             connection?.cancel()
@@ -169,10 +181,11 @@ final class CompanionServer {
             let results = features.contains(CompanionFeature.results), queue = features.contains(CompanionFeature.queue)
             let agents = features.contains(CompanionFeature.agents), turnTimes = features.contains(CompanionFeature.turnTimes)
             let alerts = features.contains(CompanionFeature.alerts)
-            if results, queue, agents, turnTimes, alerts { return messages }
+            let commands = features.contains(CompanionFeature.commands)
+            if results, queue, agents, turnTimes, alerts, commands { return messages }
             return messages.filter {
                 (results || $0.resultOf == nil) && (queue || $0.queue == nil) && (agents || $0.notice == nil) && (turnTimes || $0.worked == nil)
-                    && (alerts || $0.alert == nil)
+                    && (alerts || $0.alert == nil) && (commands || $0.command == nil)
             }
         }
     }
@@ -210,6 +223,16 @@ final class CompanionServer {
         return nil
     }
 
+    /// Types a device's message, and tells it how that went.
+    private func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID, from client: Client) {
+        Task { [weak self, weak client] in
+            guard let self else { return }
+            let problem = await snapshots.reply(text, attachments: attachments, tabID: tabID)
+            guard let client else { return }
+            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+        }
+    }
+
     private func automationList() -> AutomationList? {
         automations.map { AutomationList.trimmed(automations: $0.all, runs: $0.runs) }
     }
@@ -221,7 +244,8 @@ final class CompanionServer {
                            CompanionFeature.branchControls, CompanionFeature.agentLifecycle, CompanionFeature.shortcuts, CompanionFeature.dashboard,
                            CompanionFeature.codeReview, CompanionFeature.keepalive, CompanionFeature.offlineQueue, CompanionFeature.automations, CompanionFeature.pages,
                            CompanionFeature.localNetwork, CompanionFeature.sideQuestions, CompanionFeature.editFiles, CompanionFeature.addProject,
-                           CompanionFeature.relay, CompanionFeature.fileParts]
+                           CompanionFeature.relay, CompanionFeature.fileParts, CompanionFeature.terminal, CompanionFeature.commands,
+                           CompanionFeature.fcmPush, CompanionFeature.pushUnregister]
 
     /// The port this server listens on: the app's, unless a test picks
     /// a free one of its own.
@@ -476,6 +500,9 @@ final class CompanionServer {
         client.close()
         for monitor in client.watchingFiles.values { monitor.release() }
         client.watchingFiles = [:]
+        let terminals = Array(client.watchingTerminals.keys)
+        client.watchingTerminals = [:]
+        stoppedWatchingTerminals(terminals)
         sentFiles[ObjectIdentifier(client)] = nil
         sentRevisions[ObjectIdentifier(client)] = nil
         updateDevices()
@@ -525,7 +552,7 @@ final class CompanionServer {
 
     func handle(_ message: ClientMessage, from client: Client) {
         switch message {
-        case .hello(let token, let device):
+        case .hello(let token, let device, let accepts):
             if client.isLocal { noteToken() }
             // Guessed too often from there: no answer at all, right or wrong.
             if client.isLocal, throttle.isBlocked(client.address, at: .now) {
@@ -544,11 +571,16 @@ final class CompanionServer {
                 return
             }
             client.device = device.isEmpty ? "iPhone" : device
+            client.accepts = Set(accepts ?? [])
             updateDevices()
             welcome(client)
         case .ping:
             guard client.isAuthorized else { return }
             send(.pong, to: client)
+        case .wantIcons(let ids):
+            guard client.isAuthorized else { return }
+            let icons = snapshots.iconData()
+            send(.someIcons(icons.filter { ids.contains($0.key) }), to: client)
         case .watchTranscript(let tabID):
             guard client.isAuthorized else { return }
             client.watching.insert(tabID)
@@ -580,12 +612,10 @@ final class CompanionServer {
             transcripts.forget(except: watchedTabs)
         case .reply(let tabID, let text):
             guard client.isAuthorized else { return }
-            let problem = snapshots.reply(text, tabID: tabID)
-            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+            reply(text, attachments: [], tabID: tabID, from: client)
         case .replyWithAttachments(let tabID, let text, let attachments):
             guard client.isAuthorized else { return }
-            let problem = snapshots.reply(text, attachments: attachments, tabID: tabID)
-            send(.sent(sessionID: tabID, ok: problem == nil, problem: problem), to: client)
+            reply(text, attachments: attachments, tabID: tabID, from: client)
         case .answer(let tabID, let allow):
             guard client.isAuthorized else { return }
             let problem = snapshots.answer(allow: allow, tabID: tabID)
@@ -593,6 +623,22 @@ final class CompanionServer {
             // The sidebar changes a moment later; don't make the phone wait a whole tick.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 MainActor.assumeIsolated { self?.tick() }
+            }
+        case .watchTerminal(let tabID):
+            guard client.isAuthorized, client.features.contains(CompanionFeature.terminal) else { return }
+            client.watchingTerminals.updateValue(nil, forKey: tabID)
+            sendTerminals()
+            updateTerminalTimer()
+        case .unwatchTerminal(let tabID):
+            guard client.watchingTerminals.removeValue(forKey: tabID) != nil else { return }
+            stoppedWatchingTerminals([tabID])
+        case .terminalInput(let tabID, let input):
+            // Only a terminal it's showing: nobody types into one unseen.
+            guard client.isAuthorized, client.watchingTerminals.keys.contains(tabID) else { return }
+            snapshots.terminalInput(input, tabID: tabID)
+            // Show what the key did without waiting for the next look.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                MainActor.assumeIsolated { self?.sendTerminals() }
             }
         case .features(let wanted):
             guard client.isAuthorized else { return }
@@ -667,12 +713,12 @@ final class CompanionServer {
             snapshots.refreshChanges(projectID: projectID, olderThan: 2)
             snapshots.loadBranches(projectID: projectID)
             if let changes = snapshots.changes(projectID: projectID) {
-                lastChanges[projectID] = changes
+                client.sentChanges[projectID] = changes
                 send(.changes(projectID: projectID, snapshot: changes), to: client)
             }
         case .unwatchChanges(let projectID):
             client.watchingChanges.remove(projectID)
-            if !watchedProjects.contains(projectID) { lastChanges[projectID] = nil }
+            client.sentChanges[projectID] = nil
         case .diff(let projectID, let change):
             guard client.isAuthorized else { return }
             Task { [weak self, weak client] in
@@ -780,9 +826,12 @@ final class CompanionServer {
                 guard let self, let client else { return }
                 send(.image(image), to: client)
             }
-        case .registerPush(let token, let sealed):
+        case .registerPush(let token, let sealed, let service):
             guard client.isAuthorized else { return }
-            onRegisterPush?(token, client.device ?? "iPhone", sealed == true)
+            onRegisterPush?(token, client.device ?? (service == nil ? "iPhone" : "A phone"), sealed == true, service)
+        case .unregisterPush(let token):
+            guard client.isAuthorized else { return }
+            onUnregisterPush?(token)
         case .notificationPrefs(let token, let muted):
             guard client.isAuthorized else { return }
             onNotificationPrefs?(token, muted)
@@ -956,7 +1005,7 @@ final class CompanionServer {
             Task { [weak self, weak client] in
                 var result = TaskSplitResult(message: message, tasks: [], projects: projects, existingBranches: [:])
                 // From the phone there's no selected project to go by.
-                switch await TaskSplitter.split(message, projects: projects, repos: repos, profile: .main()) {
+                switch await TaskSplitter.split(message, projects: projects, repos: repos, profile: ClaudeAccounts.mainProfile) {
                 case .success(let tasks):
                     result.tasks = tasks
                     // Every project's branches, so a task moved to another
@@ -1082,13 +1131,31 @@ final class CompanionServer {
         send(.welcome(macName: Host.current().localizedName ?? "Mac", protocolVersion: companionProtocolVersion,
                       features: offered(to: client),
                       appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String), to: client)
-        let icons = snapshots.iconData()
-        lastIcons = icons
-        send(.icons(icons), to: client)
+        sendIcons(snapshots.iconData(), to: client)
+        client.sentProjects = nil
         let snapshot = snapshots.build()
         lastSnapshot = snapshot
-        send(.projects(snapshot), to: client)
+        sendProjects(snapshot, to: client)
         onPhoneConnected?()
+    }
+
+    private func sendIcons(_ icons: [UUID: Data], to client: Client) {
+        client.sentIcons = icons
+        if client.accepts.contains(CompanionFeature.iconList) {
+            send(.iconList(icons.mapValues(IconHash.of)), to: client)
+        } else {
+            send(.icons(icons), to: client)
+        }
+    }
+
+    private func sendProjects(_ snapshot: ProjectsSnapshot, to client: Client) {
+        let old = client.sentProjects
+        client.sentProjects = snapshot
+        if client.accepts.contains(CompanionFeature.projectChanges), let old, let update = ProjectsUpdate(from: old, to: snapshot) {
+            send(.projectChanges(update), to: client)
+        } else {
+            send(.projects(snapshot), to: client)
+        }
     }
 
     /// Replaces a project's text file for another Mac. Returns why it
@@ -1241,11 +1308,21 @@ final class CompanionServer {
     }
 
     func send(data: Data, to client: Client, done: (@MainActor () -> Void)? = nil) {
+        let connection = client.connection, relay = client.relayOutgoing
+        guard client.accepts.contains(CompanionFeature.deflate) else {
+            Self.write(data, to: connection, or: relay, done: done)
+            return
+        }
+        client.packing.async { Self.write(PackedFrame.pack(data), to: connection, or: relay, done: done) }
+    }
+
+    private nonisolated static func write(_ data: Data, to connection: NWConnection?, or relay: AsyncStream<Data>.Continuation?,
+                                          done: (@MainActor () -> Void)?) {
         // Binary, so neither end makes a UTF-8 string of a frame that can
         // run to megabytes. Clients have always taken both.
-        guard let connection = client.connection else {
-            client.sendThroughRelay(data)
-            done?()
+        guard let connection else {
+            relay?.yield(data)
+            if let done { DispatchQueue.main.async { done() } }
             return
         }
         let metadata = NWProtocolWebSocket.Metadata(opcode: .binary)
@@ -1281,8 +1358,46 @@ final class CompanionServer {
         }
     }
 
-    private func broadcast(_ message: ServerMessage) {
-        for client in clients.values where client.isAuthorized { send(message, to: client) }
+    // MARK: Terminals
+
+    /// Sends each client what changed in the terminals it's showing.
+    private func sendTerminals() {
+        let watched = clients.values.reduce(into: Set<UUID>()) { $0.formUnion($1.watchingTerminals.keys) }
+        for tabID in watched {
+            guard let screen = snapshots.terminalScreen(tabID: tabID) else { continue }
+            for client in clients.values {
+                guard let last = client.watchingTerminals[tabID], let update = screen.update(since: last) else { continue }
+                client.watchingTerminals.updateValue(screen, forKey: tabID)
+                send(.terminal(sessionID: tabID, update: update), to: client)
+            }
+        }
+    }
+
+    /// Puts terminals nobody on another device is looking at any more back
+    /// at their latest output, in case they were scrolled from there.
+    /// Workbench reads the agent's message box off the screen.
+    private func stoppedWatchingTerminals(_ tabIDs: [UUID]) {
+        for tabID in tabIDs where !clients.values.contains(where: { $0.watchingTerminals.keys.contains(tabID) }) {
+            snapshots.stoppedShowingTerminal(tabID: tabID)
+        }
+        updateTerminalTimer()
+    }
+
+    /// Looks at watched terminals four times a second, and not at all
+    /// while there are none.
+    private func updateTerminalTimer() {
+        guard clients.values.contains(where: { !$0.watchingTerminals.isEmpty }) else {
+            terminalTimer?.invalidate()
+            terminalTimer = nil
+            return
+        }
+        guard terminalTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendTerminals() }
+        }
+        timer.tolerance = timer.timeInterval * Timer.toleranceShare
+        RunLoop.main.add(timer, forMode: .common)
+        terminalTimer = timer
     }
 
     // MARK: Updates
@@ -1303,7 +1418,6 @@ final class CompanionServer {
         timer?.invalidate()
         timer = nil
         lastSnapshot = nil
-        lastIcons = [:]
     }
 
     func tick() {
@@ -1317,14 +1431,11 @@ final class CompanionServer {
         }
         for client in clients.values where !client.watchingFiles.isEmpty { sendFiles(to: client) }
         let snapshot = snapshots.build()
-        if snapshot != lastSnapshot {
-            lastSnapshot = snapshot
-            for client in clients.values where client.isAuthorized { send(.projects(snapshot), to: client) }
-        }
+        if snapshot != lastSnapshot { lastSnapshot = snapshot }
         let icons = snapshots.iconData()
-        if icons != lastIcons {
-            lastIcons = icons
-            broadcast(.icons(icons))
+        for client in clients.values where client.isAuthorized {
+            if client.sentProjects != snapshot { sendProjects(snapshot, to: client) }
+            if client.sentIcons != icons { sendIcons(icons, to: client) }
         }
         let theme = snapshots.themeColors()
         if theme != lastTheme {
@@ -1368,9 +1479,9 @@ final class CompanionServer {
         }
         for projectID in watchedProjects {
             snapshots.refreshChanges(projectID: projectID, olderThan: 3)
-            guard let changes = snapshots.changes(projectID: projectID), changes != lastChanges[projectID] else { continue }
-            lastChanges[projectID] = changes
-            for client in clients.values where client.watchingChanges.contains(projectID) {
+            guard let changes = snapshots.changes(projectID: projectID) else { continue }
+            for client in clients.values where client.watchingChanges.contains(projectID) && client.sentChanges[projectID] != changes {
+                client.sentChanges[projectID] = changes
                 send(.changes(projectID: projectID, snapshot: changes), to: client)
             }
         }

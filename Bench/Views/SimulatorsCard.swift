@@ -19,6 +19,7 @@ extension Simulator.Age {
 /// foot of the sidebar, which sets the padding.
 struct SimulatorsCard: View {
     private var watch: SimulatorWatch { .shared }
+    private var queue: SimulatorQueue { .shared }
 
     var body: some View {
         let simulators = watch.simulators
@@ -28,7 +29,7 @@ struct SimulatorsCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(simulators.count == 1 ? "1 simulator running" : "\(simulators.count) simulators running")
+                        Text(title(simulators.count))
                             .font(.ui(size: 13, weight: .bold))
                         if let summary = summary(simulators, now: now) {
                             Text(summary)
@@ -43,13 +44,70 @@ struct SimulatorsCard: View {
                             .disabled(simulators.allSatisfy { watch.shuttingDown.contains($0.id) })
                     }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(simulators) { simulator in
-                        row(simulator, now: now)
+                if !simulators.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(simulators) { simulator in
+                            row(simulator, now: now)
+                        }
                     }
+                }
+                turns(now: now)
+            }
+        }
+        .task {
+            // Turns end by themselves, which nobody else may be checking for.
+            while !Task.isCancelled {
+                await queue.refresh()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private func title(_ count: Int) -> String {
+        switch count {
+        case 0: "No simulators running"
+        case 1: "1 simulator running"
+        default: "\(count) simulators running"
+        }
+    }
+
+    /// Which agents have a turn with the simulators, and who's next.
+    @ViewBuilder private func turns(now: Date) -> some View {
+        let turns = queue.turns
+        if queue.isBusy {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Taking turns")
+                    .font(.ui(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(turns.holders, id: \.tab) { holder in
+                    turn(queue.label(holder.tab), symbol: "play.fill", status: "Testing", since: holder.since, now: now)
+                }
+                ForEach(turns.waiters, id: \.tab) { waiter in
+                    turn(queue.label(waiter.tab), symbol: "hourglass", status: "Waiting", since: waiter.since, now: now)
                 }
             }
         }
+    }
+
+    private func turn(_ name: String, symbol: String, status: String, since: Date, now: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(benchSymbol: symbol)
+                .font(.ui(size: 10))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(name)
+                .font(.ui(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 6)
+            Text("\(status) \(SimulatorQueue.duration(since: since, now: now))")
+                .font(.ui(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func row(_ simulator: Simulator, now: Date) -> some View {

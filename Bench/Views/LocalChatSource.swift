@@ -206,21 +206,18 @@ final class LocalChatSource: ChatSource {
     func answerPage(_ activity: PageActivity, _ answer: PageAnswer) { pages?.answer(activity.id, answer) }
     func stopPage(_ activity: PageActivity) { pages?.driving.stop(activity.id) }
 
+    // This Mac has a page for usage, a place for past sessions, and the
+    // terminal for whatever the chat can't do.
+    var usageRows: [ChatStatusRow]? { nil }
+    var showPastSessions: (() -> Void)? { nil }
+    func handles(_ command: ChatCommand) -> Bool { true }
+    func problem(sending text: String) -> String? { nil }
+
     var statusRows: [ChatStatusRow]? {
-        var rows: [ChatStatusRow] = []
-        if let session {
-            if let model = session.model {
-                rows.append(ChatStatusRow(label: "Model", value: model + (session.effortLevel.map { ", \($0.name.lowercased()) effort" } ?? "")))
-            }
-            if let mode = session.permissionMode.flatMap(PermissionMode.init(rawValue:)) {
-                rows.append(ChatStatusRow(label: "Permissions", value: mode.name))
-            }
-            if let tokens = session.contextTokens, let window = session.contextWindow, window > 0 {
-                rows.append(ChatStatusRow(label: "Context", value: "\(ContextUsage.short(tokens)) of \(ContextUsage.short(window)) tokens (\(tokens * 100 / window)%)"))
-            }
-        }
+        var rows = session.map(ChatStatusRow.about) ?? []
         let provider = tab.provider ?? Agents.standard
-        if let account = provider.accountSummary(claudeAccountID: tab.claudeAccountID) {
+        let project = terminals.store?.projects.first { $0.tabs.contains { $0.id == tab.id } }
+        if let account = provider.accountSummary(claudeAccountID: ClaudeAccounts.shared.profile(of: tab, in: project).id) {
             rows.append(ChatStatusRow(label: "Account", value: account))
         }
         if let folder = terminals.projectPath(forTab: tab.id) {

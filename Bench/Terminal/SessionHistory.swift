@@ -13,7 +13,7 @@ nonisolated struct PastSession: Identifiable, Hashable, Sendable {
     var branch: String?
     var modified: Date
     /// The Claude account whose folder it's in.
-    var accountID = ClaudeProfile.mainID
+    var accountID = ClaudeProfile.standardID
     /// The agent whose session it is.
     var agent = AgentID.claude
 }
@@ -49,9 +49,11 @@ nonisolated enum SessionHistory {
         file(ofSession: id, projectPath: projectPath)?.agent
     }
 
-    /// The account a past session ran under: whichever has its transcript.
+    /// The Claude account a past Claude session ran under: whichever has its
+    /// transcript. Nil for another agent's session.
     static func account(ofSession id: String, projectPath: String) -> UUID? {
-        file(ofSession: id, projectPath: projectPath)?.account.id
+        guard let found = file(ofSession: id, projectPath: projectPath), found.agent == .claude else { return nil }
+        return found.account.id
     }
 
     /// The Codex account a past Codex session ran under: whichever folder

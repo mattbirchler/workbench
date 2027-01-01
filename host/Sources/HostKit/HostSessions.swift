@@ -474,6 +474,22 @@ public final class HostSessions {
         return nil
     }
 
+    /// `reply`, for a device that can't see the terminal: closes a panel
+    /// that's in the way first, and says so when the message was a command
+    /// that only answers in the terminal.
+    @MainActor
+    public func remoteReply(_ text: String, images: [Data] = [], tabID: UUID) async -> String? {
+        guard let runtime = runtimes[tabID] else { return "That session is gone." }
+        let terminal = runtime.terminal
+        let panels = TerminalPanels(driver: driver, screen: { terminal.screen },
+                                    isAsking: { [weak self] in self?.effectiveState(runtime) == .waiting },
+                                    press: { terminal.press($0) })
+        if replyProblem(runtime) == nil, let problem = await panels.makeWay(agent: wording.name) { return problem }
+        if let problem = reply(text, images: images, tabID: tabID) { return problem }
+        guard let command = SlashCommand.name(inMessage: text) else { return nil }
+        return await panels.problem(after: command)
+    }
+
     /// Saves pictures sent with a message where Claude Code can read them.
     private func savePictures(_ images: [Data]) -> [String] {
         guard !images.isEmpty else { return [] }

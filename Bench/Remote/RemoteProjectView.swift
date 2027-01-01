@@ -74,8 +74,14 @@ struct RemoteProjectView: View {
         if let project {
             switch selected {
             case .session(let sessionID):
-                ChatSessionView(source: RemoteChatSource(client: macs.client(for: host), projectID: projectID, sessionID: sessionID))
-                    .id(sessionID)
+                if macs.showsTerminal(sessionID, on: host), let client {
+                    RemoteTerminalView(client: client, sessionID: sessionID, macName: macs.name(for: host))
+                        .id(sessionID)
+                } else {
+                    ChatSessionView(source: RemoteChatSource(client: macs.client(for: host), projectID: projectID, sessionID: sessionID,
+                                                             showPastSessions: { showsHistory = true }))
+                        .id(sessionID)
+                }
             case .shell:
                 if let shell = macs.shells[key] {
                     TerminalHost(session: shell)
@@ -150,6 +156,12 @@ struct RemoteProjectView: View {
                     client?.runShortcut(projectID: projectID, shortcutID: running.id)
                 } stop: {
                     client?.stopShortcut(projectID: projectID, shortcutID: running.id)
+                }
+            }
+            // The same switch this Mac's own tabs have, in the same place.
+            if case .session(let sessionID) = selected, client?.canShowTerminals == true {
+                ChatToggle(showsChat: !macs.showsTerminal(sessionID, on: host)) { showsChat in
+                    withAnimation(Theme.Motion.layout) { macs.setShowsTerminal(!showsChat, sessionID: sessionID) }
                 }
             }
             CardBandTrailing()

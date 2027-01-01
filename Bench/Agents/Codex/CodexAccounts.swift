@@ -8,22 +8,21 @@ import Synchronization
 /// Codex keeps an account's sign-in, settings, and sessions in one folder:
 /// `~/.codex` normally, or whatever `CODEX_HOME` names. So a second account
 /// is a second folder, the same way Claude Code's are (`ClaudeProfile`).
-/// The main account leaves `CODEX_HOME` alone; every other one sets it.
-nonisolated struct CodexProfile: Codable, Identifiable, Hashable, Sendable {
-    /// The main account, the one Codex uses without being told.
-    static let mainID = UUID(uuidString: "00000000-0000-0000-0000-00000000C0DE")!
+/// The standard account leaves `CODEX_HOME` alone; every other one sets it.
+/// Which one is your main account is a separate choice (`AccountList`).
+nonisolated struct CodexProfile: AccountProfile {
+    /// The standard account, the one Codex uses without being told.
+    static let standardID = UUID(uuidString: "00000000-0000-0000-0000-00000000C0DE")!
 
     var id: UUID
     var name: String
-    /// What `CODEX_HOME` is set to. Nil for the main account.
+    /// What `CODEX_HOME` is set to. Nil for the standard account.
     var folder: String?
     /// True when Workbench made the folder, rather than finding it.
     var madeByWorkbench: Bool?
 
-    var isMain: Bool { folder == nil }
-
-    static func main(named name: String = "Main") -> CodexProfile {
-        CodexProfile(id: mainID, name: name, folder: nil)
+    static func standard(named name: String = standardName) -> CodexProfile {
+        CodexProfile(id: standardID, name: name, folder: nil)
     }
 
     /// The account's folder on disk.
@@ -42,7 +41,7 @@ nonisolated struct CodexProfile: Codable, Identifiable, Hashable, Sendable {
     /// Where Codex keeps this account's session files.
     var sessionsFolder: URL { home.appendingPathComponent("sessions", isDirectory: true) }
 
-    /// What to type before `codex` to use this account. Empty for the main one.
+    /// What to type before `codex` to use this account. Empty for the standard one.
     var shellPrefix: String {
         guard let folder else { return "" }
         return "CODEX_HOME=\(shellQuote(folder)) "
@@ -56,58 +55,58 @@ nonisolated struct CodexProfile: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// The Codex accounts Workbench knows: the main one, plus any others it
-/// found on this Mac or you added. Each project picks one for its Codex tabs.
+/// The Codex accounts Workbench knows: the one in `~/.codex`, plus any
+/// others it found on this Mac or you added. One is your main account, and
+/// each project can pick another for its Codex tabs.
 @Observable
 final class CodexAccounts {
     static let shared = CodexAccounts()
 
-    /// The main account first, then the rest in the order they were added.
-    private(set) var profiles: [CodexProfile]
+    private var list: AccountList<CodexProfile>
+
+    /// The accounts to choose from, in the order they were added.
+    var profiles: [CodexProfile] { list.profiles }
     /// Who's signed in to each account, by id. Missing until it's been read.
     private(set) var statuses: [UUID: ClaudeAccount.Status] = [:]
     /// Accounts found on this Mac since you last looked at the list.
-    private(set) var newlyFound: [UUID] = []
+    var newlyFound: [UUID] { list.newlyFound ?? [] }
     private(set) var isScanning = false
 
-    /// Folders you removed, so a scan doesn't add them back.
-    @ObservationIgnored private var ignored: Set<String> = []
     @ObservationIgnored private var started = false
     @ObservationIgnored private var timer: Timer?
 
-    private static let file = BenchPaths.support.appendingPathComponent("codex-accounts.json")
+    nonisolated private static let file = BenchPaths.support.appendingPathComponent("codex-accounts.json")
     /// Sign-ins change rarely.
     private static let interval: TimeInterval = 30 * 60
 
-    private struct Saved: Codable {
-        var profiles: [CodexProfile]
-        var ignored: [String]
-        var newlyFound: [UUID]?
-    }
-
     private init() {
-        var profiles = [CodexProfile.main()]
-        if let data = try? Data(contentsOf: Self.file) {
-            if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-                if let main = saved.profiles.first(where: \.isMain) { profiles[0].name = main.name }
-                profiles += saved.profiles.filter { !$0.isMain }
-                ignored = Set(saved.ignored)
-                newlyFound = (saved.newlyFound ?? []).filter { id in profiles.contains { $0.id == id } }
-            } else {
-                BenchPaths.setAside(Self.file)
-            }
-        }
-        self.profiles = profiles
-        Self.publish(profiles)
+        list = Self.snapshot.withLock { $0 }
     }
 
-    var main: CodexProfile { profiles[0] }
+    nonisolated private static func load() -> AccountList<CodexProfile> {
+        guard let data = try? Data(contentsOf: file) else { return AccountList() }
+        if let saved = try? JSONDecoder().decode(AccountList<CodexProfile>.self, from: data) { return saved }
+        BenchPaths.setAside(file)
+        return AccountList()
+    }
+
+    /// The account projects use unless they pick another.
+    var main: CodexProfile { list.main }
+    var mainID: UUID { list.main.id }
     /// True once there's more than one account to choose from.
     var hasSeveral: Bool { profiles.count > 1 }
 
-    /// The account with this id, or the main one if it's gone.
-    func profile(_ id: UUID?) -> CodexProfile {
-        profiles.first { $0.id == id } ?? main
+    /// The account with this id, even one taken off the list, or the main
+    /// one if there's no such account.
+    func profile(_ id: UUID?) -> CodexProfile { list.profile(id) }
+
+    /// The account with this id if it's still on the list, or the main
+    /// one. For anything new.
+    func offered(_ id: UUID?) -> CodexProfile { list.offered(id) }
+
+    /// The account a tab runs under.
+    func profile(of tab: TabRecord, in project: Project?) -> CodexProfile {
+        list.profile(ofTab: tab.codexAccountID, project: project?.codexAccountID)
     }
 
     func status(of id: UUID) -> ClaudeAccount.Status? { statuses[id] }
@@ -145,50 +144,65 @@ final class CodexAccounts {
 
     // MARK: Changing the list
 
-    /// Adds an account for `folder`, or returns the one already using it.
+    /// Adds an account for `folder`, or returns the one already using it,
+    /// back on the list if you had removed it.
     @discardableResult
     func add(name: String, folder: String, madeByWorkbench: Bool) -> CodexProfile {
-        if let existing = profiles.first(where: { $0.folder == folder }) { return existing }
+        if let existing = list.known.first(where: { $0.folder == folder }) {
+            restore(existing.id)
+            return existing
+        }
         let profile = CodexProfile(id: UUID(), name: name.isEmpty ? Self.name(forFolder: folder) : name,
                                    folder: folder, madeByWorkbench: madeByWorkbench)
-        profiles.append(profile)
-        ignored.remove(folder)
+        list.add(profile)
         save()
         refresh(profile.id)
         return profile
     }
 
-    func rename(_ id: UUID, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = profiles.firstIndex(where: { $0.id == id }),
-              profiles[index].name != trimmed else { return }
-        profiles[index].name = trimmed
+    /// Puts an account you removed back on the list.
+    func restore(_ id: UUID) {
+        guard !profiles.contains(where: { $0.id == id }) else { return }
+        list.restore(id)
+        save()
+        refresh(id)
+    }
+
+    /// Makes an account your main one. Projects that haven't picked an
+    /// account use it for new tabs from now on. Open tabs keep theirs.
+    func makeMain(_ id: UUID) {
+        guard id != mainID else { return }
+        list.makeMain(id)
         save()
     }
 
-    /// Takes an account off the list. Its folder and sign-in stay where they
-    /// are, so it still works in your own terminal.
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, profiles.contains(where: { $0.id == id && $0.name != trimmed }) else { return }
+        list.rename(id, to: trimmed)
+        save()
+    }
+
+    /// Takes an account off the list, unless it's the main one. Its folder
+    /// and sign-in stay where they are, so it still works in your own
+    /// terminal, and so do the tabs and sessions that use it.
     func remove(_ id: UUID) {
-        guard let index = profiles.firstIndex(where: { $0.id == id }), !profiles[index].isMain else { return }
-        if let folder = profiles[index].folder { ignored.insert(folder) }
-        profiles.remove(at: index)
+        guard list.remove(id) else { return }
         statuses[id] = nil
-        newlyFound.removeAll { $0 == id }
         save()
     }
 
     /// You've seen the accounts Workbench found.
     func dismissFound() {
         guard !newlyFound.isEmpty else { return }
-        newlyFound = []
+        list.newlyFound = []
         save()
     }
 
     private func save() {
-        Self.publish(profiles)
-        let saved = Saved(profiles: profiles, ignored: ignored.sorted(), newlyFound: newlyFound)
+        Self.publish(list)
         do {
-            let data = try JSONEncoder().encode(saved)
+            let data = try JSONEncoder().encode(list)
             try FileManager.default.createDirectory(at: BenchPaths.support, withIntermediateDirectories: true)
             try data.write(to: Self.file, options: .atomic)
         } catch {
@@ -198,13 +212,18 @@ final class CodexAccounts {
 
     // MARK: For code off the main thread
 
-    nonisolated private static let snapshot = Mutex<[CodexProfile]>([.main()])
+    /// Loaded on first use, so it never answers before the file is read.
+    nonisolated private static let snapshot = Mutex(load())
 
-    /// Every account, readable from any thread, as for reading sessions.
-    nonisolated static var all: [CodexProfile] { snapshot.withLock { $0 } }
+    /// Every account, even ones taken off the list, readable from any
+    /// thread, as for reading sessions.
+    nonisolated static var all: [CodexProfile] { snapshot.withLock { $0.known } }
 
-    private static func publish(_ profiles: [CodexProfile]) {
-        snapshot.withLock { $0 = profiles }
+    /// The main account, readable from any thread, for background work.
+    nonisolated static var mainProfile: CodexProfile { snapshot.withLock { $0.main } }
+
+    private static func publish(_ list: AccountList<CodexProfile>) {
+        snapshot.withLock { $0 = list }
     }
 
     /// The account whose folder holds this session file, or nil if none does.
@@ -287,16 +306,16 @@ final class CodexAccounts {
     func scan() {
         guard !isScanning else { return }
         isScanning = true
-        let known = Set(profiles.compactMap(\.folder)).union(ignored)
+        let known = Set(list.known.compactMap(\.folder)).union(list.ignored)
         Task {
             let found = await Task.detached(priority: .utility) { Self.findSignedIn(skipping: known) }.value
             isScanning = false
             var added: [UUID] = []
-            for folder in found where !profiles.contains(where: { $0.folder == folder }) && !ignored.contains(folder) {
+            for folder in found where !list.known.contains(where: { $0.folder == folder }) && !list.ignored.contains(folder) {
                 added.append(add(name: Self.name(forFolder: folder), folder: folder, madeByWorkbench: false).id)
             }
             if !added.isEmpty {
-                newlyFound += added
+                list.newlyFound = newlyFound + added
                 save()
             }
         }
@@ -397,7 +416,7 @@ final class CodexAccounts {
         return folder
     }
 
-    /// What a new account shares with your main one, as links, so a change
+    /// What a new account shares with `~/.codex`, as links, so a change
     /// to your settings, instructions, or skills shows up in both. The
     /// sign-in and sessions stay the account's own.
     nonisolated static let shareable = ["config.toml", "AGENTS.md", "prompts", "skills", "rules", "plugins", "hooks.json"]

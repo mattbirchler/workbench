@@ -45,6 +45,8 @@ final class BenchCommandRunner {
         self.store = store
         self.terminals = terminals
         self.snapshots = snapshots
+        SimulatorQueue.shared.name = { [weak self] in self?.agentName(tab: $0) }
+        SimulatorQueue.shared.activity = { [weak self] in self?.simulatorActivity(tab: $0) ?? .gone }
     }
 
     private struct Failure: Error {
@@ -107,6 +109,7 @@ final class BenchCommandRunner {
         case "run": try run(call)
         case "shortcuts": try shortcuts(call)
         case "ports": try ports(call)
+        case "simulator": try await simulator(call)
         case "show": try show(call)
         case "notify": try notify(call)
         case "tailscale-port": try await tailscalePort(call)
@@ -150,6 +153,9 @@ final class BenchCommandRunner {
         case .one(let target):
             return target
         case .unknown(let name, let choices):
+            // The projects listed under this one are as likely to be meant.
+            let inside = home.map { store.projectsInside(root(of: $0).id).map(\.name) } ?? []
+            let choices = choices + inside.filter { !choices.contains($0) }
             let here = choices.isEmpty ? "Workbench has no projects yet." : "Here: \(choices.joined(separator: ", "))."
             throw Self.fail("Workbench has no agent or project called “\(name)”. \(here)")
         case .ambiguous(let name, let folders):
@@ -236,7 +242,48 @@ final class BenchCommandRunner {
     /// agent's project, so agents can start siblings. The selection stays
     /// where it is.
     private func agent(_ call: Call) async throws -> String {
-        let parent = try project(root(of: home(call)))
+        let (parent, added) = try repo(for: call)
+        let said = try await agent(call, in: parent)
+        guard added else { return said }
+        let holder = store.holder(of: parent.id).flatMap(store.project).map { ", listed under \($0.name) in the sidebar" } ?? ""
+        return "Added \(parent.name) to Workbench\(holder).\n" + said
+    }
+
+    /// The project a new agent goes in, and whether it was added for it.
+    /// A repo inside a project's folder doesn't have to be in Workbench
+    /// yet: naming it, or running from inside it when the project isn't a
+    /// repo itself, adds it.
+    private func repo(for call: Call) throws -> (project: Project, added: Bool) {
+        let home = BenchTarget.home(tabID: call.request.tabID, folder: call.request.folder, among: targets)
+        if let named = call.arguments.values["project"], case .unknown = BenchTarget.find(named, home: home, among: targets) {
+            let places = [call.request.folder, home.map { root(of: $0).path }].compactMap { $0 }
+            if let path = ProjectNesting.repo(named: named, places: places, projects: store.topLevelProjects.map(\.path)) {
+                return try addRepo(path)
+            }
+        }
+        let parent = try project(root(of: self.home(call)))
+        guard !OfflineQueue.isGitFolder(parent.url) else { return (parent, false) }
+        if call.arguments.values["project"] == nil, let folder = call.request.folder,
+           let path = ProjectNesting.repo(holding: folder, below: parent.path) {
+            return try addRepo(path)
+        }
+        let repos = ProjectNesting.repos(in: parent.path)
+        guard !repos.isEmpty else {
+            throw Self.fail("\(parent.name) isn't a git repository, so an agent can't have a branch and worktree there.")
+        }
+        throw Self.fail("\(parent.name) isn't a git repository, but it has some inside it. Name one with --project: "
+                        + repos.prefix(30).joined(separator: ", ") + (repos.count > 30 ? ", and \(repos.count - 30) more." : "."))
+    }
+
+    private func addRepo(_ path: String) throws -> (project: Project, added: Bool) {
+        switch store.addProject(path: path, opensClaude: false, source: .benchCommand) {
+        case .added(let project): return (project, true)
+        case .alreadyHere(let found): return (store.project(store.rootID(of: found.id)) ?? found, false)
+        case .notAFolder: throw Self.fail("No folder at \(path).")
+        }
+    }
+
+    private func agent(_ call: Call, in parent: Project) async throws -> String {
         // From a GitHub issue, the issue writes the prompt and names the
         // branch. Anything said besides goes under it.
         var issue: GitHubIssue?
@@ -505,7 +552,11 @@ final class BenchCommandRunner {
         } else {
             let home = try home(call)
             let root = root(of: home)
-            shown = family(of: home)
+            // And the projects inside its folder, whose agents were often
+            // started from here.
+            shown = family(of: home) + store.projectsInside(root.id).flatMap { inside in
+                targets.filter { $0.id == inside.id || $0.parentID == inside.id }
+            }
             top["project"] = root.name
             top["claudeAccount"] = ClaudeAccounts.shared.profile(store.claudeAccountID(for: root.id)).name
         }
@@ -604,6 +655,120 @@ final class BenchCommandRunner {
             try? await Task.sleep(for: .seconds(1))
         }
         return watched.flatMap { Self.lines(report($0, caller: call.request.tabID)) }.joined(separator: "\n")
+    }
+
+    // MARK: Simulators
+
+    /// "feat/login (Recipes)", for a list that covers every project.
+    private func agentName(tab id: UUID) -> String? {
+        guard let target = targets.first(where: { $0.tabIDs.contains(id) }) else { return nil }
+        return target.parentID == nil ? target.label : "\(target.label) (\(root(of: target).name))"
+    }
+
+    private func simulatorActivity(tab id: UUID) -> SimulatorTurns.Activity {
+        guard let tab = store.projects.lazy.flatMap(\.tabs).first(where: { $0.id == id }),
+              let live = CompanionSnapshots.session(for: tab, terminals: terminals) else { return .gone }
+        // A shell tab never works or rests, so it's taken at its word for longer.
+        return tab.kind == .agent && [.idle, .done].contains(live.activity) ? .resting : .working
+    }
+
+    private func simulator(_ call: Call) async throws -> String {
+        let queue = SimulatorQueue.shared
+        let words = call.arguments.positional
+        if words.first == "check" {
+            guard let tab = call.request.tabID, words.count > 1 else { return "" }
+            guard let why = await queue.check(tab: tab, event: words[1]) else { return "" }
+            // The hook passes this on as it is. Claude Code and Codex read the same reply.
+            return json(["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                "permissionDecisionReason": why]])
+        }
+        guard words.count <= 1 else { throw call.usage() }
+        switch words.first {
+        case nil: return await simulatorStatus(call)
+        case "wait": return try await simulatorWait(call)
+        case "done":
+            let turn = await queue.finish(try simulatorTab(call))
+            let started = queue.simulators.filter { simulator in turn.map { simulator.bootedAt >= $0.since } ?? false }
+            var lines = [turn == nil ? "You didn't have a turn, so there was nothing to give up." : "Your turn is over. The next agent can go."]
+            if !started.isEmpty {
+                lines.append("Started during your turn and still running. Shut down any that are yours, unless the user wants to look at them:")
+                lines += started.map(Self.describe)
+            }
+            return lines.joined(separator: "\n")
+        default: throw call.usage()
+        }
+    }
+
+    private func simulatorTab(_ call: Call) throws -> UUID {
+        guard let tab = call.request.tabID else { throw Self.fail("Turns belong to Workbench's tabs, and this isn't running in one.") }
+        return tab
+    }
+
+    private func simulatorWait(_ call: Call) async throws -> String {
+        let queue = SimulatorQueue.shared
+        let tab = try simulatorTab(call)
+        var limit: TimeInterval?
+        if let given = call.arguments.values["timeout"] {
+            guard let seconds = TimeInterval(given), seconds > 0 else { throw call.usage("--timeout takes a number of seconds.") }
+            limit = seconds
+        }
+        let started = Date()
+        while await !queue.ask(tab) {
+            guard call.stillWanted() else { throw Self.fail("Stopped waiting.") }
+            if let limit, Date().timeIntervalSince(started) > limit {
+                throw Self.fail("Not your turn yet. \(queue.whoIsAhead(of: tab)) You keep your place if you run this again within 15 minutes.")
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        var lines = ["It's your turn with the simulators. Run one at a time unless the work needs more. When you're finished, "
+                     + "shut down the ones you started and run `bench simulator done`. A turn that goes unused ends by itself."]
+        if !queue.simulators.isEmpty {
+            lines.append("Already running, started by another agent or the user. Use one if it suits, but leave it running:")
+            lines += queue.simulators.map(Self.describe)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func simulatorStatus(_ call: Call) async -> String {
+        let queue = SimulatorQueue.shared
+        await queue.refresh(force: true)
+        let now = Date()
+        let turns = queue.turns
+        if call.wantsJSON {
+            func entry(_ tab: UUID, _ since: Date) -> [String: Any] {
+                ["agent": queue.label(tab), "tab": tab.uuidString, "since": Self.stamp(since) ?? ""]
+            }
+            var all: [String: Any] = [
+                "using": turns.holders.map { entry($0.tab, $0.since) },
+                "waiting": turns.waiters.map { entry($0.tab, $0.since) },
+                "running": queue.simulators.map { ["id": $0.id, "name": $0.name, "runtime": $0.runtime, "since": Self.stamp($0.bootedAt) ?? ""] },
+            ]
+            if let limit = turns.limit { all["agentsAtOnce"] = limit }
+            return json(all)
+        }
+        func line(_ tab: UUID, _ since: Date) -> String {
+            "  \(queue.label(tab))\(tab == call.request.tabID ? " (this session)" : ""), \(SimulatorQueue.duration(since: since, now: now))"
+        }
+        var lines: [String] = []
+        if let limit = turns.limit {
+            lines.append(limit == 1 ? "One agent uses simulators at a time." : "Up to \(limit) agents use simulators at a time.")
+            lines.append(turns.holders.isEmpty ? "Nobody has a turn." : "Using them:")
+            lines += turns.holders.map { line($0.tab, $0.since) }
+            if !turns.waiters.isEmpty {
+                lines.append("Waiting:")
+                lines += turns.waiters.map { line($0.tab, $0.since) }
+            }
+        } else {
+            lines.append("There's no limit on how many agents use simulators at once.")
+        }
+        lines.append(queue.simulators.isEmpty ? "No simulators are running." : "Running:")
+        lines += queue.simulators.map(Self.describe)
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ simulator: Simulator) -> String {
+        let runtime = simulator.runtime.isEmpty ? "" : ", \(simulator.runtime)"
+        return "  \(simulator.name)\(runtime), \(simulator.id), on for \(SimulatorQueue.duration(since: simulator.bootedAt, now: .now))"
     }
 
     private func stop(_ call: Call) throws -> String {
@@ -1174,7 +1339,7 @@ final class BenchCommandRunner {
 
     private func usage(_ call: Call) throws -> String {
         let home = try? home(call)
-        let accountID = home.map { store.claudeAccountID(for: $0.id) } ?? ClaudeProfile.mainID
+        let accountID = home.map { store.claudeAccountID(for: $0.id) } ?? ClaudeAccounts.shared.mainID
         let account = ClaudeAccounts.shared.profile(accountID).name
         let usage = ClaudeAccounts.shared.monitor(for: accountID).usage
         let now = Date()
@@ -1248,7 +1413,8 @@ final class BenchCommandRunner {
                 : URL(fileURLWithPath: call.request.folder ?? "/").appendingPathComponent(expanded).standardizedFileURL.path
             switch store.addProject(path: folder, source: .benchCommand) {
             case .added(let project):
-                lines.append("Added \(project.name) to Workbench.")
+                let holder = store.holder(of: project.id).flatMap(store.project).map { " It's listed under \($0.name) in the sidebar." } ?? ""
+                lines.append("Added \(project.name) to Workbench." + holder)
             case .alreadyHere(let project):
                 lines.append("\(project.name) is already in Workbench.")
             case .notAFolder:

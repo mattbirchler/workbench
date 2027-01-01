@@ -38,6 +38,9 @@ public final class CompanionClient {
     /// Each watched session's `/btw` side question, while one is showing.
     public private(set) var sideQuestions: [UUID: SideQuestion] = [:]
     @ObservationIgnored private var dismissedSideQuestions: Set<UUID> = []
+    /// Each watched session's terminal screen, once the Mac has sent it.
+    public private(set) var terminalScreens: [UUID: TerminalScreen] = [:]
+    @ObservationIgnored private var watchedTerminals: Set<UUID> = []
     /// Whether each watched conversation goes back further than what's
     /// here, and whether the page before is on its way.
     public private(set) var earlierPages: [UUID: EarlierPages] = [:]
@@ -140,6 +143,11 @@ public final class CompanionClient {
     private static let mutedKey = "notifications.muted"
     /// The features this client uses, asked for when a Mac offers them.
     @ObservationIgnored private let wantedFeatures: Set<String>
+    /// Whether anything here shows icons. A client that's only around to
+    /// deliver an answer doesn't ask for them.
+    @ObservationIgnored private let showsIcons: Bool
+    /// The newer ways of sending things that this client reads, for the hello.
+    static let accepts = [CompanionFeature.iconList, CompanionFeature.deflate, CompanionFeature.projectChanges]
     /// Each watched project's files, as folders.
     public private(set) var fileTrees: [UUID: FileTree] = [:]
     /// The same files as a flat list, for `@` suggestions in the chat.
@@ -240,8 +248,9 @@ public final class CompanionClient {
     @ObservationIgnored private var demo: DemoServer?
     public var isDemo: Bool { demo != nil }
 
-    public init(deviceName: String, features: Set<String> = []) {
+    public init(deviceName: String, features: Set<String> = [], showsIcons: Bool = true) {
         self.deviceName = deviceName
+        self.showsIcons = showsIcons
         self.wantedFeatures = features
     }
 
@@ -279,6 +288,21 @@ public final class CompanionClient {
     /// True when the Mac answers `/btw` side questions for us.
     public var canAskSideQuestions: Bool {
         macFeatures.contains(CompanionFeature.sideQuestions) && wantedFeatures.contains(CompanionFeature.sideQuestions)
+    }
+
+    /// True when the Mac sends what slash commands print.
+    public var showsCommandOutput: Bool {
+        macFeatures.contains(CompanionFeature.commands) && wantedFeatures.contains(CompanionFeature.commands)
+    }
+
+    /// Why a message shouldn't be sent: it's one of Claude Code's commands
+    /// that only its terminal can answer, and that Mac's Workbench is too
+    /// old to say so itself and close what the command opens.
+    public func problem(sending text: String) -> String? {
+        guard status == .connected, !showsCommandOutput, let name = SlashCommand.name(inMessage: text),
+              text.trimmingCharacters(in: .whitespacesAndNewlines) == "/" + name,
+              SlashCommand.builtIn.contains(where: { $0.name == name && $0.opensInTerminal }) else { return nil }
+        return "/\(name) only shows in the terminal on \(macName ?? "that Mac"), so it wasn't sent. Update Workbench there to use it from here."
     }
 
     /// Asks a side question about a session's conversation. It shows as
@@ -352,6 +376,7 @@ public final class CompanionClient {
         savedAt = saved.savedAt
         isFromDisk = true
         cachedFeatures = saved.features
+        if showsIcons, icons.isEmpty { icons = snapshotCache?.loadIcons(host: host) ?? [:] }
         if macName == nil { macName = saved.macName }
         lastSaved = (saved, saved.savedAt)
     }
@@ -367,6 +392,26 @@ public final class CompanionClient {
            last.saved.macName == saved.macName, now.timeIntervalSince(last.at) < 60 { return }
         snapshotCache.save(saved, host: host)
         lastSaved = (saved, now)
+    }
+
+    /// Shows a list that just came from the Mac.
+    private func show(_ snapshot: ProjectsSnapshot) {
+        // The first list after connecting catches up on what was missed,
+        // which isn't news.
+        if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
+        hasLiveProjects = true
+        self.snapshot = snapshot
+        lastUpdate = .now
+        savedAt = lastUpdate
+        isFromDisk = false
+        saveSnapshot(heardAt: lastUpdate ?? .now)
+    }
+
+    private func setIcons(_ new: [UUID: Data]) {
+        guard new != icons else { return }
+        icons = new
+        guard demo == nil, let snapshotCache, let host = pairing?.host else { return }
+        Task.detached(priority: .utility) { snapshotCache.saveIcons(new, host: host) }
     }
 
     /// Clears what's in memory. The saved list on disk stays: unpairing
@@ -387,6 +432,8 @@ public final class CompanionClient {
         earlierPages = [:]
         sendProblems = [:]
         sideQuestions = [:]
+        terminalScreens = [:]
+        watchedTerminals = []
         fullImages = [:]
         fullImageOrder = []
         requestedImages = []
@@ -491,7 +538,7 @@ public final class CompanionClient {
             self.task = task
             taskPath = .tailscale
             task.start()
-            send(.hello(token: pairing.token, device: deviceName))
+            send(hello(token: pairing.token))
             Task { await receive(on: task) }
             return
         }
@@ -526,6 +573,34 @@ public final class CompanionClient {
         earlierPages[sessionID] = nil
         guard status == .connected else { return }
         send(.unwatchTranscript(sessionID: sessionID))
+    }
+
+    // MARK: Terminals
+
+    /// Whether this Mac shows its sessions' terminals, and takes keys for them.
+    public var canShowTerminals: Bool {
+        macFeatures.contains(CompanionFeature.terminal) && wantedFeatures.contains(CompanionFeature.terminal)
+    }
+
+    /// Follows a session's terminal until `unwatchTerminal`, across reconnects.
+    public func watchTerminal(sessionID: UUID) {
+        guard watchedTerminals.insert(sessionID).inserted, status == .connected, canShowTerminals else { return }
+        send(.watchTerminal(sessionID: sessionID))
+    }
+
+    public func unwatchTerminal(sessionID: UUID) {
+        watchedTerminals.remove(sessionID)
+        terminalScreens[sessionID] = nil
+        guard status == .connected, canShowTerminals else { return }
+        send(.unwatchTerminal(sessionID: sessionID))
+    }
+
+    /// Types or presses something in a watched terminal. Dropped while
+    /// there's no connection: keys that land later, on a screen you haven't
+    /// seen, could answer the wrong question.
+    public func sendTerminalInput(_ input: TerminalInput, sessionID: UUID) {
+        guard status == .connected, canShowTerminals, watchedTerminals.contains(sessionID) else { return }
+        send(.terminalInput(sessionID: sessionID, input: input))
     }
 
     public func reply(sessionID: UUID, text: String, attachments: [CompanionAttachment] = []) {
@@ -1080,6 +1155,10 @@ public final class CompanionClient {
         if status == .connected, canShowDashboard { send(.registerDashboard(token: token, ended: ended)) }
     }
 
+    private func hello(token: String) -> ClientMessage {
+        .hello(token: token, device: deviceName, accepts: Self.accepts)
+    }
+
     private func send(_ message: ClientMessage) {
         if let demo {
             demo.receive(message)
@@ -1162,7 +1241,7 @@ public final class CompanionClient {
 
     private nonisolated static func decode(_ data: Data) async -> ServerMessage? {
         await Task.detached(priority: .userInitiated) {
-            Perf.measure("decode") { try? CompanionCoding.decoder.decode(ServerMessage.self, from: data) }
+            Perf.measure("decode") { PackedFrame.unpack(data).flatMap { try? CompanionCoding.decoder.decode(ServerMessage.self, from: $0) } }
         }.value
     }
 
@@ -1199,6 +1278,9 @@ public final class CompanionClient {
             // Pick the open conversations back up after a reconnect.
             for sessionID in watched { send(.watchTranscript(sessionID: sessionID)) }
             sentWatches = watched
+            if canShowTerminals {
+                for sessionID in watchedTerminals { send(.watchTerminal(sessionID: sessionID)) }
+            }
             for projectID in watchedChanges { send(.watchChanges(projectID: projectID)) }
             if canBrowseFiles {
                 for projectID in fileWatchers.keys { send(.watchFiles(projectID: projectID)) }
@@ -1213,17 +1295,26 @@ public final class CompanionClient {
             // Mac's name and features, with the list's own time.
             saveSnapshot(heardAt: savedAt ?? .now)
         case .projects(let snapshot):
-            // The first list after connecting catches up on what was missed,
-            // which isn't news.
-            if hasLiveProjects, let old = self.snapshot { willUpdateProjects?(old, snapshot) }
-            hasLiveProjects = true
-            self.snapshot = snapshot
-            lastUpdate = .now
-            savedAt = lastUpdate
-            isFromDisk = false
-            saveSnapshot(heardAt: lastUpdate ?? .now)
+            show(snapshot)
+        case .projectChanges(let update):
+            // Only ever a change to a list from this same connection. If
+            // it doesn't fit, a new connection starts with a whole one.
+            guard hasLiveProjects, let old = self.snapshot, let new = update.applied(to: old) else {
+                task?.close()
+                failed(URLError(.cannotParseResponse))
+                break
+            }
+            show(new)
         case .icons(let data):
-            icons = data
+            setIcons(data)
+        case .iconList(let hashes):
+            guard showsIcons else { break }
+            // A changed one stays up until its replacement arrives.
+            setIcons(icons.filter { hashes[$0.key] != nil })
+            let missing = hashes.filter { id, hash in icons[id].map(IconHash.of) != hash }.keys
+            if !missing.isEmpty { send(.wantIcons(Array(missing))) }
+        case .someIcons(let data):
+            setIcons(icons.merging(data) { _, new in new })
         case .relay(let endpoint):
             // Where to find this Mac through the relay from now on. The
             // connection that's open carries on as it is.
@@ -1294,6 +1385,9 @@ public final class CompanionClient {
         case .sideQuestion(let sessionID, let question):
             if let question, dismissedSideQuestions.contains(question.id) { break }
             if sideQuestions[sessionID] != question { sideQuestions[sessionID] = question }
+        case .terminal(let sessionID, let update):
+            guard watchedTerminals.contains(sessionID), let screen = update.applied(to: terminalScreens[sessionID]) else { break }
+            terminalScreens[sessionID] = screen
         case .day(let day):
             if days[day.daysBack] != day { days[day.daysBack] = day }
         case .artifacts(let projectID, let links):
@@ -1476,7 +1570,7 @@ extension CompanionClient {
         status = .connecting
         let attempt = PathAttempt(race: ConnectionRace(hasTailscale: tailscale != nil, hasLocal: local != nil, hasRelay: relay != nil))
         self.attempt = attempt
-        let hello = ClientMessage.hello(token: token, device: deviceName)
+        let hello = hello(token: token)
         if let tailscale {
             attempt.start(.tailscale, client: self, hello: hello) {
                 URLSession.shared.webSocketTask(with: tailscale)
@@ -1602,7 +1696,7 @@ extension CompanionClient {
         // Once Tailscale has answered, the next connection uses it anyway.
         guard demo == nil, path == .local || path == .relay, tailscaleProbe == nil, !tailscaleNext,
               let pairing, let url = pairing.socketURL else { return }
-        let hello = ClientMessage.hello(token: pairing.token, device: deviceName)
+        let hello = hello(token: pairing.token)
         tailscaleProbe = Task { [weak self] in
             let task = URLSession.shared.webSocketTask(with: url)
             task.start()

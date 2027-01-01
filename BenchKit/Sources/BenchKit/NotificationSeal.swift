@@ -34,9 +34,12 @@ public enum NotificationSeal {
         /// Which buttons the notification gets (see `NotificationActions`).
         /// Nil from a Mac that doesn't say, and for kinds with none.
         public var category: String?
+        /// Which kind it is (a `CompanionNotificationKind`), so the phone
+        /// can file it. Nil from a Mac that doesn't say, and for the rest.
+        public var kind: String?
 
         public init(title: String, body: String, project: String? = nil, session: String? = nil, url: String? = nil, host: String? = nil,
-                    category: String? = nil) {
+                    category: String? = nil, kind: String? = nil) {
             self.title = title
             self.body = body
             self.project = project
@@ -44,6 +47,7 @@ public enum NotificationSeal {
             self.url = url
             self.host = host
             self.category = category
+            self.kind = kind
         }
     }
 
@@ -71,15 +75,49 @@ public enum NotificationSeal {
     public static func seal(_ contents: Contents, with key: SymmetricKey) throws -> String {
         var trimmed = contents
         if trimmed.body.count > bodyLimit { trimmed.body = String(trimmed.body.prefix(bodyLimit - 1)) + "…" }
-        let data = try JSONEncoder().encode(trimmed)
+        return try seal(value: trimmed, with: key)
+    }
+
+    public static func open(_ sealed: String, with key: SymmetricKey) -> Contents? {
+        open(sealed, as: Contents.self, with: key)
+    }
+
+#if canImport(Darwin)
+    /// What every session is doing, for a phone that draws its own dashboard.
+    /// Only a Mac makes one: the Linux host has no dashboard.
+    /// `at` is when the Mac looked, since messages can arrive out of order.
+    public struct Status: Codable, Sendable, Equatable {
+        public var state: DashboardAttributes.ContentState
+        public var at: Date
+
+        public init(state: DashboardAttributes.ContentState, at: Date) {
+            self.state = state
+            self.at = at
+        }
+    }
+#endif
+
+    /// A session that was answered somewhere else, so its notification can go.
+    public struct Cleared: Codable, Sendable, Equatable {
+        public var host: String
+        public var session: String
+
+        public init(host: String, session: String) {
+            self.host = host
+            self.session = session
+        }
+    }
+
+    public static func seal<Value: Encodable>(value: Value, with key: SymmetricKey) throws -> String {
+        let data = try JSONEncoder().encode(value)
         guard let combined = try AES.GCM.seal(data, using: key).combined else { throw CocoaError(.coderInvalidValue) }
         return combined.base64EncodedString()
     }
 
-    public static func open(_ sealed: String, with key: SymmetricKey) -> Contents? {
+    public static func open<Value: Decodable>(_ sealed: String, as type: Value.Type, with key: SymmetricKey) -> Value? {
         guard let data = Data(base64Encoded: sealed),
               let box = try? AES.GCM.SealedBox(combined: data),
               let plain = try? AES.GCM.open(box, using: key) else { return nil }
-        return try? JSONDecoder().decode(Contents.self, from: plain)
+        return try? JSONDecoder().decode(type, from: plain)
     }
 }

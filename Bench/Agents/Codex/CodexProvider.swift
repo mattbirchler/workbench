@@ -81,7 +81,7 @@ struct CodexProvider: AgentProvider {
         // terminal under it), so the tab's session is forgotten here.
         ("SessionEnd", [Hook.forgetSession, Hook.clearState]),
         ("UserPromptSubmit", [Hook.writeState(.working), Hook.saveEvent("prompt"), Hook.commandsChanged]),
-        ("PreToolUse", [Hook.saveEvent("tool")]),
+        ("PreToolUse", [Hook.saveEvent("tool"), Hook.simulatorTurn]),
         // Codex is asking to run something it isn't allowed to yet.
         ("PermissionRequest", [Hook.writeState(.waiting), Hook.saveEvent("question")]),
         ("PostToolUse", [Hook.workingAfterTool]),
@@ -130,7 +130,7 @@ nonisolated extension AgentSetup {
     static var codex: AgentSetup {
         AgentSetup(id: .codex, name: "Codex", product: "Codex", maker: "OpenAI's coding agent.", program: "codex",
                    symbol: "hexagon", page: URL(string: "https://developers.openai.com/codex/cli")!,
-                   isBeta: true, signInCommand: "codex login",
+                   isBeta: true, signInCommand: CodexAccounts.mainProfile.shellPrefix + "codex login",
                    install: {
                        let brew = AgentPrograms.isInstalled("brew"), npm = AgentPrograms.isInstalled("npm")
                        // Homebrew when it's there, since npm needs Node as well.

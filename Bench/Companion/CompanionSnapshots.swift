@@ -49,7 +49,7 @@ struct CompanionSnapshots {
                 isPinned: project.isWorktree ? nil : store.isPinned(project.id),
                 section: project.isWorktree ? nil : Self.section(store.section(of: project.id)),
                 deploy: deployments.info[project.id].map(Self.deploy),
-                defaultBranch: monitor.snapshot?.baseRef.flatMap { $0.split(separator: "/").last.map(String.init) },
+                defaultBranch: monitor.snapshot.flatMap { git in git.baseRef.map { NotableBranch.withoutRemote($0, remote: git.remoteName) } },
                 cleanup: project.isWorktree ? cleaner.companionCleanup(project.id) : nil,
                 shortcuts: companionShortcuts(for: project),
                 isGit: monitor.snapshot?.isRepository,
@@ -83,7 +83,7 @@ struct CompanionSnapshots {
         }
     }
 
-    /// The Claude accounts set up here, main first.
+    /// The Claude accounts set up here.
     private var claudeAccounts: [CompanionClaudeAccount] {
         let accounts = ClaudeAccounts.shared
         return accounts.profiles.map {
@@ -95,8 +95,10 @@ struct CompanionSnapshots {
     private var groups: [CompanionGroup]? {
         guard store.grouping == .custom else { return nil }
         return store.groups.map { group in
+            // With the projects listed under each one, which are in its
+            // group here without being put there.
             CompanionGroup(id: group.id, name: group.name,
-                           projectIDs: group.entries.filter { $0.host == nil }.map(\.projectID))
+                           projectIDs: store.withProjectsInside(store.withoutProjectsInside(group.entries)).filter { $0.host == nil }.map(\.projectID))
         }
     }
 
@@ -184,14 +186,15 @@ struct CompanionSnapshots {
         return session?.details?.transcriptPath ?? AgentSessions.transcriptPath(tabID: tabID) ?? session?.resumedTranscript
     }
 
+    /// A message from this Mac, like one `bench send` types.
     func reply(_ text: String, tabID: UUID) -> String? {
         terminals.companionReply(text, tabID: tabID)
     }
 
-    /// A message with pictures: they go in as files, the way you'd drop
+    /// A message from another device. Its pictures go in as files, the way you'd drop
     /// one on the terminal, so Claude sees them as images.
-    func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID) -> String? {
-        terminals.companionReply(text, images: attachments.map(\.data), tabID: tabID)
+    func reply(_ text: String, attachments: [CompanionAttachment], tabID: UUID) async -> String? {
+        await terminals.remoteReply(text, images: attachments.map(\.data), tabID: tabID)
     }
 
     func answer(_ answers: [CompanionAnswer], tabID: UUID) -> String? {
@@ -222,6 +225,25 @@ struct CompanionSnapshots {
 
     func interrupt(tabID: UUID) -> String? {
         terminals.interrupt(tabID: tabID) ? nil : "\(agentName(tabID)) isn't working on anything right now."
+    }
+
+    /// What a session's terminal is showing, for a device that's showing it too.
+    func terminalScreen(tabID: UUID) -> TerminalScreen? {
+        terminals.existingSession(tabID)?.view.screen()
+    }
+
+    func terminalInput(_ input: TerminalInput, tabID: UUID) {
+        guard let view = terminals.existingSession(tabID)?.view else { return }
+        switch input {
+        case .typed(let text): view.type(text)
+        case .paste(let text): view.sendText(text)
+        case .key(let key): view.press(key)
+        case .scroll(let lines): view.scroll(lines: lines)
+        }
+    }
+
+    func stoppedShowingTerminal(tabID: UUID) {
+        terminals.existingSession(tabID)?.view.perform(binding: "scroll_to_bottom")
     }
 
     /// The terminal theme's colors, for clients that theme themselves to it.

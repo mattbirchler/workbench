@@ -145,6 +145,13 @@ struct MacSwitcher: View {
         .pickerStyle(.inline)
         .labelsHidden()
         Divider()
+        if !macs.macs.isEmpty {
+            Toggle("Open to \(currentName) at Launch", isOn: Binding(
+                get: { macs.launchHost == current },
+                // Turning it off for another Mac goes back to this one.
+                set: { macs.openAtLaunch(host: $0 ? current : nil) }))
+            Divider()
+        }
         if let current {
             Button("Reconnect \(macs.name(for: current))") { macs.reconnect(host: current) }
             Button("Forget \(macs.name(for: current))…") { forgetting = current }
@@ -328,9 +335,7 @@ struct RemoteProjectList: View {
         .onChange(of: client?.snapshot?.topLevel.map(\.id)) {
             // That Mac's answer to a drag is the next change in order.
             pendingOrder = nil
-            selectFirstIfNeeded()
         }
-        .onAppear(perform: selectFirstIfNeeded)
         .sheet(isPresented: $showsAddProject) {
             AddRemoteProjectSheet(host: host)
         }
@@ -471,14 +476,6 @@ struct RemoteProjectList: View {
         }
     }
 
-    /// Switching to a Mac before its projects arrived leaves the main area
-    /// on a local project. Open one of this Mac's once they're here.
-    private func selectFirstIfNeeded() {
-        guard store.sidebarHost == host, store.selectedRemote?.host != host, let snapshot = client?.snapshot,
-              let first = snapshot.grouped?.listed.first ?? snapshot.topLevel.first else { return }
-        store.selectedRemote = RemoteSelection(host: host, projectID: first.id)
-    }
-
     /// Shown until the first snapshot arrives.
     private var status: some View {
         VStack(spacing: 8) {
@@ -515,6 +512,32 @@ extension AppStore {
         guard foldedProjects.contains(projectID) else { return (all, []) }
         let shown = selectedRemote?.host == host ? selectedRemote?.projectID : nil
         return (all.filter { $0.id == shown }, all.filter { $0.id != shown })
+    }
+}
+
+/// Switching to a Mac before its projects arrived, or launching to one,
+/// leaves the main area on a local project. This opens one of that Mac's
+/// once they're here. Not part of the sidebar, which may be collapsed.
+struct OpensRemoteProject: View {
+    @Environment(RemoteMacs.self) private var macs
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        Color.clear
+            .onChange(of: store.remoteToOpen(in: store.sidebarHost.flatMap { macs.client(for: $0)?.snapshot }), initial: true) { _, remote in
+                if let remote { store.selectedRemote = remote }
+            }
+    }
+}
+
+extension AppStore {
+    /// The project to open on the Mac the sidebar shows, or nil when one of
+    /// its projects is open already. A page you opened while it connected
+    /// (Settings, the Overview) stays up until you leave it.
+    func remoteToOpen(in snapshot: ProjectsSnapshot?) -> RemoteSelection? {
+        guard let host = sidebarHost, selectedRemote?.host != host, !showsPage,
+              let first = snapshot?.grouped?.listed.first ?? snapshot?.topLevel.first else { return nil }
+        return RemoteSelection(host: host, projectID: first.id)
     }
 }
 
@@ -748,6 +771,16 @@ struct RemoteScreenshotHooks: View {
                 store.showsAutomations = true
             case "claude":
                 client.newClaudeTab(projectID: project.id, prompt: nil)
+            case "terminal":
+                Task {
+                    for _ in 0..<120 {
+                        if let session = client.snapshot?.projects.first(where: { $0.id == project.id })?.sessions.first {
+                            macs.setShowsTerminal(true, sessionID: session.id)
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
             case "diff":
                 client.watchChanges(projectID: project.id)
                 Task {
@@ -1084,6 +1117,7 @@ struct RemoteProjectRow: View {
             model.lastFinish = FinishedSummary(recap: finish.summary, at: finish.at)
         }
         model.status = status
+        if !indented { model.branch = NotableBranch.pick(project.branch, base: project.defaultBranch) }
         return model
     }
 
@@ -1095,7 +1129,7 @@ struct RemoteProjectRow: View {
     /// A quiet row's second line, picked the same way as a local row's.
     private var status: RowStatus? {
         RowStatus.pick(pr: project.pullRequest.map(PullRequestInfo.init), deploy: project.deploy.map(DeployInfo.init),
-                       branch: project.branch, baseRef: project.defaultBranch, isWorktree: indented)
+                       isWorktree: indented)
     }
 
     private func actions(client: CompanionClient?) -> SidebarRowActions {

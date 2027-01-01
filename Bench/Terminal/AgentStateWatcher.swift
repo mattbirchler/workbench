@@ -100,6 +100,9 @@ enum RemoteEvent {
 final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Set by the companion: the same moments, pushed to the phone.
     var remote: ((RemoteEvent) -> Void)?
+    /// Set by the companion: a session stopped waiting, so the phone's
+    /// notification about it can go too.
+    var onCleared: ((UUID) -> Void)?
 
     var openTab: ((UUID, UUID) -> Void)?
     var openOverview: (() -> Void)?
@@ -124,6 +127,8 @@ final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func notifyWaiting(project: String, tabID: UUID, projectID: UUID, agent: String, question: String? = nil, allowOrDeny: Bool = false) {
         remote?(.waiting(project: project, tabID: tabID, projectID: projectID, question: question, allowOrDeny: allowOrDeny))
+        // The tests' copy would ask to send you notifications.
+        if TestHost.isRunning { return }
         let center = center()
         let content = UNMutableNotificationContent()
         content.title = "\(agent) needs you"
@@ -223,6 +228,7 @@ final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func clear(tabID: UUID) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [tabID.uuidString])
+        onCleared?(tabID)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

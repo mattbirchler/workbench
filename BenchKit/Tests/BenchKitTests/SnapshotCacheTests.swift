@@ -84,6 +84,18 @@ import Testing
         #expect(cache.load(host: "a") == nil)
     }
 
+    @Test func iconsAreKeptMovedAndForgottenWithTheMac() {
+        let icons = [UUID(): Data([1, 2, 3]), UUID(): Data([4])]
+        #expect(cache.loadIcons(host: "a").isEmpty)
+        cache.save(saved(), host: "a")
+        cache.saveIcons(icons, host: "a")
+        cache.move(from: "a", to: "b")
+        #expect(cache.loadIcons(host: "a").isEmpty)
+        #expect(cache.loadIcons(host: "b") == icons)
+        cache.remove(host: "b")
+        #expect(cache.loadIcons(host: "b").isEmpty)
+    }
+
     @Test func missingFileLoadsNil() {
         #expect(cache.load(host: "never.tail.ts.net") == nil)
     }

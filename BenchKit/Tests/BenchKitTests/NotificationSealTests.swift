@@ -49,11 +49,23 @@ struct NotificationSealTests {
 struct RegisterPushCompatibilityTests {
     @Test func olderPhonesLeaveSealedOut() throws {
         let encoded = try JSONEncoder().encode(ClientMessage.registerPush(token: "abc"))
-        guard case .registerPush(let token, let sealed) = try JSONDecoder().decode(ClientMessage.self, from: encoded) else {
+        guard case .registerPush(let token, let sealed, let service) = try JSONDecoder().decode(ClientMessage.self, from: encoded) else {
             Issue.record("Wrong case"); return
         }
         #expect(token == "abc")
         #expect(sealed == nil)
-        #expect(!String(decoding: encoded, as: UTF8.self).contains("sealed"))
+        #expect(service == nil)
+        // An iPhone's message is what it always was.
+        #expect(String(decoding: encoded, as: UTF8.self) == #"{"registerPush":{"token":"abc"}}"#)
+    }
+
+    @Test func namesFirebase() throws {
+        let text = #"{"registerPush":{"token":"abc","sealed":true,"service":"fcm","later":1}}"#
+        guard case .registerPush("abc", true, PushService.fcm) = try JSONDecoder().decode(ClientMessage.self, from: Data(text.utf8)) else {
+            Issue.record("Wrong case"); return
+        }
+        guard case .unregisterPush("abc") = try JSONDecoder().decode(ClientMessage.self, from: Data(#"{"unregisterPush":{"token":"abc"}}"#.utf8)) else {
+            Issue.record("Wrong case"); return
+        }
     }
 }
