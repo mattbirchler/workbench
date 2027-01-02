@@ -36,6 +36,21 @@ public struct ClaudeTerminalDriver: AgentTerminalDriver {
 
     // MARK: The screen
 
+    /// Which choice is picked in an MCP server's Accept or Decline on
+    /// screen: true for Accept, false for Decline, nil when it isn't there
+    /// to read. Claude Code starts it on Decline, and Return takes
+    /// whichever has the ❯, so the keys depend on this.
+    public func inputRequestPicksAccept(in screen: String?) -> Bool? {
+        guard let screen, let start = screen.range(of: "requests your input", options: .backwards) else { return nil }
+        let after = screen[start.upperBound...]
+        func picked(_ word: String) -> Bool? {
+            guard let found = after.range(of: word, options: .backwards) else { return nil }
+            return after[..<found.lowerBound].last { !$0.isWhitespace } == "❯"
+        }
+        guard let accept = picked("Accept"), let decline = picked("Decline"), accept != decline else { return nil }
+        return accept
+    }
+
     /// What's in Claude Code's message box, from its screen: the lines
     /// between the last two rules, without the ❯. nil when it isn't there.
     public func messageBox(in screen: String?) -> String? {

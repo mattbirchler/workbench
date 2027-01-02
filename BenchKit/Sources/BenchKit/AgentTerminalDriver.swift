@@ -50,6 +50,10 @@ public protocol AgentTerminalDriver: Sendable {
     var needsWatching: Bool { get }
     /// The allow-or-deny question on screen, with the keys that answer it.
     func approval(in screen: String?) -> ScreenApproval?
+    /// Which choice is picked in an MCP server's Accept or Decline on
+    /// screen: true for Accept, false for Decline, nil when it can't be
+    /// read. The keys that answer it depend on this.
+    func inputRequestPicksAccept(in screen: String?) -> Bool?
     /// True while the agent's own interface is at the bottom of the
     /// screen. False once the shell's prompt is back there.
     func isOnScreen(_ screen: String?) -> Bool
@@ -237,6 +241,7 @@ public extension AgentTerminalDriver {
     var marksWorkInTitle: Bool { true }
     var needsWatching: Bool { false }
     func approval(in screen: String?) -> ScreenApproval? { nil }
+    func inputRequestPicksAccept(in screen: String?) -> Bool? { nil }
     func isOnScreen(_ screen: String?) -> Bool { true }
     func isIdle(in screen: String?) -> Bool { false }
     func asksQuestion(in screen: String?) -> Bool { false }

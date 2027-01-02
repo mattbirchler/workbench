@@ -1,5 +1,33 @@
 {
   "hooks" : {
+    "Elicitation" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'waiting' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then cat > \"$BENCH_STATE_FILE.input.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.input.$$.tmp\" \"$BENCH_STATE_FILE.input.json\"; fi",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "ElicitationResult" : [
+      {
+        "hooks" : [
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then rm -f \"$BENCH_STATE_FILE.input.json\"; fi; exit 0",
+            "type" : "command"
+          },
+          {
+            "command" : "if [ -n \"$BENCH_STATE_FILE\" ]; then printf 'working' > \"$BENCH_STATE_FILE.$$.tmp\" && mv -f \"$BENCH_STATE_FILE.$$.tmp\" \"$BENCH_STATE_FILE\"; fi",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
     "Interrupt" : [
       {
         "hooks" : [
