@@ -1086,10 +1086,40 @@ final class TerminalManager {
     @discardableResult
     func answerPermission(allow: Bool, tabID: UUID) -> Bool {
         guard let session = sessions[tabID], session.details?.isAllowOrDeny == true, let driver = session.agent?.driver else { return false }
+        if session.details?.pendingInputRequest != nil { return answerInputRequest(accept: allow, session: session) }
         // An agent whose keys depend on the question has them read with it.
         let asked = driver.needsWatching ? driver.approval(in: session.view.visibleText()) : nil
         session.view.press(allow ? asked?.allow ?? driver.allowKey : asked?.deny ?? driver.denyKey)
         session.markAnswered(continuing: allow)
+        return true
+    }
+
+    /// Answers an MCP server's Accept or Decline. Return takes whichever
+    /// choice has the ❯, and it starts on Decline, so this reads the screen,
+    /// moves to the other one if it has to, and looks again before pressing
+    /// Return. A wrong key here could delete something for good, so when
+    /// the screen can't be read, accepting does nothing and declining
+    /// presses Escape, which cancels the request.
+    private func answerInputRequest(accept: Bool, session: TerminalSession) -> Bool {
+        guard let picked = ClaudeTerminalDriver.inputRequestPicksAccept(in: session.view.visibleText()) else {
+            guard !accept else { return false }
+            session.view.press(.escape)
+            session.markAnswered(continuing: true)
+            return true
+        }
+        // Either answer lets Claude carry on.
+        if picked == accept {
+            session.view.press(.returnKey)
+            session.markAnswered(continuing: true)
+        } else {
+            session.view.press(accept ? .upArrow : .downArrow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak session] in
+                guard let session, session.details?.pendingInputRequest != nil,
+                      ClaudeTerminalDriver.inputRequestPicksAccept(in: session.view.visibleText()) == accept else { return }
+                session.view.press(.returnKey)
+                session.markAnswered(continuing: true)
+            }
+        }
         return true
     }
 

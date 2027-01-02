@@ -95,6 +95,47 @@ public struct AgentDetails: Equatable, Sendable {
             self.command = command
         }
     }
+    /// What an MCP server asked you in the middle of a tool call, and when.
+    /// Its hook's file goes away once it's answered.
+    public var inputRequest: InputRequest?
+    public var inputRequestAt: Date?
+
+    public struct InputRequest: Equatable, Sendable {
+        /// The server, as Claude Code names it: "claude.ai Railway".
+        public var server: String
+        /// The server's own words: "Permanently delete volume…?"
+        public var message: String
+        /// True when there's nothing to fill in, only Accept or Decline.
+        public var isYesOrNo: Bool
+
+        public init(server: String, message: String, isYesOrNo: Bool) {
+            self.server = server
+            self.message = message
+            self.isYesOrNo = isYesOrNo
+        }
+
+        /// From an Elicitation hook event, or nil if it isn't one.
+        public init?(event json: [String: Any]) {
+            guard let message = json["message"] as? String, !message.isEmpty else { return nil }
+            let fields = (json["requested_schema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]
+            self.init(server: json["mcp_server_name"] as? String ?? "", message: message,
+                      isYesOrNo: (json["mode"] as? String ?? "form") == "form" && fields.isEmpty)
+        }
+
+        /// The question as the chat and a notification put it.
+        public var question: String { server.isEmpty ? message : "\(server) asks: \(message)" }
+    }
+
+    /// That request, while it's the thing on screen. One left over from
+    /// before your latest prompt, a stop or a restart doesn't count, and
+    /// neither does one that a permission question came after.
+    public var pendingInputRequest: InputRequest? {
+        guard state == .waiting, let inputRequest, let at = inputRequestAt else { return nil }
+        guard ![promptAt, stoppedAt, startedAt].compactMap({ $0 }).contains(where: { $0 > at }) else { return nil }
+        if questionKind == "permission_prompt", let questionAt, questionAt > at { return nil }
+        return inputRequest
+    }
+
     /// The start of its final message in plain words, once it stops.
     public var summary: String?
     /// More of that message as it was written, Markdown and line breaks
@@ -177,6 +218,8 @@ public struct AgentDetails: Equatable, Sendable {
     /// approvals use the same keys for other things, so they're left out.
     public var isAllowOrDeny: Bool {
         guard state == .waiting else { return false }
+        // An MCP server's Accept or Decline is answered the same way.
+        if let request = pendingInputRequest { return request.isYesOrNo }
         if let questionKind, questionKind != "permission_prompt" { return false }
         return tool != .question && tool != .planApproval
     }
@@ -350,6 +393,9 @@ public struct AgentStateFiles {
                             name: tool, action: ToolWording.literal(tool: tool, input: input), plainAction: ToolWording.describe(tool: tool, input: input),
                             command: ToolKind(name: tool) == .shell ? (input["command"] as? String).map { String($0.prefix(Self.commandLimit)) } : nil)
                     }
+                case "input":
+                    details.inputRequest = AgentDetails.InputRequest(event: json)
+                    details.inputRequestAt = modified
                 case "compact":
                     details.compactAt = modified
                     details.compactTrigger = json["trigger"] as? String
@@ -413,7 +459,9 @@ public struct AgentStateFiles {
                 all[id]?.command = asked.command
                 all[id]?.plainAction = asked.plainAction
             }
-            if let questions = details.questions {
+            if let request = details.pendingInputRequest {
+                all[id]?.question = request.question
+            } else if let questions = details.questions {
                 all[id]?.question = questions.count == 1 ? questions[0].question : "There are \(questions.count) questions for you."
             } else if details.tool == .planApproval {
                 all[id]?.question = CompanionQuestion.planApprovalText

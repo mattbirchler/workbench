@@ -136,6 +136,8 @@ public enum ClaudeHooks {
     /// new session means none are on screen any more.
     static var forgetAsks: [String: Any] { Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then "# + askFiles
         + #"; find "$d" -maxdepth 1 -name "$n" -delete 2>/dev/null; fi; exit 0"#) }
+    /// Forgets the MCP server's request for input, once it's answered.
+    static var forgetInput: [String: Any] { Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then rm -f "$BENCH_STATE_FILE.input.json"; fi; exit 0"#) }
     /// After a tool: forgets its saved question, if it was one, and goes
     /// back to working, unless more questions are still waiting on screen.
     static var workingUnlessAsking: [String: Any] { Hook.command(#"if [ -n "$BENCH_STATE_FILE" ]; then e=$(cat); "# + toolUseID
@@ -189,6 +191,13 @@ public enum ClaudeHooks {
                     "matcher": "permission_prompt|elicitation_dialog",
                     "hooks": [Hook.writeState(.waiting), Hook.saveEvent("question")],
                 ]],
+                // An MCP server asks you something in the middle of a tool
+                // call, like whether to really delete a volume. The
+                // Notification above only comes after six seconds of nothing
+                // typed and doesn't say what was asked; this does, right away.
+                "Elicitation": [["hooks": [Hook.writeState(.waiting), Hook.saveEvent("input")]]],
+                // Answered, in the terminal or from the chat.
+                "ElicitationResult": [["hooks": [forgetInput, Hook.writeState(.working)]]],
                 "Stop": [["hooks": [Hook.writeState(.done), Hook.saveEvent("stop"), forgetAsks]]],
                 // The turn ended on an error from the API: the sign-in ran out,
                 // a rate limit, the service is down. Stop doesn't run then,
