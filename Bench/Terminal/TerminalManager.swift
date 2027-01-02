@@ -1086,7 +1086,7 @@ final class TerminalManager {
     @discardableResult
     func answerPermission(allow: Bool, tabID: UUID) -> Bool {
         guard let session = sessions[tabID], session.details?.isAllowOrDeny == true, let driver = session.agent?.driver else { return false }
-        if session.details?.pendingInputRequest != nil { return answerInputRequest(accept: allow, session: session) }
+        if session.details?.pendingInputRequest != nil { return answerInputRequest(accept: allow, session: session, driver: driver) }
         // An agent whose keys depend on the question has them read with it.
         let asked = driver.needsWatching ? driver.approval(in: session.view.visibleText()) : nil
         session.view.press(allow ? asked?.allow ?? driver.allowKey : asked?.deny ?? driver.denyKey)
@@ -1100,8 +1100,8 @@ final class TerminalManager {
     /// Return. A wrong key here could delete something for good, so when
     /// the screen can't be read, accepting does nothing and declining
     /// presses Escape, which cancels the request.
-    private func answerInputRequest(accept: Bool, session: TerminalSession) -> Bool {
-        guard let picked = ClaudeTerminalDriver.inputRequestPicksAccept(in: session.view.visibleText()) else {
+    private func answerInputRequest(accept: Bool, session: TerminalSession, driver: any AgentTerminalDriver) -> Bool {
+        guard let picked = driver.inputRequestPicksAccept(in: session.view.visibleText()) else {
             guard !accept else { return false }
             session.view.press(.escape)
             session.markAnswered(continuing: true)
@@ -1115,7 +1115,7 @@ final class TerminalManager {
             session.view.press(accept ? .upArrow : .downArrow)
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak session] in
                 guard let session, session.details?.pendingInputRequest != nil,
-                      ClaudeTerminalDriver.inputRequestPicksAccept(in: session.view.visibleText()) == accept else { return }
+                      driver.inputRequestPicksAccept(in: session.view.visibleText()) == accept else { return }
                 session.view.press(.returnKey)
                 session.markAnswered(continuing: true)
             }

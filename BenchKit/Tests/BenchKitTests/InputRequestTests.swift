@@ -59,12 +59,12 @@ import Testing
 
     @Test func readsWhichChoiceIsPicked() {
         let top = "⏺ Calling Railway…\n────\n  MCP server “claude.ai Railway” requests your input\n  Permanently delete volume? Accept it or not.\n\n"
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: top + "    Accept  ❯ Decline\n\n  ↑/↓ to navigate · esc to cancel") == false)
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: top + "  ❯ Accept    Decline\n\n  ↑/↓ to navigate · esc to cancel") == true)
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: top + "  ❯ Accept\n    Decline\n") == true)
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: top + "    Accept    Decline\n") == nil)
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: "❯ Accept the plan?\n  Decline") == nil)
-        #expect(ClaudeTerminalDriver.inputRequestPicksAccept(in: nil) == nil)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: top + "    Accept  ❯ Decline\n\n  ↑/↓ to navigate · esc to cancel") == false)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: top + "  ❯ Accept    Decline\n\n  ↑/↓ to navigate · esc to cancel") == true)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: top + "  ❯ Accept\n    Decline\n") == true)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: top + "    Accept    Decline\n") == nil)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: "❯ Accept the plan?\n  Decline") == nil)
+        #expect(ClaudeTerminalDriver().inputRequestPicksAccept(in: nil) == nil)
     }
 
     @Test func theHooksSaveItAndForgetIt() throws {

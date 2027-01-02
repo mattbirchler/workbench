@@ -40,7 +40,7 @@ public struct ClaudeTerminalDriver: AgentTerminalDriver {
     /// screen: true for Accept, false for Decline, nil when it isn't there
     /// to read. Claude Code starts it on Decline, and Return takes
     /// whichever has the ❯, so the keys depend on this.
-    public static func inputRequestPicksAccept(in screen: String?) -> Bool? {
+    public func inputRequestPicksAccept(in screen: String?) -> Bool? {
         guard let screen, let start = screen.range(of: "requests your input", options: .backwards) else { return nil }
         let after = screen[start.upperBound...]
         func picked(_ word: String) -> Bool? {
