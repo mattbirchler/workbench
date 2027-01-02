@@ -263,6 +263,9 @@ struct Project: Codable, Identifiable, Hashable {
     var selectedTabID: UUID?
     /// Branch or ref the changes panel compares against. nil means auto-detect.
     var baseRef: String?
+    /// True when `baseRef` was picked by hand. A worktree's starts as the
+    /// branch it was made from.
+    var isBasePicked: Bool?
 
     /// For an agent's worktree: the project it branched from. nil for a
     /// regular project.

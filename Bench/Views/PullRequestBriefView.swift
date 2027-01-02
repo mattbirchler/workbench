@@ -328,7 +328,7 @@ struct PullRequestBriefView: View {
         HStack(spacing: 6) {
             if let branch = monitor.snapshot?.branch, pullRequest != nil {
                 Text(branch).font(.ui(size: Theme.TypeScale.bodySmall, design: .monospaced))
-                if let base = shortBase {
+                if let base = pullRequest?.base ?? shortBase {
                     Text("into")
                     Text(base).font(.ui(size: Theme.TypeScale.bodySmall, design: .monospaced))
                 }
@@ -902,7 +902,7 @@ struct PullRequestBriefView: View {
     @ViewBuilder private var mergeButton: some View {
         if let pr = pullRequest, pr.state == .open || pr.state == .draft, terminals != nil,
            let action = actions?.all.first(where: { $0.role == .merge }) {
-            let prompt = action.filledPrompt(branch: monitor.snapshot?.branch, base: shortBase, pullRequest: pr.number)
+            let prompt = action.filledPrompt(branch: monitor.snapshot?.branch, base: pr.base ?? shortBase, pullRequest: pr.number)
             let waits = pullRequests?.mergeWhenReady[project.id] != nil
             if pr.checks == .pending, waits {
                 Button("Cancel Merge") { pullRequests?.cancelMerge(project.id) }

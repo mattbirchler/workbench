@@ -46,6 +46,37 @@ nonisolated struct GitSnapshot: Sendable, Equatable {
     }
 }
 
+/// The branch a pull request merges into, and the branch it's for.
+nonisolated struct PullRequestBase: Equatable, Sendable {
+    var branch: String
+    var name: String
+    /// The pull request's page, which says whose repo it merges into: a
+    /// fork's `origin` isn't the one.
+    var url: URL?
+
+    /// The remote for that repo, given `git remote -v`. Goes by owner and
+    /// name, as a server's SSH address can be on a host of its own, but
+    /// one on the page's host comes first, then `origin`.
+    func remote(in listing: String) -> String? {
+        // "https://github.com/owner/name/pull/7"
+        guard let url, let host = url.host()?.lowercased(), url.pathComponents.count >= 5 else { return nil }
+        let repo = url.pathComponents.dropLast(2).suffix(2).map { $0.lowercased() }
+        var found: [(name: String, rank: Int)] = []
+        for line in listing.split(separator: "\n") {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count >= 3, fields[2] == "(fetch)" else { continue }
+            var address = fields[1].lowercased()
+            if address.hasSuffix("/") { address.removeLast() }
+            if address.hasSuffix(".git") { address.removeLast(4) }
+            // Both "git@github.com:owner/name" and "https://github.com/owner/name".
+            let parts = address.split(whereSeparator: { "/:@".contains($0) }).map(String.init)
+            guard parts.count >= 3, parts.suffix(2) == repo[...] else { continue }
+            found.append((String(fields[0]), parts.dropLast(2).contains(host) ? 0 : fields[0] == "origin" ? 1 : 2))
+        }
+        return found.min { $0.rank < $1.rank }?.name
+    }
+}
+
 /// Runs git commands for one working copy. Everything here is off the main actor.
 nonisolated struct GitClient: Sendable {
     let root: URL
@@ -199,7 +230,19 @@ nonisolated struct GitClient: Sendable {
 
     // MARK: Snapshot
 
-    nonisolated func snapshot(baseOverride: String?) async -> GitSnapshot {
+    /// The ref to compare against for a pull request's base: the branch on
+    /// the remote it merges into, or a local one. nil when neither is here.
+    nonisolated func ref(for base: PullRequestBase) async -> String? {
+        let name = base.name
+        let remote = base.remote(in: await optionalString(["remote", "-v"]) ?? "") ?? "origin"
+        for (ref, shown) in [("refs/remotes/\(remote)/\(name)", "\(remote)/\(name)"), ("refs/heads/\(name)", name)]
+        where await optionalString(["rev-parse", "--verify", "-q", ref]) != nil { return shown }
+        return nil
+    }
+
+    /// A pull request's base goes before `baseOverride` while its branch is
+    /// the one checked out.
+    nonisolated func snapshot(baseOverride: String?, pullRequestBase: PullRequestBase? = nil) async -> GitSnapshot {
         guard await optionalString(["rev-parse", "--is-inside-work-tree"]) == "true" else {
             return GitSnapshot(isRepository: false)
         }
@@ -252,7 +295,10 @@ nonisolated struct GitClient: Sendable {
             snapshot.error = "\(error)"
         }
 
-        let base: String? = if let baseOverride { baseOverride } else { await defaultBase() }
+        var base = baseOverride
+        if let pullRequestBase, pullRequestBase.branch == snapshot.branch,
+           let ref = await ref(for: pullRequestBase) { base = ref }
+        if base == nil { base = await defaultBase() }
         snapshot.baseRef = base
         let fork: String? = if let base { await mergeBase(base) } else { nil }
         if let base, let mergeBase = fork {

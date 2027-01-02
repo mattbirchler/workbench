@@ -927,6 +927,11 @@ private struct ProjectRow: View {
             pullRequests.track(project, branch: monitor.snapshot?.branch, baseRef: monitor.snapshot?.baseRef,
                                pushed: monitor.snapshot?.pushedCommit)
         }
+        // Kept when there's no answer (offline, say): it only counts while
+        // its own branch is checked out.
+        .onChange(of: pullRequests.base(for: project.id), initial: true) { _, base in
+            if let base { monitor.pullRequestBase = base }
+        }
         // Its own view, so it's only worked out again when what it reads
         // changes, not on every redraw of the row.
         .contextMenu { ProjectRowMenu(project: project) }

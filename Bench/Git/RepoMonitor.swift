@@ -27,6 +27,25 @@ final class RepoMonitor {
         didSet { if oldValue != baseOverride { refreshSoon(delay: .zero) } }
     }
 
+    /// Whether `baseOverride` was picked by hand, rather than being where
+    /// a worktree started. Only a picked one goes before a pull request's.
+    @ObservationIgnored private var isBasePicked: Bool
+
+    /// Where the branch's pull request merges, once that's known.
+    @ObservationIgnored var pullRequestBase: PullRequestBase? {
+        didSet { if oldValue != pullRequestBase, !isBasePicked { refreshSoon(delay: .zero) } }
+    }
+
+    /// The base to show as chosen: none while the pull request's is used.
+    var chosenBase: String? { snapshot?.baseRef == baseOverride ? baseOverride : nil }
+
+    /// Compares against a base picked by hand, or with nil the usual one.
+    func pickBase(_ ref: String?) {
+        isBasePicked = ref != nil
+        baseOverride = ref
+        refreshSoon(delay: .zero)
+    }
+
     @ObservationIgnored private var stream: FSEventStreamRef?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -41,6 +60,8 @@ final class RepoMonitor {
         projectID = project.id
         client = GitClient(root: project.url)
         baseOverride = project.baseRef
+        // Picks from before this was kept: only a worktree starts with one.
+        isBasePicked = project.isBasePicked ?? (project.baseRef != nil && !project.isWorktree)
     }
 
     deinit {
@@ -67,6 +88,7 @@ final class RepoMonitor {
         isRefreshing = true
         let client = client
         let base = baseOverride
+        let pullRequestBase = isBasePicked ? nil : pullRequestBase
         let touched = touched
         self.touched = []
         refreshTask = Task { [weak self] in
@@ -84,7 +106,7 @@ final class RepoMonitor {
             // Only ignored files changed (build output, node_modules): git
             // wouldn't show anything new.
             if !touched.isEmpty, files.isEmpty { return }
-            let result = await client.snapshot(baseOverride: base)
+            let result = await client.snapshot(baseOverride: base, pullRequestBase: pullRequestBase)
             guard let self else { return }
             let changedFiles = (result.staged + result.unstaged).map(\.path)
             let rewritten = files.contains { file in changedFiles.contains { file.hasSuffix("/" + $0) } }

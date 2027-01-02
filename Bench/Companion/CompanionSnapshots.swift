@@ -428,7 +428,7 @@ struct CompanionSnapshots {
     func changes(projectID: UUID) -> ChangesSnapshot? {
         guard let project = store.project(projectID) else { return nil }
         let monitor = monitors.monitor(for: project)
-        return monitor.snapshot?.changesSnapshot(branches: monitor.branches, chosenBase: project.baseRef)
+        return monitor.snapshot?.changesSnapshot(branches: monitor.branches, chosenBase: monitor.chosenBase)
     }
 
     /// Compares a project's changes against another branch, as the base
@@ -436,7 +436,7 @@ struct CompanionSnapshots {
     func setBaseRef(_ ref: String?, projectID: UUID) {
         guard let project = store.project(projectID) else { return }
         store.setBaseRef(ref, for: projectID)
-        monitors.monitor(for: project).baseOverride = ref
+        monitors.monitor(for: project).pickBase(ref)
     }
 
     /// Fetches, then re-reads a project's repo and branches, as the Changes
